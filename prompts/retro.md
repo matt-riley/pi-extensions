@@ -5,7 +5,8 @@ argument-hint: "[summary]"
 
 Before running bundled scripts, locate this collection with `pi list` (managed installs) or
 Pi's active prompt/extension configuration and discovery directories (clones). Respect
-`PI_CODING_AGENT_DIR` and project overrides. Verify the root contains
+`PI_CODING_AGENT_DIR` and project overrides. Resolve the selected root to its canonical
+absolute path with `realpath` before invoking any scripts. Verify the resolved root contains
 `prompts/retro.md` and the scripts below. Substitute its absolute path for
 `<collection-root>`; keep paths quoted and the working directory unchanged. If the location is
 missing or ambiguous, report it and stop rather than guessing or using another checkout.
@@ -27,7 +28,7 @@ Review what this session did and save durable memories so future sessions benefi
    - **refinement**: amend that memory rather than adding a near-duplicate.
    - **new**: save it.
 
-3. If it prints `Not checked` (no key, daemon down, the search found nothing), say so plainly and save only what you are confident is new. A failed check is not proof of novelty, and a near-duplicate costs every future recall.
+3. Treat empty output as `Not checked`, even if the command exits zero. If the check cannot produce a judgment (no key, daemon down, the search found nothing), say so plainly and save only what you are confident is new. A failed check is not proof of novelty, and a near-duplicate costs every future recall.
 
 4. Save each surviving item with lore_save once, using the matching type:
 
