@@ -36,6 +36,7 @@ import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { revisionSnapshot } from "../../shared/revision.mjs";
 import { completedJobCheck } from "../../shared/job-evidence.mjs";
 import { noteUncheckedEdits } from "../../shared/evidence-state.mjs";
+import { isLoopActive } from "../../shared/mode-flags.mjs";
 // Namespace import too: /reload can serve a cached gate.mjs, and a binding added
 // since the process started has to be read as a property, where a named import
 // fails. See the livePaths call below.
@@ -177,6 +178,18 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
     publish();
   });
 
+  // Track edits made directly in the parent working tree by non-worktree subagents.
+  pi.events?.on?.("subagents:workspace_changed", (payload: unknown) => {
+    if (!payload || typeof payload !== "object") return;
+    const files = "files" in payload && Array.isArray(payload.files) ? payload.files : [];
+    const cwd = "cwd" in payload && typeof payload.cwd === "string" ? payload.cwd : undefined;
+    if (files.length === 0) return;
+    if (typeof gateModule.observeExternalEdits === "function") {
+      gateModule.observeExternalEdits(state, files, cwd);
+      publish();
+    }
+  });
+
   // The claim judgment needs the message that closes the run, so keep the last
   // one that carried text. A tool-call-only assistant message leaves it alone.
   pi.on("message_end", async (event) => {
@@ -266,6 +279,9 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
   });
 
   const onBeforeSettle = async (event: any, ctx: any) => {
+    // When /until or /climb owns agent_before_settle, defer so it evaluates
+    // the tree without a redundant done-gate nudge or an unwanted extra turn.
+    if (isLoopActive()) return;
     if (!state.verificationSeen && state.dirty.size > 0 && userRuns.length > 0) {
       const branch: Array<{ message?: unknown }> = ctx?.sessionManager?.getBranch?.() ?? [];
       const hit = userBashEvidence({

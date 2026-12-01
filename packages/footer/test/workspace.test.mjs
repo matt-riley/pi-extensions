@@ -91,3 +91,74 @@ test("a truncated segment keeps its theme colour through the ellipsis", async ()
   );
   assert.equal(text, "\u001b[90ma-very-lo…\u001b[39m \u001b[90mready\u001b[39m");
 });
+
+test("activeStatuses keeps transient extension statuses concise and skips duplicates/ambient", async () => {
+  const { activeStatuses } = await import("../workspace.mjs");
+  const statuses = new Map([
+    ["plan-mode", "plan (read-only)"],
+    ["workbench", "draft saved: /ui restore"],
+    ["router", "router: armed"],
+    ["until", "until 2/5"],
+    ["climb", "climb 1/4 best 120"],
+    ["jobs", "jobs 2 running"],
+    ["subagents", "subagents: 1 running"],
+    ["safe-compact", "safe-compact: compacting"],
+    ["prompt-coach", "prompt-coach: improving\u001b[31m\nnow"],
+    ["empty", "   "],
+    ["verbose", "a".repeat(50)],
+  ]);
+  assert.deepEqual(activeStatuses(statuses), [
+    "until 2/5",
+    "climb 1/4 best 120",
+    "jobs 2 running",
+    "subagents: 1 running",
+    "safe-compact: compacting",
+    "prompt-coach: improving now",
+    "a".repeat(35) + "…",
+  ]);
+  assert.deepEqual(activeStatuses(undefined), []);
+});
+
+test("cappedContextPercent aligns large-context models with safe-compact's 300k cap", async () => {
+  const { cappedContextPercent, workspaceLine } = await import("../workspace.mjs");
+  assert.equal(
+    cappedContextPercent({ tokens: 100_000, contextWindow: 200_000, percent: 50 }),
+    undefined,
+  );
+  assert.equal(
+    cappedContextPercent({ tokens: 150_000, contextWindow: 300_000, percent: 50 }),
+    undefined,
+  );
+  assert.equal(
+    cappedContextPercent({ tokens: 240_000, contextWindow: 1_000_000, percent: 24 }),
+    80,
+  );
+  assert.equal(
+    cappedContextPercent({ tokens: null, contextWindow: 1_000_000, percent: 24 }),
+    undefined,
+  );
+
+  const colors = [];
+  const paint = (color, text) => {
+    colors.push({ color, text });
+    return text;
+  };
+  const large = workspaceLine(
+    { project: "repo", state: "ready", percent: 27, cappedPercent: 90, model: "m" },
+    80,
+    paint,
+    tui,
+  );
+  assert.match(large, /27% \(90% cap\)/);
+  assert.ok(colors.some((c) => c.text.includes("27% (90% cap)") && c.color === "error"));
+
+  // Zero usage on a 1M model does not print a redundant "0% (0% cap)".
+  const zero = workspaceLine(
+    { project: "repo", state: "ready", percent: 0, cappedPercent: 0 },
+    80,
+    (_c, s) => s,
+    tui,
+  );
+  assert.match(zero, /0%/);
+  assert.doesNotMatch(zero, /cap/);
+});

@@ -1,13 +1,23 @@
 # pi-docs-drift: which docs are older than the code they describe?
 
 Compares each doc's last commit with the commits that touched the code it
-describes. Read-only: it writes nothing and uses no model, key or network.
+describes, and optionally checks uncommitted working-tree or branch changes
+before committing. Read-only: it writes nothing and uses no model, key or
+network.
 
 ```
-/docs-drift                  # every doc in the repository
-/docs-drift packages/a docs  # only docs under these paths (repo-relative)
-/docs-drift --json           # the same result as JSON
+/docs-drift                            # every doc in the repository (committed history)
+/docs-drift packages/a docs            # only docs under these paths (repo-relative)
+/docs-drift --working-tree             # also flag uncommitted modified and untracked code
+/docs-drift --base origin/main         # scope committed drift to changes since origin/main
+/docs-drift --working-tree --base main # branch changes since main plus working-tree edits
+/docs-drift --json                     # the same result as JSON
 ```
+
+The agent gets the same check through the deferred `docs_drift` tool
+(`paths?`, `workingTree?`, `base?`), which is read-only (`LOCAL_READ`) and
+returns both the readable summary text and structured `details` /
+`structuredContent`.
 
 ## What it judges
 
@@ -45,8 +55,11 @@ Prose files are never mapped as code, so a doc is not judged against its neighbo
 | `can't tell` | The doc maps to no code, or git cannot give a history to trust. The reason is on the line. A doc is never reported `current` in this case. |
 
 `can't tell` also covers a shallow clone (the history is incomplete), a repository
-with no commits, and a directory that is not a git repository. Only committed
-history counts: uncommitted edits to the doc or the code are not looked at.
+with no commits, and a directory that is not a git repository. By default only
+committed history counts; pass `--working-tree` (`workingTree: true`) to also
+flag modified, staged, deleted or untracked code files before committing (a doc
+with uncommitted edits of its own is reported `current`), and `--base <ref>`
+(`base`) to scope committed drift to files changed in `<ref>...HEAD`.
 
 ## Output
 

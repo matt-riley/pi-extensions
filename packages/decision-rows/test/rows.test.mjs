@@ -8,6 +8,7 @@ import {
   installDecisionRows,
   JEV_DECISION,
   PROMPT_COACH_DECISION,
+  RECOVER_NOTE,
   ROUTER_DECISION,
   ROUTER_PLAYBOOK,
   rowFor,
@@ -28,12 +29,15 @@ test("each entry type is the one its writer appends", () => {
   );
   assert.match(source("shared/jev-ledger.mjs"), /appendEntry\("jev-decision"/);
   assert.match(source("packages/subagents/index.ts"), /appendEntry\(VERDICT_ENTRY/);
+  assert.match(source("packages/recover/index.ts"), /appendEntry\?\.\(NOTE_TYPE/);
+  assert.match(source("packages/recover/recover.mjs"), /NOTE_TYPE = "recover-note"/);
   assert.deepEqual(ENTRY_TYPES, [
     ROUTER_DECISION,
     ROUTER_PLAYBOOK,
     JEV_DECISION,
     VERDICT_ENTRY,
     PROMPT_COACH_DECISION,
+    RECOVER_NOTE,
   ]);
 });
 
@@ -271,11 +275,79 @@ test("rowLines is one line collapsed and adds details when expanded", () => {
 
 function fakePi() {
   const renderers = new Map();
+  const commands = new Map();
   return {
     renderers,
+    commands,
     registerEntryRenderer: (type, renderer) => renderers.set(type, renderer),
+    registerCommand: (name, def) => commands.set(name, def),
   };
 }
+
+test("a recover-note row summarizes cut-off tools and missing/unreadable journals", () => {
+  const cutoff = rowFor(RECOVER_NOTE, {
+    version: 1,
+    text:
+      "This session was cut off mid-turn. Finished: bash (c1). " +
+      "May have partly run: write (c2). check the current state before repeating.",
+  });
+  assert.equal(cutoff.tag, "recover");
+  assert.equal(cutoff.tone, "warning");
+  assert.equal(cutoff.head, "cut off mid-turn · partial: write (c2) · finished: bash (c1)");
+  assert.deepEqual(cutoff.details, [
+    "finished: bash (c1)",
+    "may have partly run: write (c2)",
+    "check the current state before repeating",
+  ]);
+
+  const missing = rowFor(RECOVER_NOTE, {
+    version: 1,
+    text:
+      "This session may have been cut off mid-turn. The recovery journal is missing, " +
+      "so what finished and what may have partly run cannot be listed. check the current state before repeating.",
+  });
+  assert.equal(missing.head, "cut off mid-turn · recovery journal missing");
+  assert.deepEqual(missing.details, ["check the current state before repeating"]);
+
+  const fallback = rowFor(RECOVER_NOTE, { version: 1, text: "Custom\u001b[2J note" });
+  assert.equal(fallback.head, "Custom [2J note");
+  assert.equal(rowFor(RECOVER_NOTE, { version: 1 }).head, "cut off mid-turn");
+});
+
+test("/decisions switches mode at runtime, including when started with PI_DECISION_ROWS=0", async () => {
+  const pi = fakePi();
+  const notices = [];
+  const ctx = { ui: { notify: (title, level) => notices.push({ title, level }) } };
+  assert.equal(
+    installDecisionRows(pi, { truncateToWidth: (text) => text }, { PI_DECISION_ROWS: "0" }),
+    false,
+  );
+  assert.equal(pi.renderers.size, 0);
+  const cmd = pi.commands.get("decisions");
+  assert.ok(cmd);
+
+  await cmd.handler("status", ctx);
+  assert.match(notices.at(-1).title, /mode is off/);
+
+  await cmd.handler("changes", ctx);
+  assert.equal(pi.renderers.size, ENTRY_TYPES.length);
+  const render = pi.renderers.get(ROUTER_DECISION);
+  assert.equal(render({ data: { outcome: "held" } }, { expanded: false }, {}), undefined);
+
+  await cmd.handler("all", ctx);
+  const held = render({ data: { outcome: "held", from: "p/base" } }, { expanded: false }, {});
+  assert.deepEqual(held.render(60), [" router held on base"]);
+
+  await cmd.handler("off", ctx);
+  assert.equal(
+    render({ data: { outcome: "escalated", to: "p/big" } }, { expanded: false }, {}),
+    undefined,
+  );
+
+  await cmd.handler("bogus", ctx);
+  assert.equal(notices.at(-1).level, "warning");
+  assert.match(notices.at(-1).title, /Usage: \/decisions/);
+});
 
 test("install registers one renderer per type and returns undefined for quiet entries", () => {
   const pi = fakePi();

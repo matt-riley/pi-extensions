@@ -13,6 +13,11 @@ import {
 import { RULE } from "../loop.mjs";
 import { parseCounters, rangesOverlap, summarize } from "../../../shared/measure.mjs";
 
+test("parses pause and resume as their own subcommands", () => {
+  assert.deepEqual(parseClimbArgs("pause"), { kind: "pause" });
+  assert.deepEqual(parseClimbArgs(" resume "), { kind: "resume" });
+});
+
 test("parses status, stop, flags, a quoted gate, the metric and the task", () => {
   assert.deepEqual(parseClimbArgs(""), { kind: "status" });
   assert.deepEqual(parseClimbArgs(" stop "), { kind: "stop" });

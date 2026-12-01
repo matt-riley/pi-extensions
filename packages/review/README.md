@@ -4,12 +4,13 @@ Get a second look at a change: check it against the repository's preferences,
 find callers it might affect, and filter review findings that the diff does not
 support.
 
-There are four on-demand tools and one command. `lint_change` and
-`verify_findings` use TypeSafe judgments; `blast_radius` searches locally
-without a model call; `rerun_findings` reruns an adversary's repro commands.
-All four tools are deferred until tool search loads them, and none blocks a
-tool call. `/rules add` checks a new rule against built-in and user rules before
-writing `.agents/rules/<name>.md`.
+There are five on-demand tools and two commands. `lint_change` and
+`verify_findings` use TypeSafe judgments; `blast_radius` and `change_health`
+search locally without a model call; `rerun_findings` reruns an adversary's
+repro commands. All five tools are deferred until tool search loads them, and
+none blocks a tool call. `/rules add` checks a new rule against built-in and
+user rules before writing `.agents/rules/<name>.md`; `/preflight` runs the
+same read-only checklist as `change_health`.
 
 ## `/rules add`
 
@@ -119,11 +120,37 @@ says when that happened, because a silent cut reads as a clean judgment.
 
 No model call. Finds every exported function, const or class the diff adds, removes
 or edits (a hunk's enclosing definition counts, so a body-only edit is caught),
-greps the tracked code for each name, and lists the caller files outside the diff.
+resolves TS/JS importing callers through `shared/import-graph.mjs` (including
+re-export chains) while falling back to `git grep -w` for non-JS files or files
+with unresolved/dynamic imports, and lists the caller files outside the diff.
 A symbol no test file mentions is called out. It names the callers; proving the
 change safe for them is still a run. Reads the diff with explicit `a/` `b/`
 prefixes because `diff.mnemonicPrefix` changes the headers it parses. Checks the
 first 25 definitions.
+
+## `/preflight` and `change_health`
+
+Read-only pre-flight health check in a single local pass (no edits, no model
+calls). Defaults to `worktree` (unstaged changes) and also accepts `staged` or
+a git ref (`range`):
+
+```text
+/preflight [worktree|staged|<ref>]
+change_health({ scope?, ref? })
+```
+
+Composes:
+
+- **Changed files + blast radius**: changed file summary, symbol callers and
+  file-level importers via `shared/import-graph.mjs` (with `git grep -w` fallback).
+- **Affected tests**: test files changed directly or importing changed files
+  directly or transitively.
+- **Debug markers**: leftover `[DEBUG-` markers in added diff lines.
+- **Lowered-bar / shortcuts**: `.skip(`, `.only(`, `@ts-ignore`,
+  `@ts-expect-error`, and bare `eslint-disable` / `oxlint-disable` comments
+  without a `-- <reason>` explanation in added diff lines.
+
+Returns a scannable checklist with an overall status of `CLEAN` or `ATTENTION`.
 
 ## `verify_findings`
 

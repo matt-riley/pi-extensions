@@ -31,15 +31,17 @@ export function createChildPolicyExtension({ allowlistBash = false, blockWriters
   };
 }
 
-// Extensions a child should not load: they inject persona, memory or
-// prompt-rewriting meant for the interactive session, which costs tokens and
-// distracts a focused worker. Tool extensions (code-search, web-fetch, typesafe,
-// guardrail) stay. The router is loaded on purpose: a child inherits the
-// `router/auto` model, so the extension that registers it must be there. Its
-// route() sees PI_SUBAGENT_CHILD: inheriting children get the base model without
-// judging; pinned or cross-family physical models are kept as-is.
+// Extensions a child should not load: they inject persona, memory, interactive
+// prompts, or parent-only mutation locks meant for the interactive session,
+// which costs tokens, distracts a focused worker, or deadlocks a worker that
+// lacks interactive tools (`plan_mode_question`, `diagnosis_checkpoint`). Tool
+// extensions (code-search, web-fetch, typesafe, guardrail) stay. The router is
+// loaded on purpose: a child inherits the `router/auto` model, so the extension
+// that registers it must be there. Its route() sees PI_SUBAGENT_CHILD:
+// inheriting children get the base model without judging; pinned or
+// cross-family physical models are kept as-is.
 const CHILD_EXCLUDED =
-  /[\\/](?:extensions[\\/]lore|packages[\\/](?:prompt-coach|skill-select))[\\/]/;
+  /[\\/](?:extensions[\\/]lore|packages[\\/](?:prompt-coach|skill-select|plan-mode|diagnosis-nudge))[\\/]/;
 
 export function keepChildExtension(extension) {
   const where = `${extension?.resolvedPath ?? extension?.path ?? ""}`;

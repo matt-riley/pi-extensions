@@ -36,7 +36,21 @@ test("rules command registers for duplicate checks", () => {
   assert.match(rules.description, /rules add/i);
 });
 
-const DEFERRED_REVIEW = ["lint_change", "verify_findings"];
+test("preflight command registers for read-only pre-flight checks", () => {
+  const { commands } = loadReview();
+  const preflight = commands.find((command) => command.name === "preflight");
+  assert.ok(preflight);
+  assert.match(preflight.description, /\/preflight/);
+});
+
+const DEFERRED_REVIEW = ["lint_change", "verify_findings", "blast_radius", "change_health"];
+
+const QUERIES = {
+  lint_change: "lint_change staged diff preferences",
+  verify_findings: "verify_findings review findings diff",
+  blast_radius: "blast_radius callers diff definitions",
+  change_health: "change_health pre-flight debug markers affected tests",
+};
 
 for (const name of DEFERRED_REVIEW) {
   test(`${name} stays out of the initial tool list`, () => {
@@ -51,11 +65,7 @@ for (const name of DEFERRED_REVIEW) {
   test(`${name} is reachable through tool search`, () => {
     const tools = loadTools();
     const registry = createToolRegistry(tools);
-    const query =
-      name === "lint_change"
-        ? "lint_change staged diff preferences"
-        : "verify_findings review findings diff";
-    const matches = searchAndLoad(registry, query, 8);
+    const matches = searchAndLoad(registry, QUERIES[name], 8);
     assert.ok(
       matches.some((match) => match.name === name),
       `search did not load ${name}: ${JSON.stringify(matches)}`,

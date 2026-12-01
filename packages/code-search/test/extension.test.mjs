@@ -24,7 +24,10 @@ function setup(files) {
   const ctx = { cwd: dir, hasUI: false };
   const search = async (params) =>
     (await tools.code_search.execute("call", params, undefined, undefined, ctx)).content[0].text;
-  return { dir, tools, search, done: () => rmSync(dir, { recursive: true, force: true }) };
+  const refs = async (params) =>
+    (await tools.find_references.execute("call", params, undefined, undefined, ctx)).content[0]
+      .text;
+  return { dir, tools, search, refs, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 const SOURCE = [
@@ -89,6 +92,35 @@ test("a cursor from a search without context still pages with context set", asyn
     const next = await t.search({ query: "marker", maxResults: 3, cursor, context: 1 });
     assert.doesNotMatch(next, /failed/);
     assert.match(next, /\|/);
+  } finally {
+    t.done();
+  }
+});
+
+test("find_references is deferred, read-only, validates input, and traces aliased callers", async () => {
+  const t = setup({
+    "src/retry.mjs": SOURCE,
+    "src/app.mjs": [
+      'import { retryDelay as backoff } from "./retry.mjs";',
+      "export const wait = backoff(2);",
+    ].join("\n"),
+  });
+  try {
+    assert.equal(t.tools.find_references.exposure, "deferred");
+    assert.equal(t.tools.find_references.annotations?.readOnlyHint, true);
+
+    const rejected = await t.refs({});
+    assert.match(rejected, /Rejected: provide at least one of symbol or file/);
+
+    const badPath = await t.refs({ file: "../escape.mjs" });
+    assert.match(badPath, /Rejected:/);
+
+    const out = await t.refs({ file: "src/retry.mjs", symbol: "retryDelay" });
+    assert.match(out, /# find_references "retryDelay" in src\/retry\.mjs/);
+    assert.match(out, /src\/app\.mjs:1  \(import, as backoff\)/);
+    assert.match(out, /src\/app\.mjs:2  \(as backoff\)/);
+    assert.match(out, /export const wait = backoff\(2\);/);
+    assert.match(out, /src\/retry\.mjs:7/);
   } finally {
     t.done();
   }

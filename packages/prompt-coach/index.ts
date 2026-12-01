@@ -89,13 +89,22 @@ export default function piPromptCoachExtension(
     }
   };
 
-  /** Put text in Pi's input box above any draft. Matt edits it and presses Enter. */
-  const place = (ctx: ExtensionContext, text: string): boolean => {
+  /** Replace Pi's input box with text, backing up any existing draft for /ui restore. */
+  const place = (ctx: ExtensionContext, text: string): { placed: boolean; backedUp: boolean } => {
     const ui = ctx.ui;
-    if (!ui?.setEditorText) return false;
+    if (!ui?.setEditorText) return { placed: false, backedUp: false };
     const draft = ui.getEditorText?.() ?? "";
-    ui.setEditorText(draft.trim() ? `${text}\n\n${draft}` : text);
-    return true;
+    let backedUp = false;
+    if (draft.trim() && draft !== text) {
+      try {
+        pi.appendEntry?.("workbench-draft", { text: draft });
+        backedUp = true;
+      } catch {
+        // Draft backup must never prevent placing the prompt.
+      }
+    }
+    ui.setEditorText(text);
+    return { placed: true, backedUp };
   };
 
   /** Ask Matt whether to use a rewrite the intent check rejected. No UI, or any dialog error, means no. */
@@ -118,125 +127,152 @@ export default function piPromptCoachExtension(
     }
   };
 
+  const runImprove = async (
+    args: string,
+    ctx: ExtensionContext,
+    { editorOnly = false }: { editorOnly?: boolean } = {},
+  ) => {
+    const { concise, prompt: typed } = parseImproveArgs(args);
+    const editorDraft = (ctx.ui?.getEditorText?.() ?? "").trim();
+    const branch = ctx.sessionManager?.getBranch?.() ?? [];
+    // The style is re-added last, so neither the model nor a second run sees an old copy.
+    const source = editorOnly ? editorDraft : typed || editorDraft || extractLastUserPrompt(branch);
+    const original = concise ? stripConciseStyle(source) : source;
+    if (!original) {
+      notify(
+        ctx,
+        editorOnly
+          ? "Nothing in the input box to improve."
+          : "Usage: /improve <rough prompt> (or run it with a draft or after a user prompt)",
+        "warning",
+      );
+      return;
+    }
+
+    setStatus(ctx, "prompt-coach: improving");
+    const probe = await collectProbe(run, original);
+    let candidate = original;
+    let filesRead: string[] = [];
+    let rewriteError: string | null = null;
+    let usedModel: string | null = null;
+    let subscription: boolean | null = null;
+
+    try {
+      const rewrite = await rewriteWithModel({
+        prompt: original,
+        probe,
+        cwd: ctx.cwd,
+        env,
+        timeoutMs: rewriteTimeoutMs,
+        fetchImpl,
+        modelRegistry: ctx.modelRegistry,
+      });
+      candidate = rewrite.text;
+      filesRead = rewrite.filesRead;
+      usedModel = rewrite.model;
+      subscription = rewrite.subscription;
+    } catch (error) {
+      rewriteError = errorText(error);
+    }
+
+    const validation = validateCandidate(original, candidate);
+    if (!validation.ok) rewriteError = rewriteError || validation.reason;
+
+    let placed = original;
+    let action = "original-fallback";
+    let intentProbability: number | null = null;
+    let intentError: string | null = null;
+    let message = rewriteError
+      ? `Prompt improvement failed (${rewriteError}); original is in the input box.`
+      : "No improvement suggested; original is in the input box.";
+
+    if (validation.ok && validation.changed) {
+      try {
+        const result = await ask({
+          state: {
+            original_prompt: original,
+            rewritten_prompt: validation.text,
+            repository_probe: { ...probe, files_read: filesRead },
+          },
+          questions: buildCoachQuestions(),
+          signal: AbortSignal.timeout(intentTimeoutMs),
+        });
+        intentProbability = usableNoul(result?.answers?.intent_preserved);
+      } catch (error) {
+        intentError = errorText(error);
+      }
+      if (intentProbability !== null && intentProbability >= intentThreshold) {
+        placed = validation.text;
+        action = "rewritten";
+        message = "Improved prompt is in the input box: edit it and press Enter.";
+      } else {
+        let why;
+        if (intentError) why = `the TypeSafe intent check could not run (${intentError})`;
+        else if (intentProbability === null)
+          why = "the TypeSafe intent check gave no usable answer";
+        else
+          why = `the TypeSafe intent check scored it ${intentProbability.toFixed(2)}, below the ${intentThreshold.toFixed(2)} threshold`;
+        message = `Rewrite not used: ${why}; original is in the input box.`;
+        if (await confirmRejected(ctx, original, validation.text, why)) {
+          placed = validation.text;
+          action = "rewritten-confirmed";
+          message = `Rewrite used at your confirmation (${why}): edit it and press Enter.`;
+        } else if (ctx.hasUI && ctx.ui?.confirm) {
+          action = "kept-original";
+        }
+      }
+    } else if (validation.ok && !rewriteError) {
+      action = "unchanged";
+      message = `No change: ${usedModel ?? "the model"} returned your prompt as written (it judged it already clear, or ignored the rewrite instructions); original is in the input box.`;
+    }
+
+    // The style is the person's own opt-in and is applied last, so the model
+    // and the intent check judge the prompt without it.
+    if (concise) placed = withConciseStyle(placed);
+
+    record({
+      original,
+      candidate: validation.ok ? validation.text : null,
+      placed,
+      action,
+      intentProbability,
+      intentError,
+      rewriteError,
+      filesRead,
+      probe,
+      model: usedModel,
+      subscription,
+      concise,
+    });
+
+    const usedRewrite = action === "rewritten" || action === "rewritten-confirmed";
+    const level = usedRewrite ? "info" : "warning";
+    const { placed: ok, backedUp } = place(ctx, placed);
+    if (ok) {
+      setStatus(ctx, `prompt-coach: ${usedRewrite ? "rewrite ready" : "original kept"}`);
+      notify(
+        ctx,
+        backedUp ? `${message} /ui restore recovers your previous draft.` : message,
+        level,
+      );
+    } else {
+      setStatus(ctx, "prompt-coach: no input box");
+      notify(ctx, `No input box to fill. ${placed}`, "warning");
+    }
+  };
+
   pi.registerCommand(COMMAND, {
     description:
       "Improve a prompt with a hosted model and put it in the input box to edit (--concise adds a short-reply style)",
     handler: async (args: string, ctx: ExtensionContext) => {
-      const { concise, prompt: typed } = parseImproveArgs(args);
-      const branch = ctx.sessionManager?.getBranch?.() ?? [];
-      // The style is re-added last, so neither the model nor a second run sees an old copy.
-      const source = typed || extractLastUserPrompt(branch);
-      const original = concise ? stripConciseStyle(source) : source;
-      if (!original) {
-        notify(ctx, "Usage: /improve <rough prompt> (or run it after a user prompt)", "warning");
-        return;
-      }
+      await runImprove(args, ctx);
+    },
+  });
 
-      setStatus(ctx, "prompt-coach: improving");
-      const probe = await collectProbe(run, original);
-      let candidate = original;
-      let filesRead: string[] = [];
-      let rewriteError: string | null = null;
-      let usedModel: string | null = null;
-      let subscription: boolean | null = null;
-
-      try {
-        const rewrite = await rewriteWithModel({
-          prompt: original,
-          probe,
-          cwd: ctx.cwd,
-          env,
-          timeoutMs: rewriteTimeoutMs,
-          fetchImpl,
-          modelRegistry: ctx.modelRegistry,
-        });
-        candidate = rewrite.text;
-        filesRead = rewrite.filesRead;
-        usedModel = rewrite.model;
-        subscription = rewrite.subscription;
-      } catch (error) {
-        rewriteError = errorText(error);
-      }
-
-      const validation = validateCandidate(original, candidate);
-      if (!validation.ok) rewriteError = rewriteError || validation.reason;
-
-      let placed = original;
-      let action = "original-fallback";
-      let intentProbability: number | null = null;
-      let intentError: string | null = null;
-      let message = rewriteError
-        ? `Prompt improvement failed (${rewriteError}); original is in the input box.`
-        : "No improvement suggested; original is in the input box.";
-
-      if (validation.ok && validation.changed) {
-        try {
-          const result = await ask({
-            state: {
-              original_prompt: original,
-              rewritten_prompt: validation.text,
-              repository_probe: { ...probe, files_read: filesRead },
-            },
-            questions: buildCoachQuestions(),
-            signal: AbortSignal.timeout(intentTimeoutMs),
-          });
-          intentProbability = usableNoul(result?.answers?.intent_preserved);
-        } catch (error) {
-          intentError = errorText(error);
-        }
-        if (intentProbability !== null && intentProbability >= intentThreshold) {
-          placed = validation.text;
-          action = "rewritten";
-          message = "Improved prompt is in the input box: edit it and press Enter.";
-        } else {
-          let why;
-          if (intentError) why = `the TypeSafe intent check could not run (${intentError})`;
-          else if (intentProbability === null)
-            why = "the TypeSafe intent check gave no usable answer";
-          else
-            why = `the TypeSafe intent check scored it ${intentProbability.toFixed(2)}, below the ${intentThreshold.toFixed(2)} threshold`;
-          message = `Rewrite not used: ${why}; original is in the input box.`;
-          if (await confirmRejected(ctx, original, validation.text, why)) {
-            placed = validation.text;
-            action = "rewritten-confirmed";
-            message = `Rewrite used at your confirmation (${why}): edit it and press Enter.`;
-          } else if (ctx.hasUI && ctx.ui?.confirm) {
-            action = "kept-original";
-          }
-        }
-      } else if (validation.ok && !rewriteError) {
-        action = "unchanged";
-        message = `No change: ${usedModel ?? "the model"} returned your prompt as written (it judged it already clear, or ignored the rewrite instructions); original is in the input box.`;
-      }
-
-      // The style is the person's own opt-in and is applied last, so the model
-      // and the intent check judge the prompt without it.
-      if (concise) placed = withConciseStyle(placed);
-
-      record({
-        original,
-        candidate: validation.ok ? validation.text : null,
-        placed,
-        action,
-        intentProbability,
-        intentError,
-        rewriteError,
-        filesRead,
-        probe,
-        model: usedModel,
-        subscription,
-        concise,
-      });
-
-      const usedRewrite = action === "rewritten" || action === "rewritten-confirmed";
-      const level = usedRewrite ? "info" : "warning";
-      if (place(ctx, placed)) {
-        setStatus(ctx, `prompt-coach: ${usedRewrite ? "rewrite ready" : "original kept"}`);
-        notify(ctx, message, level);
-      } else {
-        setStatus(ctx, "prompt-coach: no input box");
-        notify(ctx, `No input box to fill. ${placed}`, "warning");
-      }
+  pi.registerShortcut?.("ctrl+alt+i", {
+    description: "Improve the current editor draft in place",
+    handler: async (ctx: ExtensionContext) => {
+      await runImprove("", ctx, { editorOnly: true });
     },
   });
 }

@@ -39,12 +39,14 @@ export async function resolveDefinition({ symbol, fromFile, kind, cache, graph, 
   const note = [];
   let external = null;
   let primaryRel = null;
+  let primaryName = null;
 
   // --- Step 1: resolve via the fromFile's imports/reexports -----------------
   if (fromFile) {
     const found = resolveFromFile({ symbol, fromFile, cache, graph, note });
     external = found.external ?? null;
     primaryRel = found.primaryRel ?? null;
+    primaryName = found.primaryName ?? null;
   }
 
   // --- Step 2: global scan for definitions ---------------------------------
@@ -54,7 +56,9 @@ export async function resolveDefinition({ symbol, fromFile, kind, cache, graph, 
     const entry = cache.files[rel];
     if (entry?.symbolsDropped) continue;
     for (const s of entry?.symbols ?? []) {
-      if (s.name !== symbol) continue;
+      const matchesAliasedPrimary =
+        primaryRel !== null && primaryName !== null && rel === primaryRel && s.name === primaryName;
+      if (s.name !== symbol && !matchesAliasedPrimary) continue;
       if (kind && s.kind !== kind) continue;
       if (!DEF_KINDS.has(s.kind)) continue;
       candidates.push({
@@ -147,7 +151,7 @@ function resolveFromFile({ symbol, fromFile, cache, graph, note }) {
     visited: new Set(),
     alsoName: symbol, // default imports resolve to the function's own name
   });
-  if (followed?.rel) return { primaryRel: followed.rel };
+  if (followed?.rel) return { primaryRel: followed.rel, primaryName: followed.name };
   if (followed?.external) {
     if (importRec) note.push(`imported from "${importRec.source}" (re-exported)`);
     return { external: followed.external };
@@ -170,7 +174,7 @@ function followReexports(startRel, name, { cache, graph, depth, visited, alsoNam
   const def = entry.symbols?.find(
     (s) => (s.name === name || (alsoName && s.name === alsoName)) && DEF_KINDS.has(s.kind),
   );
-  if (def) return { rel: startRel };
+  if (def) return { rel: startRel, name: def.name };
 
   // Re-exports here? (records carry { imported, local })
   const re = entry.reexports?.find(

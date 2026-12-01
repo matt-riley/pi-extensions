@@ -8,6 +8,11 @@ runs checks or changes repositories automatically.
 
 For an audit, use `/quality --scan`. It runs the same scanners and reports failures or unsupported languages, but never sends a cleanup request to the agent. Bare `/quality` keeps the editing workflow.
 
+The agent can run the same read-only scan through the deferred `quality_scan`
+tool (`LOCAL_READ`), which returns summary text alongside structured `details` /
+`structuredContent` (including parsed `summary` and `findings` per scanner)
+without queuing an edit prompt or calling `sendUserMessage`.
+
 ## Initial measured scan
 
 The command finds the Git root and inventories tracked and nonignored untracked

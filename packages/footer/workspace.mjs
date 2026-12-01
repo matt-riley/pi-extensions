@@ -5,6 +5,10 @@
 
 import { stripVTControlCharacters } from "node:util";
 
+const SAFE_COMPACT_WINDOW_CAP = 300_000;
+const IGNORED_STATUS_IDS = new Set(["plan-mode", "workbench", "router"]);
+const MAX_STATUS_CHARS = 36;
+
 /**
  * Segment text cut to `width` columns by pi-tui. Its resets are dropped so the
  * theme colour that `apply` adds covers the ellipsis too.
@@ -16,6 +20,51 @@ export function workLabel(busy, statuses) {
   if (statuses?.has("plan-mode")) return "planning";
   if (busy) return "working";
   return "ready";
+}
+
+/**
+ * Extract concise active transient extension statuses for the footer line.
+ * Skips statuses already represented elsewhere (`plan-mode`, `workbench`)
+ * and persistent ambient ones (`router`, still shown in `/footer details`).
+ */
+export function activeStatuses(statuses) {
+  if (!statuses || typeof statuses.entries !== "function") return [];
+  const items = [];
+  for (const [id, value] of statuses.entries()) {
+    if (IGNORED_STATUS_IDS.has(id)) continue;
+    const text = stripVTControlCharacters(String(value ?? ""))
+      .replace(/\s+/g, " ")
+      .replace(/\p{Cc}/gu, "")
+      .trim();
+    if (!text) continue;
+    const chars = [...text];
+    items.push(
+      chars.length > MAX_STATUS_CHARS
+        ? chars
+            .slice(0, MAX_STATUS_CHARS - 1)
+            .join("")
+            .trimEnd() + "…"
+        : text,
+    );
+  }
+  return items;
+}
+
+/**
+ * Context % against safe-compact's 300k effective cap on large-context models
+ * (`contextWindow > 300_000`). Returns undefined when not applicable.
+ */
+export function cappedContextPercent(usage) {
+  if (!usage || usage.percent == null) return undefined;
+  const { tokens, contextWindow } = usage;
+  if (
+    typeof contextWindow !== "number" ||
+    !Number.isFinite(contextWindow) ||
+    contextWindow <= SAFE_COMPACT_WINDOW_CAP
+  )
+    return undefined;
+  if (typeof tokens !== "number" || !Number.isFinite(tokens) || tokens < 0) return undefined;
+  return (tokens / SAFE_COMPACT_WINDOW_CAP) * 100;
 }
 
 export function workspaceLine(data, width, apply, tui) {
@@ -32,8 +81,18 @@ export function workspaceLine(data, width, apply, tui) {
       color: data.state === "ready" ? "muted" : "warning",
     },
   ];
-  if (data.percent != null)
-    right.push({ text: " · " + Math.round(data.percent) + "%", color: ctxColor(data.percent) });
+  for (const status of Array.isArray(data.statuses) ? data.statuses : []) {
+    const text = clean(status).replace(/\s+/g, " ").trim();
+    if (text) right.push({ text: " · " + text, color: "warning" });
+  }
+  if (data.percent != null) {
+    const raw = Math.round(data.percent);
+    const cap = data.cappedPercent != null ? Math.round(data.cappedPercent) : null;
+    const showCap = cap != null && cap > raw;
+    const colorPercent = showCap ? data.cappedPercent : data.percent;
+    const label = showCap ? `${raw}% (${cap}% cap)` : `${raw}%`;
+    right.push({ text: " · " + label, color: ctxColor(colorPercent) });
+  }
   if (data.model) right.push({ text: " · " + clean(data.model), color: "accent" });
   if (data.level) right.push({ text: " ~" + clean(data.level), color: thinkColor(data.level) });
   return composeLine(left, right, width, apply, tui);

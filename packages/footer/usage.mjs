@@ -1,5 +1,7 @@
+import { stripVTControlCharacters } from "node:util";
 import { fmtCost, fmtTokens } from "./workspace.mjs";
 
+const USAGE_ENTRY_TYPE = "usage-report";
 const valid = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
 /** Recompute from the active branch so reloads and tree navigation need no state. */
@@ -85,11 +87,45 @@ export function formatUsage(report) {
   return lines.join("\n");
 }
 
-export function installUsage(pi) {
+function renderUsageEntry(entry, _options, theme, piTui) {
+  const content = entry?.data?.content;
+  if (typeof content !== "string" || !content) return undefined;
+  const isJson = entry.data.format === "json";
+  const lines = content.split("\n");
+  const paint = (color, text) => {
+    if (typeof theme?.fg !== "function") return text;
+    try {
+      return theme.fg(color, text);
+    } catch {
+      return text;
+    }
+  };
+  const fit = (line, width) =>
+    typeof piTui?.truncateToWidth === "function"
+      ? stripVTControlCharacters(piTui.truncateToWidth(line, width))
+      : line;
+  return {
+    invalidate() {},
+    render(width) {
+      return lines.map((line, index) => {
+        const fitted = fit(line, width);
+        return paint(!isJson && index === 0 ? "accent" : "muted", fitted);
+      });
+    },
+  };
+}
+
+export function installUsage(pi, piTui = {}) {
+  if (typeof pi?.registerEntryRenderer === "function") {
+    pi.registerEntryRenderer(USAGE_ENTRY_TYPE, (entry, options, theme) =>
+      renderUsageEntry(entry, options, theme, piTui),
+    );
+  }
   pi.registerCommand("usage", {
     description: "Show active-branch model tokens, cache usage, reported costs and tool failures",
     handler: (args, ctx) => {
-      if (args.trim() && args.trim() !== "--json") {
+      const trimmed = (args ?? "").trim();
+      if (trimmed && trimmed !== "--json") {
         ctx.ui?.notify?.("Usage: /usage [--json]", "warning");
         return;
       }
@@ -101,10 +137,22 @@ export function installUsage(pi) {
         return;
       }
       const report = summarizeUsage(ctx.sessionManager.getBranch());
+      const isJson = trimmed === "--json";
+      const content = isJson ? JSON.stringify(report, null, 2) : formatUsage(report);
+      const nonInteractive =
+        ctx.mode === "rpc" || ctx.mode === "json" || ctx.mode === "print" || ctx.hasUI === false;
+      if (!nonInteractive && typeof pi.appendEntry === "function") {
+        pi.appendEntry(USAGE_ENTRY_TYPE, {
+          format: isJson ? "json" : "text",
+          content,
+          report,
+        });
+        return;
+      }
       pi.sendMessage(
         {
-          customType: "usage-report",
-          content: args.trim() === "--json" ? JSON.stringify(report, null, 2) : formatUsage(report),
+          customType: USAGE_ENTRY_TYPE,
+          content,
           display: true,
         },
         { triggerTurn: false, deliverAs: "followUp" },

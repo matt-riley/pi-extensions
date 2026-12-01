@@ -126,7 +126,7 @@ test("retro routes collection behaviour to a proposed file edit, not a memory", 
   const text = await prompt("retro");
   assertSentences(text, [
     "A learning about how a skill or prompt in this collection should behave is not a memory.",
-    "Propose it as an edit to that file (the problem, the proposed text, the file) and list it for approval; do not save it with lore_save and do not apply it.",
+    "Propose it as an edit to that file (the problem, the proposed text, the file) and list it for approval; do not save it as a memory and do not apply it.",
     "Anything a lint or script could enforce goes to `.pi/garden.md` (the `/garden` queue) instead.",
   ]);
 });

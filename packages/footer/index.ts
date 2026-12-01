@@ -5,5 +5,5 @@ import { installUsage } from "./usage.mjs";
 
 export default function (pi: ExtensionAPI) {
   installFooter(pi, { visibleWidth, truncateToWidth });
-  installUsage(pi);
+  installUsage(pi, { truncateToWidth });
 }

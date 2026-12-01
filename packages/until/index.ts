@@ -8,6 +8,7 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
+import { setLoopActive } from "../../shared/mode-flags.mjs";
 import { appendRunRow, startRunLog } from "../../shared/runs.mjs";
 import { installClimb } from "./climb-run.mjs";
 import { TSV_HEADER, decide, kickoffMessage, parseArgs } from "./loop.mjs";
@@ -33,12 +34,14 @@ export default function piUntilExtension(pi: ExtensionAPI) {
 
   const finish = (ctx: ExtensionContext, title: string, level: string) => {
     loop = undefined;
+    setLoopActive("until", false);
     ctx.ui?.setStatus?.(STATUS_ID, undefined);
     ctx.ui?.notify?.(title, level);
   };
 
   pi.on("session_start", (_event, ctx) => {
     loop = undefined;
+    setLoopActive("until", false);
     ctx.ui?.setStatus?.(STATUS_ID, undefined);
   });
 
@@ -114,6 +117,7 @@ export default function piUntilExtension(pi: ExtensionAPI) {
         return;
       }
       loop = { command: parsed.command, task: parsed.task, max: parsed.max, iteration: 0, logPath };
+      setLoopActive("until", true);
       ctx.ui?.setStatus?.(STATUS_ID, `until 0/${loop.max}`);
       await pi.sendUserMessage(kickoffMessage(loop), { deliverAs: "followUp" });
     },
