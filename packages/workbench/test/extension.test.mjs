@@ -52,3 +52,25 @@ test("loaded prompts and skills are prepared rather than dispatched as model mes
     assert.equal(h.text(), command);
   }
 });
+
+test("zero-arg read-only commands are not blocked when a savedDraft already exists", async () => {
+  const h = harness([["enter"]], {
+    draft: "second draft",
+    entries: [{ type: "custom", customType: "workbench-draft", data: { text: "first draft" } }],
+    extraCommands: [{ name: "doctor" }, { name: "usage" }],
+  });
+  await h.commands.ui.handler("/doctor", h.ctx);
+  assert.equal(h.text(), "/doctor");
+  assert.equal(h.saved.length, 0);
+  assert.match(h.notices[0], /Prepared \/doctor/);
+  await h.commands.ui.handler("restore", h.ctx);
+  assert.equal(h.text(), "first draft");
+});
+
+test("workbench-draft entries written during the session are visible to /ui restore without reload", async () => {
+  const entries = [];
+  const h = harness([], { draft: "improved prompt", entries });
+  entries.push({ type: "custom", customType: "workbench-draft", data: { text: "original draft" } });
+  await h.commands.ui.handler("restore", h.ctx);
+  assert.equal(h.text(), "original draft");
+});
