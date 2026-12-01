@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -80,7 +79,7 @@ test("typescript scaffold writes a jsPlugins rule and a RuleTester fixture", asy
     assert.equal(manifest.type, "module");
     assert.equal(manifest.private, true);
     assert.equal(manifest.scripts.test, "node --test plugin.test.mjs");
-    assert.equal(manifest.devDependencies.oxlint, "1.94.0");
+    assert.equal(manifest.devDependencies.oxlint, "1.95.0");
     assert.equal(manifest.dependencies, undefined);
     const config = JSON.parse(await readFile(path.join(dir, ".oxlintrc.json"), "utf8"));
     assert.deepEqual(config.jsPlugins, ["./plugin.mjs"]);
@@ -299,19 +298,26 @@ test("the lint-rules skill points at the scaffolds", async () => {
   assert.doesNotMatch(skill, /analysistest\.Run/);
 });
 
-test("runs the typescript fixture when the pinned oxlint is resolvable", async (t) => {
-  const found = typescriptToolchain();
-  if (found.skip) {
-    t.skip(found.skip);
-    return;
-  }
+test("runs the typescript fixture with its pinned oxlint", async () => {
   const dir = await tempDir();
   try {
     await scaffoldRule({ kind: "typescript", name: "no-example-smell", dir });
+    const installed = createRequire(import.meta.url).resolve("oxlint/package.json");
+    const { version } = JSON.parse(await readFile(installed, "utf8"));
+    const manifest = JSON.parse(await readFile(path.join(dir, "package.json"), "utf8"));
+    assert.equal(
+      version,
+      manifest.devDependencies.oxlint,
+      "fixture must run with its pinned oxlint",
+    );
+    await symlink(
+      path.dirname(path.dirname(installed)),
+      path.join(dir, "node_modules"),
+      "junction",
+    );
     const result = await run(process.execPath, ["--test", "plugin.test.mjs"], {
       cwd: dir,
       timeout: 60_000,
-      env: { ...process.env, NODE_PATH: found.nodePath },
     });
     assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
   } finally {
@@ -354,25 +360,6 @@ test("runs the go/analysis fixture when Go 1.26 is available outside this repo's
     await rm(dir, { recursive: true, force: true });
   }
 });
-
-function typescriptToolchain() {
-  let version = null;
-  let nodePath = "";
-  try {
-    const resolved = createRequire(path.join(repoRoot, "package.json")).resolve(
-      "oxlint/package.json",
-    );
-    version = JSON.parse(readFileSync(resolved, "utf8")).version;
-    nodePath = path.dirname(path.dirname(resolved));
-  } catch {
-    version = null;
-  }
-  if (version !== "1.94.0")
-    return {
-      skip: `oxlint/plugins-dev at 1.94.0 is not installed (found ${version ?? "none"}). JS plugins are not covered by semver, so the typescript fixture was not executed.`,
-    };
-  return { nodePath };
-}
 
 async function goSkipReason(minimum, label, because = "") {
   if (process.env.GITHUB_ACTIONS === "true")

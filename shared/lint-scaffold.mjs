@@ -137,7 +137,7 @@ function typescriptFiles(name) {
       description: `Local Oxlint JS plugin scaffold. ${ALPHA}`,
       type: "module",
       scripts: { test: "node --test plugin.test.mjs" },
-      devDependencies: { oxlint: "1.94.0" },
+      devDependencies: { oxlint: "1.95.0" },
     }),
     ".oxlintrc.json": json({
       jsPlugins: ["./plugin.mjs"],
@@ -192,7 +192,7 @@ function pluginTest(name) {
 import { RuleTester } from "oxlint/plugins-dev";
 import plugin from "./plugin.mjs";
 
-// oxlint is pinned to 1.94.0 because JS plugins are not covered by semver.
+// oxlint is pinned in package.json because JS plugins are not covered by semver.
 RuleTester.describe = describe;
 RuleTester.it = it;
 
