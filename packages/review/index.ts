@@ -21,7 +21,7 @@ import { Type } from "typebox";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { LOCAL_READ, OPEN_READ } from "../../shared/tool-annotations.mjs";
 
-import { runRulesAdd } from "./add-rule.mjs";
+import { runRulesAdd, runRulesScaffold } from "./add-rule.mjs";
 import { report as blastReport } from "./blast.mjs";
 import { formatVerified, verifyFindings } from "./findings.mjs";
 import { formatLint, lintChange } from "./lint.mjs";
@@ -50,12 +50,17 @@ export default function piReviewExtension(pi: ExtensionAPI) {
   installRerun(pi);
   pi.registerCommand("rules", {
     description:
-      "Add judgement rules under .agents/rules; /rules add compares against existing rules before saving",
+      "Add judgement rules under .agents/rules (/rules add compares against existing rules before saving; --scaffold adds a native lint check); /rules scaffold writes a lint-rule scaffold",
     handler: async (args, ctx) => {
       const text = String(args ?? "").trim();
+      if (/^scaffold\b/.test(text)) {
+        const result = runRulesScaffold({ args: text, repoRoot: ctx.cwd ?? process.cwd() });
+        ctx.ui?.notify?.(result.message, result.ok ? "info" : "warning");
+        return;
+      }
       if (!text.startsWith("add")) {
         ctx.ui?.notify?.(
-          "Usage: /rules add (prompts) or /rules add --name … --subject … --requirement … --purpose …",
+          "Usage: /rules add (prompts) or /rules add --name … --subject … --requirement … --purpose … [--scaffold <kind>] | /rules scaffold <kind> <rule-name> [--dir <target>]",
           "info",
         );
         return;

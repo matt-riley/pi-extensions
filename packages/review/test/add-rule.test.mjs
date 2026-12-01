@@ -10,6 +10,8 @@ import {
   buildRuleCompareRequest,
   formatCompareReport,
   ruleFilePath,
+  runRulesAdd,
+  runRulesScaffold,
 } from "../add-rule.mjs";
 import { loadUserRules } from "../rules.mjs";
 
@@ -217,4 +219,114 @@ purpose: old
   });
   assert.equal(result.written, false);
   assert.equal(result.reason, "exists");
+});
+
+const FLAGS =
+  '--name no-console-log --subject "debug logging" --requirement "no console.log" --purpose "quiet output"';
+const noOverlap = async ({ questions }) => ({
+  answers: Object.fromEntries(
+    Object.keys(questions).map((key) => [key, { type: "choice", choice: "distinct" }]),
+  ),
+});
+
+test("/rules add --scaffold typescript writes rule and default scaffold", async () => {
+  const dir = tempDir();
+  const result = await runRulesAdd({
+    args: `add ${FLAGS} --scaffold typescript`,
+    repoRoot: dir,
+    ask: noOverlap,
+    ui: { confirm: async () => true },
+  });
+  assert.equal(result.ok, true, result.message);
+  assert.ok(existsSync(ruleFilePath(dir, "no-console-log")));
+  assert.equal(result.scaffold.kind, "typescript");
+  assert.equal(result.scaffold.dir, join(dir, ".pi", "lint-rules", "no-console-log"));
+  assert.ok(existsSync(join(result.scaffold.dir, "plugin.mjs")));
+  assert.match(result.message, /Scaffolded typescript/);
+});
+
+test("/rules add --scaffold-dir uses the custom directory", async () => {
+  const dir = tempDir();
+  const target = join(dir, "custom");
+  const result = await runRulesAdd({
+    args: `add ${FLAGS} --scaffold go-analysis --scaffold-dir ${target}`,
+    repoRoot: dir,
+    ask: noOverlap,
+    ui: { confirm: async () => true },
+  });
+  assert.equal(result.scaffold.dir, target);
+  assert.ok(result.scaffold.files.length > 0);
+});
+
+test("/rules add rejects an invalid --scaffold kind before writing", async () => {
+  const dir = tempDir();
+  const result = await runRulesAdd({
+    args: `add ${FLAGS} --scaffold python`,
+    repoRoot: dir,
+    ask: noOverlap,
+    ui: { confirm: async () => true },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.message, /unknown --scaffold/);
+  assert.equal(existsSync(ruleFilePath(dir, "no-console-log")), false);
+});
+
+test("/rules add without select does not offer a scaffold", async () => {
+  const dir = tempDir();
+  writeFileSync(join(dir, "package.json"), "{}");
+  const result = await runRulesAdd({
+    args: `add ${FLAGS}`,
+    repoRoot: dir,
+    ask: noOverlap,
+    ui: { confirm: async () => true },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.scaffold, undefined);
+  assert.equal(existsSync(join(dir, ".pi", "lint-rules")), false);
+});
+
+test("/rules add interactive select can pick a detected kind or skip", async () => {
+  const dir = tempDir();
+  writeFileSync(join(dir, "package.json"), "{}");
+  let options;
+  const picked = await runRulesAdd({
+    args: `add ${FLAGS}`,
+    repoRoot: dir,
+    ask: noOverlap,
+    ui: {
+      confirm: async () => true,
+      select: async (_title, opts) => {
+        options = opts;
+        return "typescript";
+      },
+    },
+  });
+  assert.deepEqual(options, ["Skip (judgement rule only)", "typescript"]);
+  assert.equal(picked.scaffold.kind, "typescript");
+
+  const dir2 = tempDir();
+  writeFileSync(join(dir2, "package.json"), "{}");
+  const skipped = await runRulesAdd({
+    args: `add ${FLAGS}`,
+    repoRoot: dir2,
+    ask: noOverlap,
+    ui: { confirm: async () => true, select: async (_t, opts) => opts[0] },
+  });
+  assert.equal(skipped.ok, true);
+  assert.equal(skipped.scaffold, undefined);
+});
+
+test("/rules scaffold writes a scaffold, default and --dir", () => {
+  const dir = tempDir();
+  const result = runRulesScaffold({ args: "scaffold go-ruleguard no-x", repoRoot: dir });
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.scaffold.dir, join(dir, ".pi", "lint-rules", "no-x"));
+  const target = join(dir, "elsewhere");
+  const custom = runRulesScaffold({
+    args: `scaffold typescript no-y --dir ${target}`,
+    repoRoot: dir,
+  });
+  assert.equal(custom.scaffold.dir, target);
+  assert.equal(runRulesScaffold({ args: "scaffold typescript", repoRoot: dir }).ok, false);
+  assert.equal(runRulesScaffold({ args: "scaffold bogus no-z", repoRoot: dir }).ok, false);
 });

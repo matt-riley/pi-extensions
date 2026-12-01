@@ -4,6 +4,12 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import {
+  SCAFFOLD_KINDS,
+  defaultScaffoldDir,
+  detectScaffoldKinds,
+  scaffoldRule,
+} from "../../shared/lint-scaffold.mjs";
 import { askSystemOne } from "../../shared/systemone.mjs";
 import { validateRequest } from "../../shared/systemone-request.mjs";
 import {
@@ -252,10 +258,18 @@ export async function runRulesAdd({
 } = {}) {
   let fields;
   let body = "";
+  let scaffoldKind;
+  let scaffoldDir;
   const parsed = parseRulesAddArgs(args);
   if (parsed.ok) {
-    fields = parsed.fields;
+    ({ scaffold: scaffoldKind, "scaffold-dir": scaffoldDir, ...fields } = parsed.fields);
     body = parsed.body ?? "";
+    if (scaffoldKind !== undefined && !SCAFFOLD_KINDS.includes(scaffoldKind)) {
+      return {
+        ok: false,
+        message: `Not saved — unknown --scaffold ${JSON.stringify(scaffoldKind)}. Expected ${SCAFFOLD_KINDS.join(", ")}.`,
+      };
+    }
   } else if (ui?.input) {
     fields = await collectRuleFields(ui);
     body = (await ui.input("Optional body (examples or context)", "")) ?? "";
@@ -286,7 +300,36 @@ export async function runRulesAdd({
   });
 
   if (result.written) {
-    return { ok: true, message: `Wrote ${result.path}`, path: result.path };
+    const base = { ok: true, message: `Wrote ${result.path}`, path: result.path };
+    if (!scaffoldKind && typeof ui?.select === "function") {
+      const kinds = detectScaffoldKinds(repoRoot);
+      if (kinds.length > 0) {
+        const skip = "Skip (judgement rule only)";
+        const choice = await ui.select("Also scaffold a native lint check for this rule?", [
+          skip,
+          ...kinds,
+        ]);
+        if (kinds.includes(choice)) scaffoldKind = choice;
+      }
+    }
+    if (!scaffoldKind) return base;
+    try {
+      const scaffold = scaffoldRule({
+        kind: scaffoldKind,
+        name: fields.name,
+        dir: scaffoldDir || defaultScaffoldDir(repoRoot, fields.name, scaffoldKind),
+      });
+      return {
+        ...base,
+        message: `${base.message}\nScaffolded ${scaffold.kind} lint check in ${scaffold.dir}:\n${scaffold.files.join("\n")}`,
+        scaffold: { kind: scaffold.kind, dir: scaffold.dir, files: scaffold.files },
+      };
+    } catch (error) {
+      return {
+        ...base,
+        message: `${base.message}\nRule saved, but scaffold failed: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
   }
 
   if (result.reason === "blocking-relation") {
@@ -314,4 +357,37 @@ export async function runRulesAdd({
     return { ok: false, message: `Not saved — Jev error: ${result.detail}` };
   }
   return { ok: false, message: result.detail ? `Not saved — ${result.detail}` : "Not saved." };
+}
+
+/**
+ * `/rules scaffold <kind> <rule-name> [--dir <target>]` handler.
+ */
+export function runRulesScaffold({ args = "", repoRoot = process.cwd() } = {}) {
+  const usage = `Usage: /rules scaffold <${SCAFFOLD_KINDS.join("|")}> <rule-name> [--dir <target>]`;
+  const tokens = String(args ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens[0] === "scaffold") tokens.shift();
+  const [kind, name, ...flags] = tokens;
+  if (!kind || !name) return { ok: false, message: usage };
+  let dir;
+  if (flags.length > 0) {
+    if (flags[0] !== "--dir" || !flags[1] || flags.length > 2) return { ok: false, message: usage };
+    dir = flags[1];
+  }
+  try {
+    const scaffold = scaffoldRule({
+      kind,
+      name,
+      dir: dir ?? defaultScaffoldDir(repoRoot, name, kind),
+    });
+    return {
+      ok: true,
+      message: `Scaffolded ${scaffold.kind} lint check in ${scaffold.dir}:\n${scaffold.files.join("\n")}`,
+      scaffold: { kind: scaffold.kind, dir: scaffold.dir, files: scaffold.files },
+    };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
 }

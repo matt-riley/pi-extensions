@@ -27,7 +27,25 @@ optional `applicability`, and an optional body. Non-interactive form:
 /rules add --name no-console-log --subject "…" --requirement "…" --purpose "…"
 ```
 
-Requires `TYPESAFE_API_KEY` (same as `lint_change`).
+Add `--scaffold <typescript|go-ruleguard|go-analysis>` to also write a native
+lint-rule scaffold once the rule is saved, into `.pi/lint-rules/<name>/` or the
+directory given by `--scaffold-dir <path>`. An unknown kind is rejected before
+anything is written; if the scaffold fails after the rule is saved, the message
+says so. In the TUI, when the repo looks like TypeScript (`package.json` or
+`tsconfig.json`) or Go (`go.mod`), a select offers the detected kinds after the
+rule is written, with "Skip (judgement rule only)" first.
+
+## `/rules scaffold`
+
+```text
+/rules scaffold <typescript|go-ruleguard|go-analysis> <rule-name> [--dir <target>]
+```
+
+Writes the lint-rule scaffold alone (default `--dir`: `.pi/lint-rules/<rule-name>`).
+It never overwrites existing files. The engine is `shared/lint-scaffold.mjs`,
+also behind `packages/quality/scaffold.mjs`.
+
+Requires `TYPESAFE_API_KEY` for `/rules add` (same as `lint_change`).
 
 ## `lint_change`
 
