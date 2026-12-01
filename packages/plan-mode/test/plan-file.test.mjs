@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { atomicWriteFile, resolvePlanFile } from "../plan-file.mjs";
+import { atomicWriteFile, preparePlanWrite, resolvePlanFile } from "../plan-file.mjs";
 
 const BASE = "/proj/PLAN.md";
 const noAlt = () => false;
@@ -177,4 +177,73 @@ test("atomicWriteFile cleans up temp on failure", async (t) => {
   await writeFile(blocker, "not a dir");
   await assert.rejects(() => atomicWriteFile(path.join(blocker, "PLAN.md"), "x"));
   assert.deepEqual(await readdir(dir), ["PLAN.md", "blocked-file"]);
+});
+
+const DELEGATED_BLOCK = [
+  "<!-- delegated-task:start -->",
+  "## Delegated task handoff",
+  "- Objective: keep plan in place",
+  "<!-- delegated-task:end -->",
+].join("\n");
+
+test("existing differing only by a /handoff delegated-task block stays in place and preserves it", () => {
+  const existing = `# Plan v1\n\n1. Step A\n\n${DELEGATED_BLOCK}\n`;
+  const result = preparePlanWrite({
+    base: BASE,
+    plan: "# Plan v2\n\n1. Step B",
+    existing,
+    lastWritten: "# Plan v1\n\n1. Step A",
+    owned: BASE,
+    altTaken: noAlt,
+  });
+  assert.equal(result.path, BASE);
+  assert.equal(result.content, `# Plan v2\n\n1. Step B\n\n${DELEGATED_BLOCK}\n`);
+});
+
+test("repeated /handoff updates followed by plan revisions keep updating base in place", () => {
+  const updatedDelegated = [
+    "<!-- delegated-task:start -->",
+    "## Delegated task handoff",
+    "- Objective: updated handoff",
+    "<!-- delegated-task:end -->",
+  ].join("\n");
+  const lastWritten = `# Plan v2\n\n1. Step B\n\n${DELEGATED_BLOCK}\n`;
+  const existing = `# Plan v2\n\n1. Step B\n\n${updatedDelegated}\n`;
+  const result = preparePlanWrite({
+    base: BASE,
+    plan: "# Plan v3\n\n1. Step C",
+    existing,
+    lastWritten,
+    owned: BASE,
+    altTaken: noAlt,
+  });
+  assert.equal(result.path, BASE);
+  assert.equal(result.content, `# Plan v3\n\n1. Step C\n\n${updatedDelegated}\n`);
+});
+
+test("user edit outside delegated-task block still allocates .2 without clobbering", () => {
+  const existing = `# User edited plan\n\n1. Custom step\n\n${DELEGATED_BLOCK}\n`;
+  const result = preparePlanWrite({
+    base: BASE,
+    plan: "# Plan v2\n\n1. Step B",
+    existing,
+    lastWritten: "# Plan v1\n\n1. Step A",
+    owned: BASE,
+    altTaken: noAlt,
+  });
+  assert.equal(result.path, `${BASE}.2`);
+  assert.equal(result.content, "# Plan v2\n\n1. Step B");
+});
+
+test("malformed unclosed delegated-task marker allocates .2 conservatively", () => {
+  const existing = "# Plan v1\n\n1. Step A\n\n<!-- delegated-task:start -->\nunclosed";
+  const result = preparePlanWrite({
+    base: BASE,
+    plan: "# Plan v2",
+    existing,
+    lastWritten: "# Plan v1\n\n1. Step A",
+    owned: BASE,
+    altTaken: noAlt,
+  });
+  assert.equal(result.path, `${BASE}.2`);
 });

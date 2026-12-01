@@ -50,10 +50,11 @@ import { runPlanComprehensionCheck, resolvePlanCheckModel } from "./plan-check.m
 import { reviewPlan } from "./plan-review.mjs";
 import { fetchSmart } from "../web-fetch/fetch.mjs";
 import { formatWebFetchResult, isKnownFormat } from "../web-fetch/format.mjs";
-import { atomicWriteFile, resolvePlanFile } from "./plan-file.mjs";
+import { atomicWriteFile, preparePlanWrite } from "./plan-file.mjs";
 import { LOCAL_READ, OPEN_DESTRUCTIVE, OPEN_READ } from "../../shared/tool-annotations.mjs";
 import { planToolVerdict, selectPlanTools } from "./tool-policy.mjs";
 import { setReadOnlyMode } from "../../shared/mode-flags.mjs";
+import { setTaskState } from "../../shared/task-state.mjs";
 
 const QUESTION_TOOL = "plan_mode_question";
 const GATE_ENV = "PI_PLAN_JUDGE";
@@ -107,6 +108,7 @@ interface PlanModeState {
   lastUserMessage: string;
   previousTools: string[] | null;
   planPath: string | null;
+  lastApprovedPlanPath: string | null;
 }
 
 export default function planMode(pi: ExtensionAPI) {
@@ -115,27 +117,41 @@ export default function planMode(pi: ExtensionAPI) {
     enabled: false,
     previousTools: null,
     planPath: null,
+    lastApprovedPlanPath: null,
     lastUserMessage: "",
   };
   // Content we last wrote to planPath, so revisions can overwrite in place
   // while user edits are never clobbered.
   let lastWritten: string | null = null;
 
+  function syncTaskState() {
+    const planPath = state.planPath ?? state.lastApprovedPlanPath;
+    const planApproved = !state.planPath && Boolean(state.lastApprovedPlanPath);
+    setTaskState({
+      planPath,
+      planApproved,
+      planMode: state.enabled,
+    });
+  }
+
   function notify(ctx: UiCtx, message: string) {
     if (ctx.hasUI) ctx.ui?.notify?.(message, "info");
   }
 
   /** The plan file when one exists on disk; otherwise notify (`noPlan` when none was written) and null. */
-  function currentPlanFile(ctx: UiCtx, noPlan: string): string | null {
-    if (!state.planPath) {
+  function currentPlanFile(ctx: UiCtx, noPlan: string, allowApproved = false): string | null {
+    const candidate = allowApproved
+      ? (state.planPath ?? state.lastApprovedPlanPath)
+      : state.planPath;
+    if (!candidate) {
       notify(ctx, noPlan);
       return null;
     }
-    if (!existsSync(state.planPath)) {
-      notify(ctx, `Plan file missing (${state.planPath}) — re-plan or restore it first.`);
+    if (!existsSync(candidate)) {
+      notify(ctx, `Plan file missing (${candidate}) — re-plan or restore it first.`);
       return null;
     }
-    return state.planPath;
+    return candidate;
   }
 
   function updateStatus(ctx: UiCtx) {
@@ -181,6 +197,7 @@ export default function planMode(pi: ExtensionAPI) {
     state.enabled = true;
     activatePlanTools();
     setReadOnlyMode(true);
+    syncTaskState();
     updateStatus(ctx);
     notify(ctx, "Plan mode active — read-only. /plan exit to leave.");
   }
@@ -191,6 +208,7 @@ export default function planMode(pi: ExtensionAPI) {
     pi.setActiveTools(state.previousTools ?? DEFAULT_TOOLS);
     state.previousTools = null;
     setReadOnlyMode(false);
+    syncTaskState();
     updateStatus(ctx);
     notify(
       ctx,
@@ -216,7 +234,7 @@ export default function planMode(pi: ExtensionAPI) {
     } catch {
       existing = null;
     }
-    const chosen = resolvePlanFile({
+    const { path: chosen, content } = preparePlanWrite({
       base,
       plan,
       existing,
@@ -224,14 +242,20 @@ export default function planMode(pi: ExtensionAPI) {
       owned,
       altTaken: (n) => existsSync(`${base}.${n}`),
     });
-    await atomicWriteFile(chosen, plan);
+    await atomicWriteFile(chosen, content);
     state.planPath = chosen;
-    lastWritten = plan;
+    state.lastApprovedPlanPath = null;
+    lastWritten = content;
+    syncTaskState();
     return chosen;
   }
 
   async function editPlanFile(ctx: UiCtx) {
-    const planPath = currentPlanFile(ctx, "No plan file to edit yet — finish planning first.");
+    const planPath = currentPlanFile(
+      ctx,
+      "No plan file to edit yet — finish planning first.",
+      true,
+    );
     if (!planPath) return;
     if (!ctx.hasUI || !ctx.ui?.editor) {
       notify(ctx, "No interactive editor available in this mode — edit the plan file directly.");
@@ -263,14 +287,16 @@ export default function planMode(pi: ExtensionAPI) {
       return;
     }
     try {
-      await atomicWriteFile(state.planPath, edited);
+      await atomicWriteFile(planPath, edited);
     } catch (error) {
-      notify(ctx, `Failed to write ${state.planPath}: ${errorMessage(error)}`);
+      notify(ctx, `Failed to write ${planPath}: ${errorMessage(error)}`);
       return;
     }
-    lastWritten = edited;
+    if (state.planPath === planPath) {
+      lastWritten = edited;
+    }
     updateStatus(ctx);
-    notify(ctx, `Plan updated — ${state.planPath}.`);
+    notify(ctx, `Plan updated — ${planPath}.`);
   }
 
   // --- Command -------------------------------------------------------------
@@ -280,10 +306,17 @@ export default function planMode(pi: ExtensionAPI) {
     handler: async (args, ctx) => {
       const arg = (args ?? "").trim();
       if (arg === "status" || arg === "") {
-        const planLine = state.planPath ? `\nPlan file: ${state.planPath}` : "";
+        let planLine = "";
+        let idlePlan = "";
+        if (state.planPath) {
+          planLine = `\nPlan file: ${state.planPath}`;
+          idlePlan = `\nPlan file: ${state.planPath} (edit it, then /plan approve to implement)`;
+        } else if (state.lastApprovedPlanPath) {
+          planLine = `\nApproved plan: ${state.lastApprovedPlanPath}`;
+          idlePlan = `\nApproved plan: ${state.lastApprovedPlanPath} (implementing — /plan edit to update)`;
+        }
         const names = selectPlanTools(registeredTools()).join(", ");
         const active = `Plan mode: active — read-only (tools: ${names}).${planLine}`;
-        const idlePlan = planLine ? `${planLine} (edit it, then /plan approve to implement)` : "";
         const usage = "\nusage: /plan <prompt> | approve | check | status | edit | exit";
         notify(ctx, state.enabled ? active : `Plan mode: off.${idlePlan}${usage}`);
         return;
@@ -293,7 +326,7 @@ export default function planMode(pi: ExtensionAPI) {
         return;
       }
       if (arg === "check") {
-        const checkPath = currentPlanFile(ctx, "No plan file yet — finish planning first.");
+        const checkPath = currentPlanFile(ctx, "No plan file yet — finish planning first.", true);
         if (!checkPath) return;
         let currentPlan: string;
         try {
@@ -330,7 +363,9 @@ export default function planMode(pi: ExtensionAPI) {
             "\n" +
             checked.appendix;
           await atomicWriteFile(checkPath, merged);
-          lastWritten = merged;
+          if (state.planPath === checkPath) {
+            lastWritten = merged;
+          }
         } catch (error) {
           notify(ctx, `Failed to write ${checkPath}: ${errorMessage(error)}`);
           return;
@@ -339,20 +374,26 @@ export default function planMode(pi: ExtensionAPI) {
         return;
       }
       if (arg === "approve") {
+        if (!state.planPath && state.lastApprovedPlanPath) {
+          notify(ctx, `Plan already approved (${state.lastApprovedPlanPath}).`);
+          return;
+        }
         const planFile = currentPlanFile(
           ctx,
           "No plan to approve yet — finish planning first (the agent calls plan_mode_complete).",
         );
         if (!planFile) return;
+        state.lastApprovedPlanPath = planFile;
+        state.planPath = null;
+        lastWritten = null;
         exitPlanMode(ctx, `Plan approved — leaving plan mode. Implementing from ${planFile}.`);
+        syncTaskState();
         await pi.sendUserMessage(
           `The plan is approved. Read ${planFile} and implement it exactly as written.`,
           {
             deliverAs: "followUp",
           },
         );
-        state.planPath = null;
-        lastWritten = null;
         return;
       }
       if (arg === "edit") {
@@ -392,6 +433,7 @@ export default function planMode(pi: ExtensionAPI) {
   pi.on("session_start", (_event, ctx) => {
     state.lastUserMessage = "";
     if (pi.getFlag("plan") && !state.enabled) enterPlanMode(ctx);
+    syncTaskState();
   });
 
   // What the user asked for is the evidence a question is already answered, so

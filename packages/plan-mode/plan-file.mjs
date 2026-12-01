@@ -6,6 +6,24 @@
 
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { extractDelegatedSection, mergePlanWithDelegated } from "../../shared/task-state.mjs";
+
+function stripDelegatedSection(text) {
+  const block = extractDelegatedSection(text);
+  if (!block) return text.trim();
+  const idx = text.indexOf(block);
+  const before = text.slice(0, idx).trimEnd();
+  const after = text.slice(idx + block.length).trimStart();
+  if (!before) return after;
+  if (!after) return before;
+  return `${before}\n\n${after}`;
+}
+
+function matchesIgnoringDelegated(existing, reference) {
+  if (typeof existing !== "string" || typeof reference !== "string") return false;
+  if (!extractDelegatedSection(existing)) return false;
+  return stripDelegatedSection(existing) === stripDelegatedSection(reference);
+}
 
 // Choose the file to write a plan revision to. `owned` is the file the
 // caller currently believes it owns (state.planPath): null on the first
@@ -23,6 +41,10 @@ import { dirname } from "node:path";
 //                                   makes a same-plan rewrite after a
 //                                   restart land in place instead of a
 //                                   spurious .2)
+//   - existing differs from lastWritten (or plan) only by a bounded
+//     `<!-- delegated-task:start -->...<!-- delegated-task:end -->` block
+//     spliced in by /handoff     -> owned ?? base (preserve the handoff block
+//                                   in place instead of allocating .2)
 //   - otherwise                  -> first free base.2, base.3, ... via the
 //                                   injected altTaken(n) existence check.
 //                                   This is reached both for a hand-edited
@@ -34,12 +56,30 @@ import { dirname } from "node:path";
 // The conservative branch keeps user edits from ever being clobbered, even
 // when lastWritten is unknown (e.g. after a pi restart).
 export function resolvePlanFile({ base, plan, existing, lastWritten, owned, altTaken }) {
-  if (existing === null || existing === lastWritten || existing === plan) {
+  if (
+    existing === null ||
+    existing === lastWritten ||
+    existing === plan ||
+    matchesIgnoringDelegated(existing, lastWritten) ||
+    matchesIgnoringDelegated(existing, plan)
+  ) {
     return owned ?? base;
   }
   let n = 2;
   while (altTaken(n)) n++;
   return `${base}.${n}`;
+}
+
+/**
+ * Resolve the target plan path and final content to write. When updating the
+ * owned/base plan file in place, preserve any valid delegated-task handoff
+ * block already present in `existing`.
+ */
+export function preparePlanWrite({ base, plan, existing, lastWritten, owned, altTaken }) {
+  const target = owned ?? base;
+  const chosen = resolvePlanFile({ base, plan, existing, lastWritten, owned, altTaken });
+  const content = chosen === target ? mergePlanWithDelegated(plan, existing) : plan;
+  return { path: chosen, content };
 }
 
 // Atomically replace `target` with `content`: ensure its directory exists,

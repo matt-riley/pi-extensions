@@ -129,6 +129,8 @@ project-specific skills in that project's `.agents/skills/`.
 | [`pi-drift`](./packages/drift/README.md) | Tell the agent which files changed outside the session, so it re-reads them instead of overwriting from memory. |
 | [`pi-recover`](./packages/recover/README.md) | On resume of a cut-off session, tell the agent what finished and what may have partly run, and not to repeat a step before checking. |
 | [`pi-safe-compact`](./packages/safe-compact/README.md) | Carry selected context into a shorter session, with native compaction as a fallback. |
+| [`pi-checkpoint`](./packages/checkpoint/README.md) | Snapshot the working tree before mutating turns with lightweight git trees, inspect changes (`/diff-turn`), and revert cleanly (`/undo`). |
+| [`pi-budget`](./packages/budget/README.md) | Set optional per-run turn, token, or cost caps (`/budget`) that pause and ask before continuing. |
 
 ## Development
 

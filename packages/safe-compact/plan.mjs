@@ -5,6 +5,7 @@
 // every line of the handoff is copied from a real segment or file window.
 
 import { askSystemOne } from "../../shared/systemone.mjs";
+import { formatTaskStateHint, getTaskState } from "../../shared/task-state.mjs";
 import {
   excerpt,
   mapPool,
@@ -385,7 +386,15 @@ function wayBack(restore) {
   );
 }
 
-function renderHandoff({ goal, entries, fileLists, previousSummary, note, restore }) {
+function renderHandoff({
+  goal,
+  entries,
+  fileLists,
+  previousSummary,
+  note,
+  restore,
+  taskStateHint,
+}) {
   // Only user-role messages may open a line with a "User:" label.
   const bySection = (name) =>
     entries
@@ -406,6 +415,10 @@ function renderHandoff({ goal, entries, fileLists, previousSummary, note, restor
   ].slice(-MAX_CARRIED_RULES);
   const sections = [
     ["Goal", goal],
+    [
+      "Active task state",
+      taskStateHint ? escapeSectionHeadings(defangSpeakerLabels(taskStateHint)) : "",
+    ],
     ["Standing rules and constraints (verbatim)", bullets(rules)],
     ["Recent user messages (verbatim, oldest first)", bullets(bySection("recent"))],
     ["Open problems (verbatim)", bullets(bySection("problems"))],
@@ -437,6 +450,7 @@ export async function composeHandoff({
   fileLists = { readFiles: [], modifiedFiles: [] },
   note,
   restore,
+  taskStateHint = formatTaskStateHint(getTaskState()),
   tokensBefore,
   ask = askSystemOne,
   signal,
@@ -497,12 +511,20 @@ export async function composeHandoff({
   // forcing yet another segment, never uncover a gap the first pass missed.
   // The entries' share of the target: the fixed sections cost what they cost.
   const overhead = estimateTokens(
-    renderHandoff({ goal, entries: [], fileLists, previousSummary, note, restore }),
+    renderHandoff({ goal, entries: [], fileLists, previousSummary, note, restore, taskStateHint }),
   );
   const budget = Math.min(tokensBefore * TARGET_RATIO, MAX_HANDOFF_TOKENS) - overhead;
   // Fitting comes before verification, so what is verified is what ships.
   let entries = fitBudget(await buildEntries({ segments, scores, forced, recent, select }), budget);
-  let summary = renderHandoff({ goal, entries, fileLists, previousSummary, note, restore });
+  let summary = renderHandoff({
+    goal,
+    entries,
+    fileLists,
+    previousSummary,
+    note,
+    restore,
+    taskStateHint,
+  });
 
   // Faithfulness is judged on entries that restate their source. A verbatim
   // copy cannot misstate it — even a capped one — and coverage decides
@@ -546,7 +568,15 @@ export async function composeHandoff({
       await buildEntries({ segments, scores, forced, pointed, recent, select }),
       budget,
     );
-    summary = renderHandoff({ goal, entries, fileLists, previousSummary, note, restore });
+    summary = renderHandoff({
+      goal,
+      entries,
+      fileLists,
+      previousSummary,
+      note,
+      restore,
+      taskStateHint,
+    });
   }
 
   const summaryTokens = estimateTokens(summary);
@@ -809,6 +839,7 @@ export async function buildBoundaryCompaction({
   keepRecentTokens,
   note,
   restore,
+  taskStateHint = formatTaskStateHint(getTaskState()),
   ask,
   signal,
   deadlineAt,
@@ -822,6 +853,7 @@ export async function buildBoundaryCompaction({
     fileLists: plan.fileLists,
     note,
     restore,
+    taskStateHint,
     // The new handoff replaces both the old summary and this message span.
     tokensBefore: plan.summarizedTokens + estimateTokens(plan.previousSummary ?? ""),
     ask,
