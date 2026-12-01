@@ -41,12 +41,19 @@ function repo(t) {
   git("init", "-q", "-b", "main");
   git("config", "user.name", "t");
   git("config", "user.email", "t@example.com");
-  const check = (prefixes = []) =>
+  const check = (prefixes = [], opts = {}) =>
     checkDocs({
       exec: run(root),
       root,
-      readFile: async (rel) => readFileSync(join(root, rel), "utf8"),
+      readFile: async (rel) => {
+        try {
+          return readFileSync(join(root, rel), "utf8");
+        } catch {
+          return null;
+        }
+      },
       prefixes,
+      ...opts,
     });
   return { root, git, put, commit, check };
 }
@@ -210,4 +217,97 @@ test("json output carries the same statuses and the mapped files", async (t) => 
     ["stale", "current", "can't tell"],
   );
   assert.deepEqual(parsed.summary, { stale: 1, current: 1, "can't tell": 1 });
+});
+
+test("workingTree mode flags uncommitted edits and untracked code before committing, while default ignores them", async (t) => {
+  const { check, put, commit } = repo(t);
+  put("pkg/lib.mjs", "export const x = 1;\n");
+  put("pkg/README.md", "A small package.\n");
+  put("docs/guide.md", "Call `freshHelper()`.\n");
+  commit("base");
+
+  // Uncommitted edit to tracked file + untracked file defining a mentioned identifier and living in pkg/
+  put("pkg/lib.mjs", "export const x = 2;\n");
+  put("pkg/new.mjs", "export function freshHelper() { return 1; }\n");
+
+  const defaultDocs = byPath(await check());
+  assert.equal(defaultDocs["pkg/README.md"].status, "current");
+  assert.equal(defaultDocs["docs/guide.md"].status, "can't tell");
+
+  const wtReport = await check([], { workingTree: true });
+  const wtDocs = byPath(wtReport);
+  assert.equal(wtDocs["pkg/README.md"].status, "stale");
+  assert.deepEqual(
+    wtDocs["pkg/README.md"].changed.map((c) => [c.path, c.workingTree, c.untracked]),
+    [
+      ["pkg/lib.mjs", true, false],
+      ["pkg/new.mjs", true, true],
+    ],
+  );
+  assert.equal(wtDocs["docs/guide.md"].status, "stale");
+  assert.deepEqual(
+    wtDocs["docs/guide.md"].changed.map((c) => [c.path, c.workingTree, c.untracked]),
+    [["pkg/new.mjs", true, true]],
+  );
+
+  const text = formatText(wtReport);
+  assert.match(text, /pkg\/lib\.mjs \(working tree\)/);
+  assert.match(text, /pkg\/new\.mjs \(untracked\)/);
+});
+
+test("workingTree mode marks a doc current once the doc itself has uncommitted edits", async (t) => {
+  const { check, put, commit } = repo(t);
+  put("src/a.mjs", "export const a = 1;\n");
+  put("docs/a.md", "Describes `src/a.mjs`.\n");
+  commit("base");
+
+  put("src/a.mjs", "export const a = 2;\n");
+  assert.equal(byPath(await check([], { workingTree: true }))["docs/a.md"].status, "stale");
+
+  put("docs/a.md", "Describes `src/a.mjs` at v2.\n");
+  const doc = byPath(await check([], { workingTree: true }))["docs/a.md"];
+  assert.equal(doc.status, "current");
+  assert.match(doc.reason, /uncommitted working-tree edits/);
+});
+
+test("base ref scopes committed drift to branch changes since base, and combines with workingTree", async (t) => {
+  const { check, git, put, commit } = repo(t);
+  put("src/old.mjs", "export const old = 1;\n");
+  put("src/branch.mjs", "export const branch = 1;\n");
+  put("src/wt.mjs", "export const wt = 1;\n");
+  put("docs/old.md", "Describes `src/old.mjs`.\n");
+  put("docs/branch.md", "Describes `src/branch.mjs`.\n");
+  put("docs/wt.md", "Describes `src/wt.mjs`.\n");
+  commit("initial");
+
+  // Pre-existing drift on main before fork-point
+  put("src/old.mjs", "export const old = 2;\n");
+  commit("pre-existing change");
+  git("tag", "fork-point");
+
+  // Branch commit
+  put("src/branch.mjs", "export const branch = 2;\n");
+  commit("branch change");
+
+  // Uncommitted working-tree change
+  put("src/wt.mjs", "export const wt = 2;\n");
+
+  const branchOnly = byPath(await check([], { base: "fork-point" }));
+  assert.equal(branchOnly["docs/old.md"].status, "current");
+  assert.equal(branchOnly["docs/branch.md"].status, "stale");
+  assert.equal(branchOnly["docs/wt.md"].status, "current");
+
+  const branchAndWt = byPath(await check([], { base: "fork-point", workingTree: true }));
+  assert.equal(branchAndWt["docs/old.md"].status, "current");
+  assert.equal(branchAndWt["docs/branch.md"].status, "stale");
+  assert.equal(branchAndWt["docs/wt.md"].status, "stale");
+  assert.equal(branchAndWt["docs/wt.md"].changed[0].workingTree, true);
+});
+
+test("invalid or unknown base ref returns an error", async (t) => {
+  const { check } = fixture(t);
+  const bad = await check([], { base: "--output=x" });
+  assert.match(bad.error, /not a usable ref/);
+  const missing = await check([], { base: "no-such-ref" });
+  assert.match(missing.error, /unknown base ref/);
 });
