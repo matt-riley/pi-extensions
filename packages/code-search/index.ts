@@ -1,11 +1,13 @@
 // code-search.ts — pi extension: faster, more reliable code discovery.
 //
-// Registers four always-on read-only tools:
+// Registers four always-on read-only tools plus one deferred read-only tool:
 //   repo_map        — compact gitignore-aware map of the repo
 //   code_search     — content search with definition-first ranking + framing
 //   file_outline    — symbol outline of one file
 //   find_definition — locate a symbol's definition (imports, aliases,
 //                     workspaces, re-exports)
+//   find_references — (deferred) trace importers of a file and call sites of
+//                     a symbol across the import graph
 //
 // Backed by a persistent cache at <root>/.pi/cache/pi-code-search.json
 // (mtime-invalidated, atomic writes) holding the file inventory + per-file
@@ -36,12 +38,14 @@ import {
   findTestFiles,
   formatDefinitions,
   formatOutline,
+  formatReferences,
   formatRepoMap,
   formatSearchHits,
   languageBreakdown,
   packageHighlights,
 } from "./format.mjs";
 import { loadImportGraph } from "../../shared/import-graph.mjs";
+import { findReferences } from "./references.mjs";
 import { resolveDefinition } from "./resolve.mjs";
 
 interface CacheEntry {
@@ -58,6 +62,7 @@ interface CacheEntry {
     startLine: number;
     endLine: number;
     exported?: boolean;
+    defaultExport?: boolean;
     col?: number;
   }>;
   imports?: Array<{
@@ -514,6 +519,81 @@ export default function piCodeSearchExtension(pi: ExtensionAPI) {
               symbol,
               external: result.external,
               candidates: result.candidates,
+              note: result.note,
+            }),
+          },
+        ],
+      };
+    },
+  });
+
+  // --- find_references ------------------------------------------------------
+
+  pi.registerTool({
+    name: "find_references",
+    label: "find_references",
+    exposure: "deferred",
+    annotations: LOCAL_READ,
+    description:
+      "Find files that import a module (directly or via re-export barrels) and call-site lines that " +
+      "reference a symbol, including aliased imports (`import { real as alias }`), default imports, and " +
+      "namespace imports (`import * as ns`). Provide `file`, `symbol`, or both: with `file` alone, lists " +
+      "every importer of that file; with `file` and `symbol`, narrows to importers of that symbol and " +
+      "their call-site lines (plus internal call sites); with `symbol` alone, scans the repo. Call this " +
+      "before editing a shared symbol or module to see what depends on it.",
+    promptSnippet:
+      "find_references(symbol?, file?, limit?): trace importers of a file (direct and via re-export) and call sites of a symbol (including aliases) before editing",
+    parameters: Type.Object({
+      symbol: Type.Optional(
+        Type.String({ description: "Symbol name to find call-site references for." }),
+      ),
+      file: Type.Optional(
+        Type.String({
+          description:
+            "Repo-relative file path to find importers of (and scope symbol reference lookup).",
+        }),
+      ),
+      limit: Type.Optional(
+        Type.Integer({
+          minimum: 1,
+          maximum: 200,
+          description: "Maximum importers/references to return (default 50).",
+        }),
+      ),
+    }),
+    async execute(_toolCallId, params, _signal, onUpdate, ctx) {
+      const symbol = typeof params?.symbol === "string" ? params.symbol.trim() : "";
+      let file: string | undefined;
+      if (params?.file !== undefined && params?.file !== "") {
+        const v = validateRel(params.file);
+        if (!v.ok) return { content: [{ type: "text", text: `Rejected: ${v.error}` }] };
+        file = v.rel;
+      }
+      if (!symbol && !file) {
+        return {
+          content: [{ type: "text", text: "Rejected: provide at least one of symbol or file." }],
+        };
+      }
+      const session = await sessionFor(ctx, onUpdate);
+      const graph = await loadGraph(session.root, session.cache?.files ?? {});
+      const result = await findReferences({
+        symbol: symbol || undefined,
+        file,
+        cache: session.cache,
+        graph,
+        readFile: readRepoFile(session.root),
+        limit: params?.limit,
+      });
+      return {
+        content: [
+          {
+            type: "text",
+            text: formatReferences({
+              symbol: symbol || null,
+              file: file ?? null,
+              importers: result.importers,
+              references: result.references,
+              truncated: result.truncated,
               note: result.note,
             }),
           },

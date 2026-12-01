@@ -1,97 +1,134 @@
 // import-graph.mjs — how a repository's modules point at each other.
 //
 // One place that knows how a specifier becomes a file: relative paths with
-// extension and index probing, tsconfig/jsconfig `paths` aliases, workspace
-// package names. Bare specifiers that are not workspace members are reported as
-// external; node_modules is never looked into.
+// extension and index probing (including TypeScript ESM `.js` → `.ts` remapping),
+// tsconfig/jsconfig `extends` + multi-target `paths` aliases, package.json
+// `exports`/`main`/`#imports`, workspace package names (package.json `workspaces`
+// and `pnpm-workspace.yaml`), and lightweight Go/Python/Rust import resolution.
+// Bare specifiers that are not workspace members are reported as external;
+// node_modules is never looked into.
 //
 // Pure: file existence is checked against the file list it is given, and the
-// few files it needs to read (tsconfig.json, package.json and the workspace
-// members' manifests) come through an injected `readFile`.
+// few files it needs to read (tsconfig.json, package.json, pnpm-workspace.yaml,
+// go.mod and workspace member manifests) come through an injected `readFile`.
+
+import {
+  collectExportTargets,
+  dirName,
+  joinRepoPath,
+  loadPackageJsonMap,
+  loadTsconfig,
+  loadWorkspaceMap,
+  matchPackageMap,
+} from "./import-graph-config.mjs";
+import {
+  isPolyglotFile,
+  loadGoModMap,
+  parsePolyglotSource,
+  resolvePolyglotSpecifier,
+} from "./import-graph-polyglot.mjs";
 
 const EXT_PROBE = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".d.ts"];
 
-/** Parse tsconfig/jsconfig compilerOptions.paths + baseUrl. */
-function parseTsconfigPaths(json) {
-  const compiler = json?.compilerOptions;
-  if (!compiler || typeof compiler !== "object") return null;
-  const paths = compiler.paths;
-  if (!paths || typeof paths !== "object") return null;
-  const entries = [];
-  for (const [pattern, targets] of Object.entries(paths)) {
-    const target = Array.isArray(targets) ? targets[0] : targets;
-    if (typeof target === "string") entries.push({ pattern, target });
+const TS_ESM_REMAP = [
+  [".js", [".ts", ".tsx", ".d.ts"]],
+  [".jsx", [".tsx", ".ts", ".d.ts"]],
+  [".mjs", [".mts", ".d.mts"]],
+  [".cjs", [".cts", ".d.cts"]],
+];
+
+/** Probe a repo-relative path against `fileSet`, including TS ESM `.js` → `.ts` remapping. */
+function probeFile(base, fileSet) {
+  if (fileSet.has(base)) return base;
+  for (const [fromExt, toExts] of TS_ESM_REMAP) {
+    if (base.endsWith(fromExt)) {
+      const stem = base.slice(0, -fromExt.length);
+      for (const ext of toExts) {
+        if (fileSet.has(stem + ext)) return stem + ext;
+      }
+      break;
+    }
   }
-  if (entries.length === 0) return null;
-  const baseUrl = typeof compiler.baseUrl === "string" ? compiler.baseUrl.replace(/\/+$/, "") : "";
-  return { baseUrl: baseUrl === "." ? "" : baseUrl, entries };
+  for (const ext of EXT_PROBE) {
+    if (!ext) continue;
+    if (fileSet.has(base + ext)) return base + ext;
+  }
+  for (const ext of EXT_PROBE) {
+    if (fileSet.has(`${base}/index${ext}`)) return `${base}/index${ext}`;
+  }
+  return null;
 }
 
-/**
- * Load the workspace name → dir map from root package.json `workspaces`.
- * @returns {Promise<Map<string, string>>}
- */
-async function loadWorkspaceMap({ files, readFile, json }) {
-  const map = new Map();
-  let patterns = [];
-  if (json && typeof json === "object" && json.workspaces) {
-    if (Array.isArray(json.workspaces)) patterns = json.workspaces;
-    else if (typeof json.workspaces.packages === "object") patterns = json.workspaces.packages;
+function splitBareSpecifier(raw) {
+  const parts = raw.split("/");
+  if (raw.startsWith("@")) {
+    if (parts.length < 2) return { pkgName: raw, subpath: "." };
+    const pkgName = `${parts[0]}/${parts[1]}`;
+    const subpath = parts.length > 2 ? `./${parts.slice(2).join("/")}` : ".";
+    return { pkgName, subpath };
   }
-  if (patterns.length === 0) return map;
-  const dirs = new Set();
-  const globRe = patterns.map((p) => globToDirRegex(String(p)));
-  const fileSet = new Set(files);
-  for (const rel of files) {
-    const parts = rel.split("/");
-    if (parts.length < 2) continue;
-    // Candidate workspace member dirs: every directory prefix of a file that
-    // has its own package.json.
-    for (let k = 1; k < parts.length; k++) {
-      const dir = parts.slice(0, k).join("/");
-      if (dirs.has(dir)) continue;
-      if (!fileSet.has(`${dir}/package.json`)) continue;
-      if (globRe.some((re) => re.test(dir))) dirs.add(dir);
-    }
-  }
-  for (const dir of dirs) {
-    try {
-      const text = await readFile(`${dir}/package.json`);
-      const name = JSON.parse(text)?.name;
-      if (typeof name === "string" && name) map.set(name, dir);
-    } catch {
-      // skip unreadable/parse-failing member manifests
-    }
-  }
-  return map;
+  const pkgName = parts[0];
+  const subpath = parts.length > 1 ? `./${parts.slice(1).join("/")}` : ".";
+  return { pkgName, subpath };
 }
 
-/** Workspace glob (`packages/*`, `apps/**`) → dir-matching RegExp. */
-function globToDirRegex(glob) {
-  let body = String(glob).replace(/\/+$/, "");
-  let out = "";
-  let i = 0;
-  while (i < body.length) {
-    const c = body[i];
-    if (c === "*") {
-      let j = i;
-      while (j < body.length && body[j] === "*") j++;
-      const count = j - i;
-      if (count >= 2) out += ".*";
-      else out += "[^/]+";
-      i = j;
-    } else if (c === "?") {
-      out += "[^/]";
-      i++;
-    } else if (c === ".") {
-      out += "\\.";
-      i++;
-    } else {
-      out += c;
-      i++;
+function resolvePackageEntry(pkg, dir, subpath, raw, fileSet) {
+  const probeTarget = (target) => {
+    const joined = joinRepoPath(dir, target);
+    return joined ? probeFile(joined, fileSet) : null;
+  };
+
+  if (pkg && pkg.exports !== undefined && pkg.exports !== null) {
+    const exp = pkg.exports;
+    let targets = null;
+    if (typeof exp === "string") {
+      if (subpath === ".") targets = [exp];
+    } else if (Array.isArray(exp)) {
+      if (subpath === ".") targets = collectExportTargets(exp);
+    } else if (typeof exp === "object") {
+      const keys = Object.keys(exp);
+      const isSubpathMap = keys.some((k) => k.startsWith("."));
+      if (isSubpathMap) {
+        const res = matchPackageMap(exp, subpath);
+        if (res.matched) targets = res.targets;
+      } else if (subpath === ".") {
+        targets = collectExportTargets(exp);
+      }
+    }
+
+    if (targets) {
+      for (const target of targets) {
+        const hit = probeTarget(target);
+        if (hit) return { type: "file", rel: hit };
+      }
+    }
+    if (subpath !== ".") {
+      return {
+        type: "unresolved",
+        reason: `workspace member "${raw}" has no resolvable export for "${subpath}"`,
+      };
     }
   }
-  return new RegExp(`^${out}$`);
+
+  if (subpath === ".") {
+    if (pkg && typeof pkg.main === "string" && pkg.main) {
+      const mainHit = probeTarget(pkg.main);
+      if (mainHit) return { type: "file", rel: mainHit };
+    }
+    const entry = probeFile(`${dir}/src/index`, fileSet);
+    if (entry) return { type: "file", rel: entry };
+    const entry2 = probeFile(`${dir}/index`, fileSet);
+    if (entry2) return { type: "file", rel: entry2 };
+    const pkgEntry = probeFile(`${dir}/package.json`, fileSet);
+    if (pkgEntry && fileSet.has(pkgEntry)) {
+      return { type: "file", rel: pkgEntry }; // caller may read main/types
+    }
+    return { type: "unresolved", reason: `workspace member "${raw}" has no resolvable entry` };
+  }
+
+  const subHit = probeTarget(subpath);
+  if (subHit) return { type: "file", rel: subHit };
+  return { type: "unresolved", reason: `workspace member "${raw}" has no file for "${subpath}"` };
 }
 
 /**
@@ -99,85 +136,105 @@ function globToDirRegex(glob) {
  * index files against the file set.
  * @returns {{ type: "file", rel: string } | { type: "external", pkg: string } | { type: "unresolved", reason: string }}
  */
-function resolveSpecifier(spec, fromRel, { fileSet, tsconfig, workspaceMap }) {
+function resolveSpecifier(
+  spec,
+  fromRel,
+  { fileSet, tsconfig, workspaceMap, pkgJsonMap, goModMap },
+) {
   const raw = String(spec ?? "");
   if (!raw) return { type: "unresolved", reason: "empty specifier" };
 
-  const probe = (base) => {
-    if (fileSet.has(base)) return base;
-    for (const ext of EXT_PROBE) {
-      if (!ext) continue;
-      if (fileSet.has(base + ext)) return base + ext;
-    }
-    for (const ext of EXT_PROBE) {
-      if (fileSet.has(`${base}/index${ext}`)) return `${base}/index${ext}`;
-    }
-    return null;
-  };
-
-  const dirName = (rel) => {
-    const idx = rel.lastIndexOf("/");
-    return idx < 0 ? "" : rel.slice(0, idx);
-  };
+  if (isPolyglotFile(fromRel)) {
+    const poly = resolvePolyglotSpecifier(raw, fromRel, { fileSet, goModMap });
+    if (poly) return poly;
+  }
 
   // Relative specifier
   if (raw.startsWith("./") || raw.startsWith("../")) {
-    // Walk from the importing file's directory: `..` climbs out of it.
-    const parts = dirName(fromRel).split("/").filter(Boolean);
-    for (const seg of raw.split("/")) {
-      if (seg === "." || seg === "") continue;
-      if (seg === "..") {
-        if (parts.length === 0) {
-          return { type: "unresolved", reason: `"${raw}" climbs above the repository root` };
-        }
-        parts.pop();
-      } else parts.push(seg);
+    const joined = joinRepoPath(dirName(fromRel), raw);
+    if (joined === null) {
+      return { type: "unresolved", reason: `"${raw}" climbs above the repository root` };
     }
-    const joined = parts.join("/");
-    const hit = probe(joined);
+    const hit = probeFile(joined, fileSet);
     if (hit) return { type: "file", rel: hit };
     return { type: "unresolved", reason: `no local file for "${raw}" (probed from ${fromRel})` };
   }
 
+  // Node.js package.json `#subpath` imports (nearest enclosing package.json).
+  if (raw.startsWith("#") && pkgJsonMap && pkgJsonMap.size > 0) {
+    for (let dir = dirName(fromRel); ; dir = dirName(dir)) {
+      const pkg = pkgJsonMap.get(dir);
+      if (pkg && pkg.imports && typeof pkg.imports === "object") {
+        const res = matchPackageMap(pkg.imports, raw);
+        if (res.matched) {
+          for (const target of res.targets) {
+            if (target.startsWith("./") || target.startsWith("../")) {
+              const joined = joinRepoPath(dir, target);
+              if (joined) {
+                const hit = probeFile(joined, fileSet);
+                if (hit) return { type: "file", rel: hit };
+              }
+            } else if (target) {
+              const { pkgName, subpath } = splitBareSpecifier(target);
+              if (workspaceMap?.has(pkgName)) {
+                const ws = workspaceMap.get(pkgName);
+                return resolvePackageEntry(ws.pkg, ws.dir, subpath, target, fileSet);
+              }
+              return { type: "external", pkg: pkgName };
+            }
+          }
+          return {
+            type: "unresolved",
+            reason: `subpath import "${raw}" matched package.json imports but no file`,
+          };
+        }
+        break;
+      }
+      if (dir === "") break;
+    }
+  }
+
   // tsconfig/jsconfig path alias (@/lib/x, ~/foo, lib/*) — try entries from
-  // longest prefix to shortest, probing each target in the file set.
+  // longest prefix to shortest, probing every target in `targets[0..n]`.
   let aliasMatched = false;
   if (tsconfig) {
-    const baseUrl = tsconfig.baseUrl ? `${tsconfig.baseUrl.replace(/^\/+/, "")}/` : "";
     const entries = [...tsconfig.entries].sort(
       (a, b) => b.pattern.replace(/\*$/, "").length - a.pattern.replace(/\*$/, "").length,
     );
-    for (const { pattern, target } of entries) {
-      let rel = null;
+    for (const { pattern, targets } of entries) {
+      let star = null;
       if (pattern.endsWith("*") && raw.startsWith(pattern.slice(0, -1))) {
-        const star = raw.slice(pattern.length - 1);
-        // The first `*` only: tsconfig allows one per target.
-        const at = target.indexOf("*");
-        const filled = at < 0 ? target : target.slice(0, at) + star + target.slice(at + 1);
-        rel = `${baseUrl}${filled}`.replace(/\/+/g, "/");
-      } else if (pattern === raw) {
-        rel = `${baseUrl}${target}`.replace(/\/+/g, "/");
+        star = raw.slice(pattern.length - 1);
+      } else if (pattern !== raw) {
+        continue;
       }
-      if (rel) {
-        aliasMatched = true;
-        const hit = probe(rel);
+      aliasMatched = true;
+      for (const target of targets) {
+        let rel;
+        if (star !== null) {
+          const at = target.indexOf("*");
+          rel = at < 0 ? target : target.slice(0, at) + star + target.slice(at + 1);
+        } else {
+          rel = target;
+        }
+        rel = rel.replace(/\/+/g, "/");
+        const hit = probeFile(rel, fileSet);
         if (hit) return { type: "file", rel: hit };
       }
     }
   }
 
-  // Workspace package name
-  if (workspaceMap?.has(raw)) {
-    const dir = workspaceMap.get(raw);
-    const entry = probe(`${dir}/src/index`);
-    if (entry) return { type: "file", rel: entry };
-    const entry2 = probe(`${dir}/index`);
-    if (entry2) return { type: "file", rel: entry2 };
-    const pkgEntry = probe(`${dir}/package.json`);
-    if (pkgEntry && fileSet.has(pkgEntry)) {
-      return { type: "file", rel: pkgEntry }; // caller may read main/types
-    }
-    return { type: "unresolved", reason: `workspace member "${raw}" has no resolvable entry` };
+  // Workspace package name (including subpaths like `@scope/pkg/utils`)
+  const { pkgName, subpath } = splitBareSpecifier(raw);
+  if (workspaceMap?.has(pkgName)) {
+    const { dir, pkg } = workspaceMap.get(pkgName);
+    return resolvePackageEntry(pkg, dir, subpath, raw, fileSet);
+  }
+
+  // Self-referencing root package.json when `exports` is declared
+  const rootPkg = pkgJsonMap?.get("");
+  if (rootPkg && typeof rootPkg.name === "string" && rootPkg.name === pkgName && rootPkg.exports) {
+    return resolvePackageEntry(rootPkg, "", subpath, raw, fileSet);
   }
 
   // A paths pattern claimed it but no file backs it: a broken alias, not a package.
@@ -185,8 +242,7 @@ function resolveSpecifier(spec, fromRel, { fileSet, tsconfig, workspaceMap }) {
     return { type: "unresolved", reason: `alias "${raw}" matches a paths entry but no file` };
 
   // Bare specifier not in workspaces → external
-  const pkg = raw.startsWith("@") ? raw.split("/").slice(0, 2).join("/") : raw.split("/")[0];
-  return { type: "external", pkg };
+  return { type: "external", pkg: pkgName };
 }
 
 /**
@@ -202,27 +258,14 @@ function resolveSpecifier(spec, fromRel, { fileSet, tsconfig, workspaceMap }) {
  */
 export async function loadImportGraph({ files, readFile }) {
   const fileSet = new Set(files);
-  const readJson = async (names) => {
-    for (const name of names) {
-      try {
-        const text = await readFile(name);
-        if (text != null) return JSON.parse(text);
-      } catch {
-        // try the next name
-      }
-    }
-    return null;
-  };
-  const tsconfig = parseTsconfigPaths(await readJson(["tsconfig.json", "jsconfig.json"]));
-  const workspaceMap = await loadWorkspaceMap({
-    files,
-    readFile,
-    json: await readJson(["package.json"]),
-  });
+  const tsconfig = await loadTsconfig(readFile);
+  const pkgJsonMap = await loadPackageJsonMap({ files, readFile });
+  const workspaceMap = await loadWorkspaceMap({ files, readFile, pkgJsonMap });
+  const goModMap = await loadGoModMap({ files, readFile });
   return {
     files: fileSet,
     resolve: (spec, fromRel) =>
-      resolveSpecifier(spec, fromRel, { fileSet, tsconfig, workspaceMap }),
+      resolveSpecifier(spec, fromRel, { fileSet, tsconfig, workspaceMap, pkgJsonMap, goModMap }),
   };
 }
 
@@ -234,14 +277,16 @@ const DEFAULT_MAX_BYTES = 1_000_000;
  * followed. Nothing here is guessed: an import that cannot be turned into a file
  * is reported, not dropped.
  *
- * `parse(text, rel)` is injected (code-search's `parseTsSource` fits) and returns
- * `{ imports, reexports, dynamicImports }`. Each edge is
- * `{ from, to, kind, line }` with kind `static`, `type` (import type), `reexport`
- * or `dynamic` (a literal `import("./x")`). Bare packages are external and not
- * listed. `incomplete` entries are `{ kind, file, line, detail }`, kind one of
- * `dynamic-import` (every `import()`; `literal` and `resolved` say whether it named a
- * file and whether that file was found), `unresolved`,
- * `unreadable`, `too-large`, `unparseable`, `file-cap`.
+ * `parse(text, rel)` is injected for TS/JS files (code-search's `parseTsSource`
+ * fits) and returns `{ imports, reexports, dynamicImports }`. Go (`.go`),
+ * Python (`.py`), and Rust (`.rs`) files are parsed directly by the built-in
+ * lightweight polyglot extractor. Each edge is `{ from, to, kind, line }` with
+ * kind `static`, `type` (import type), `reexport` or `dynamic` (a literal
+ * `import("./x")`). Bare packages are external and not listed. `incomplete`
+ * entries are `{ kind, file, line, detail }`, kind one of `dynamic-import`
+ * (every `import()`; `literal` and `resolved` say whether it named a file and
+ * whether that file was found), `unresolved`, `unreadable`, `too-large`,
+ * `unparseable`, `file-cap`.
  *
  * Output order depends only on the file names and contents.
  *
@@ -249,7 +294,7 @@ const DEFAULT_MAX_BYTES = 1_000_000;
  *   graph: Awaited<ReturnType<typeof loadImportGraph>>,
  *   files: string[],
  *   readFile: (rel: string) => Promise<string | null>,
- *   parse: (text: string, rel: string) => object,
+ *   parse?: (text: string, rel: string) => object,
  *   maxFiles?: number,
  *   maxBytes?: number,
  * }} opts
@@ -284,7 +329,7 @@ export async function collectEdges({
     }
     let parsed;
     try {
-      parsed = parse(text, file);
+      parsed = isPolyglotFile(file) ? parsePolyglotSource(text, file) : parse(text, file);
     } catch (error) {
       incomplete.push({
         kind: "unparseable",

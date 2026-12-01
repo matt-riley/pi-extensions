@@ -9,6 +9,9 @@
 //                      not there
 //   blast_radius     — list the callers outside a diff of every definition it
 //                      touches, and the ones no test mentions
+//   change_health    — unified read-only pre-flight check: changed files, blast
+//                      radius, affected tests, debug markers, and lowered-bar
+//                      shortcuts (also available as `/preflight`)
 //   rerun_findings   — rerun adversary repro commands through the bash tool and
 //                      keep only the ones that still fail (rerun.mjs)
 //
@@ -24,14 +27,28 @@ import { LOCAL_READ, OPEN_READ } from "../../shared/tool-annotations.mjs";
 import { runRulesAdd } from "./add-rule.mjs";
 import { report as blastReport } from "./blast.mjs";
 import { formatVerified, verifyFindings } from "./findings.mjs";
+import { loadRepoImportGraph } from "./imports.mjs";
 import { formatLint, lintChange } from "./lint.mjs";
+import {
+  formatPreflight,
+  parsePreflightArgs,
+  preflightDiffSelector,
+  runPreflight,
+  usableRef,
+} from "./preflight.mjs";
 import { installRerun } from "./rerun.mjs";
 
 const GIT_TIMEOUT_MS = 5_000;
 const DIFF_ARGS = ["--no-color", "-U3"];
+const BLAST_DIFF_ARGS = ["--no-color", "-U0", "--src-prefix=a/", "--dst-prefix=b/"];
 
 const SCOPE_DESC =
   "What to judge: staged (default), worktree (unstaged), or range (a ref through the worktree).";
+// A ref reaches `git diff` as an argument, so one starting with `-` would be read
+// as an option (`--output=<file>` writes a file from a read-only tool).
+const RANGE_REF_ERROR = "Rejected: scope=range needs a ref that does not start with '-'.";
+const PREFLIGHT_SCOPE_DESC =
+  "What to inspect: worktree (default, unstaged), staged, or range (a ref through the worktree).";
 
 /** git, with a failure returned as null rather than thrown into a tool call. */
 async function git(pi: ExtensionAPI, cwd: string, args: string[]): Promise<string | null> {
@@ -41,8 +58,53 @@ async function git(pi: ExtensionAPI, cwd: string, args: string[]): Promise<strin
 
 function selector(scope: string, ref?: string): string[] | null {
   if (scope === "worktree") return ["diff"];
-  if (scope === "range") return ref ? ["diff", ref] : null;
+  if (scope === "range") return ref && usableRef(ref) ? ["diff", ref] : null;
   return ["diff", "--cached"];
+}
+
+function makeGitGrep(pi: ExtensionAPI, cwd: string) {
+  return async (name: string): Promise<string[]> => {
+    const hits = await git(pi, cwd, ["grep", "-l", "-w", "-F", "-e", name]);
+    return hits ? hits.split("\n").filter(Boolean) : []; // exit 1 means no match
+  };
+}
+
+async function safeLoadImportGraph(pi: ExtensionAPI, cwd: string) {
+  try {
+    return await loadRepoImportGraph({ cwd, exec: pi.exec });
+  } catch {
+    return null;
+  }
+}
+
+async function executePreflight(
+  pi: ExtensionAPI,
+  cwd: string,
+  scope: "worktree" | "staged" | "range",
+  ref?: string,
+) {
+  const base = preflightDiffSelector(scope, ref);
+  if (!base) {
+    return { error: RANGE_REF_ERROR };
+  }
+  const [diff, files] = await Promise.all([
+    git(pi, cwd, [...base, ...BLAST_DIFF_ARGS]),
+    git(pi, cwd, [...base, "--name-only"]),
+  ]);
+  if (diff === null || files === null) {
+    return { error: "preflight failed: git could not read the change." };
+  }
+  const changedFiles = files.split("\n").filter(Boolean);
+  const importGraph = changedFiles.length > 0 ? await safeLoadImportGraph(pi, cwd) : null;
+  const result = await runPreflight({
+    diff,
+    changedFiles,
+    grep: makeGitGrep(pi, cwd),
+    importGraph,
+    scope,
+    ref: ref ?? null,
+  });
+  return { result };
 }
 
 export default function piReviewExtension(pi: ExtensionAPI) {
@@ -116,7 +178,7 @@ export default function piReviewExtension(pi: ExtensionAPI) {
       const base = selector(scope, params?.ref);
       if (!base) {
         return {
-          content: [{ type: "text", text: "Rejected: scope=range needs a ref." }],
+          content: [{ type: "text", text: RANGE_REF_ERROR }],
           isError: true,
         };
       }
@@ -215,8 +277,9 @@ export default function piReviewExtension(pi: ExtensionAPI) {
     annotations: LOCAL_READ,
     description:
       "List what else a change could break. Finds every function, const or class the diff adds, removes or edits, " +
-      "greps the tracked tree for each name, and returns the caller files outside the diff plus any symbol no test " +
-      "file mentions. It finds callers; it does not prove them safe — run the one check that does. No model call.",
+      "resolves TS/JS importing callers through the repository import graph (with git grep fallback for non-JS or " +
+      "unresolved edges), and returns the caller files outside the diff plus any symbol no test file mentions. " +
+      "It finds callers; it does not prove them safe — run the one check that does. No model call.",
     promptSnippet:
       "blast_radius(scope?, ref?): callers outside a diff of the definitions it touches, and symbols no test mentions",
     promptGuidelines: [
@@ -237,17 +300,11 @@ export default function piReviewExtension(pi: ExtensionAPI) {
       const base = selector(params?.scope ?? "staged", params?.ref);
       if (!base) {
         return {
-          content: [{ type: "text", text: "Rejected: scope=range needs a ref." }],
+          content: [{ type: "text", text: RANGE_REF_ERROR }],
           isError: true,
         };
       }
-      const diff = await git(pi, cwd, [
-        ...base,
-        "--no-color",
-        "-U0",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-      ]);
+      const diff = await git(pi, cwd, [...base, ...BLAST_DIFF_ARGS]);
       if (diff === null) {
         return {
           content: [{ type: "text", text: "blast_radius failed: git could not read the change." }],
@@ -255,11 +312,73 @@ export default function piReviewExtension(pi: ExtensionAPI) {
         };
       }
       if (!diff.trim()) return { content: [{ type: "text", text: "No change to inspect." }] };
-      const grep = async (name: string) => {
-        const hits = await git(pi, cwd, ["grep", "-l", "-w", "-F", "-e", name]);
-        return hits ? hits.split("\n").filter(Boolean) : []; // exit 1 means no match
+      const importGraph = await safeLoadImportGraph(pi, cwd);
+      const grep = makeGitGrep(pi, cwd);
+      return {
+        content: [{ type: "text", text: await blastReport(diff, grep, { importGraph }) }],
       };
-      return { content: [{ type: "text", text: await blastReport(diff, grep) }] };
+    },
+  });
+
+  pi.registerCommand("preflight", {
+    description:
+      "Read-only pre-flight check: changed files, blast radius, affected tests, debug markers, and lowered-bar shortcuts (usage: /preflight [worktree|staged|<ref>])",
+    handler: async (args, ctx) => {
+      const parsed = parsePreflightArgs(args);
+      if ("error" in parsed) {
+        ctx.ui?.notify?.(parsed.error, "warning");
+        return;
+      }
+      const { result, error } = await executePreflight(
+        pi,
+        ctx.cwd ?? process.cwd(),
+        parsed.scope,
+        parsed.ref,
+      );
+      if (error || !result) {
+        ctx.ui?.notify?.(error ?? "preflight failed.", "warning");
+        return;
+      }
+      ctx.ui?.notify?.(formatPreflight(result), result.status === "clean" ? "info" : "warning");
+    },
+  });
+
+  pi.registerTool({
+    name: "change_health",
+    label: "change_health",
+    exposure: "deferred",
+    annotations: LOCAL_READ,
+    description:
+      "Unified read-only pre-flight health check for a diff. In one local pass (no edits, no model calls), " +
+      "reports changed files, blast_radius callers/importers via the TS/JS import graph, affected test files, " +
+      "leftover [DEBUG- markers, and lowered-bar shortcuts (.skip(, .only(, @ts-ignore, @ts-expect-error, " +
+      "bare eslint-disable/oxlint-disable without a reason) as a checklist with status clean or attention.",
+    promptSnippet:
+      "change_health(scope?, ref?): read-only pre-flight checklist of changed files, blast radius, affected tests, debug markers, and lowered-bar shortcuts",
+    promptGuidelines: [
+      "Run change_health before committing or opening a PR to check callers, affected tests, leftover debug markers, and test shortcuts in one pass.",
+    ],
+    parameters: Type.Object({
+      scope: Type.Optional(
+        Type.Union([Type.Literal("worktree"), Type.Literal("staged"), Type.Literal("range")], {
+          description: PREFLIGHT_SCOPE_DESC,
+        }),
+      ),
+      ref: Type.Optional(
+        Type.String({ description: "With scope=range: the base ref to diff from (e.g. main)." }),
+      ),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const cwd = ctx.cwd ?? process.cwd();
+      const scope = params?.scope ?? "worktree";
+      const { result, error } = await executePreflight(pi, cwd, scope, params?.ref);
+      if (error || !result) {
+        return {
+          content: [{ type: "text", text: error ?? "change_health failed." }],
+          isError: true,
+        };
+      }
+      return { content: [{ type: "text", text: formatPreflight(result) }] };
     },
   });
 }

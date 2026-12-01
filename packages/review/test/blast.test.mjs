@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { classifyHits, definitionNames, report, touchedSymbols } from "../blast.mjs";
+import { analyzeBlast, classifyHits, definitionNames, report, touchedSymbols } from "../blast.mjs";
+import { buildImportGraph } from "../imports.mjs";
 
 const DIFF = `diff --git a/lib/a.mjs b/lib/a.mjs
 --- a/lib/a.mjs
@@ -69,4 +70,59 @@ test("touchedSymbols reads a real diff even when git is set to mnemonic prefixes
   writeFileSync(path.join(dir, "a.mjs"), "export function newName() {}\n");
   const diff = git("diff", "-U0", "--src-prefix=a/", "--dst-prefix=b/", "HEAD");
   assert.deepEqual([...touchedSymbols(diff).get("a.mjs")].sort(), ["newName", "oldName"]);
+});
+
+test("report uses import graph to drop non-importing false positives and follow re-exports", async () => {
+  const tree = {
+    "lib/a.mjs": "export function parseThing(x) { return x; }\n",
+    "lib/barrel.mjs": 'export { parseThing } from "./a.mjs";\n',
+    "lib/direct.mjs": 'import { parseThing } from "./a.mjs";\nparseThing("x");\n',
+    "lib/via-barrel.mjs": 'import { parseThing } from "./barrel.mjs";\nparseThing("y");\n',
+    "lib/unrelated.mjs": "// parseThing mentioned in a comment only\n",
+    "lib/a.test.mjs": 'import { parseThing } from "./a.mjs";\nparseThing("t");\n',
+  };
+  const importGraph = await buildImportGraph({
+    files: Object.keys(tree),
+    readFile: async (rel) => tree[rel] ?? null,
+  });
+  const grep = (name) =>
+    name === "parseThing"
+      ? [
+          "lib/a.mjs",
+          "lib/barrel.mjs",
+          "lib/direct.mjs",
+          "lib/via-barrel.mjs",
+          "lib/unrelated.mjs",
+          "lib/a.test.mjs",
+        ]
+      : ["lib/a.mjs"];
+
+  const analysis = await analyzeBlast(DIFF, grep, { importGraph });
+  const sym = analysis.symbols.find((s) => s.name === "parseThing");
+  assert.deepEqual(sym.outside.sort(), ["lib/barrel.mjs", "lib/direct.mjs", "lib/via-barrel.mjs"]);
+  assert.deepEqual(sym.tests, ["lib/a.test.mjs"]);
+  assert.equal(sym.untested, false);
+
+  const out = await report(DIFF, grep, { importGraph });
+  assert.doesNotMatch(out, /unrelated\.mjs/);
+  assert.match(out, /lib\/direct\.mjs/);
+  assert.match(out, /lib\/via-barrel\.mjs/);
+});
+
+test("report falls back to grep hits for files with unresolved or computed dynamic imports", async () => {
+  const tree = {
+    "lib/a.mjs": "export function parseThing(x) { return x; }\n",
+    "lib/dynamic.mjs": "const mod = await import(targetPath);\nmod.parseThing();\n",
+    "lib/unrelated.mjs": "function parseThing() {}\n",
+  };
+  const importGraph = await buildImportGraph({
+    files: Object.keys(tree),
+    readFile: async (rel) => tree[rel] ?? null,
+  });
+  const grep = (name) =>
+    name === "parseThing" ? ["lib/a.mjs", "lib/dynamic.mjs", "lib/unrelated.mjs"] : ["lib/a.mjs"];
+
+  const analysis = await analyzeBlast(DIFF, grep, { importGraph });
+  const sym = analysis.symbols.find((s) => s.name === "parseThing");
+  assert.deepEqual(sym.outside, ["lib/dynamic.mjs"]);
 });

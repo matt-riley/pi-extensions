@@ -54,6 +54,8 @@ export async function runQuality({ cwd, exec, signal }) {
       });
       const output = [result.stdout, result.stderr].filter(Boolean).join("\n");
       let status = "error";
+      let summary;
+      let findings;
       if (!result.killed && !result.truncated && (result.code === 0 || result.code === 1)) {
         try {
           const data = JSON.parse(result.stdout);
@@ -64,8 +66,11 @@ export async function runQuality({ cwd, exec, signal }) {
             data.summary.files > 0 &&
             (tool !== "deadwood" || data.complete === true) &&
             (tool !== "crap" || Number.isInteger(data.summary?.functions))
-          )
+          ) {
             status = result.code === 0 && data.ok ? "passed" : "findings";
+            summary = data.summary;
+            if (Array.isArray(data.findings)) findings = data.findings;
+          }
         } catch {
           // Invalid CLI output is an error, even with exit 0.
         }
@@ -77,6 +82,8 @@ export async function runQuality({ cwd, exec, signal }) {
         output: output.slice(0, 16000),
         truncated: Boolean(result.truncated || output.length > 16000),
         killed: Boolean(result.killed),
+        ...(summary ? { summary } : {}),
+        ...(findings ? { findings } : {}),
       };
     }),
   );
