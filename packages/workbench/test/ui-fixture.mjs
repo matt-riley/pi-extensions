@@ -127,7 +127,16 @@ export function terminal(steps = [], rows = 30) {
 
 export function harness(
   steps = [],
-  { draft = "keep", mode = "tui", entries = [], busy = false, fail = false, root = "/repo" } = {},
+  {
+    draft = "keep",
+    mode = "tui",
+    entries = [],
+    busy = false,
+    fail = false,
+    root = "/repo",
+    extraCommands = [],
+    deps = {},
+  } = {},
 ) {
   const commands = {},
     shortcuts = {},
@@ -153,6 +162,7 @@ export function harness(
       { name: "review", source: "prompt" },
       { name: "exit" },
       { name: "skill:test", source: "skill" },
+      ...extraCommands,
     ],
     exec: async (cmd, args) => {
       calls.push({ cmd, args });
@@ -186,7 +196,7 @@ export function harness(
       },
     },
   };
-  installWorkbench(pi, widgets);
+  installWorkbench(pi, widgets, deps);
   handlers.session_start({}, ctx);
   return { pi, ctx, commands, shortcuts, handlers, notices, saved, calls, ...t, text: () => text };
 }

@@ -1,7 +1,8 @@
 import path from "node:path";
 
-// One shape for built-ins and discovered commands. Commands are prepared in
-// the editor, not sent to the model: sendUserMessage does not dispatch built-ins.
+// Built-in and collection commands. Commands are prepared in the editor, not
+// sent to the model: sendUserMessage does not dispatch built-ins.
+// Tuple shape: [id, group, label, description, aliases, command, readOnly]
 const ACTIONS = [
   [
     "files",
@@ -50,6 +51,33 @@ const ACTIONS = [
     "/fork",
   ],
   ["new", "Sessions", "New session", "Start a fresh conversation", "", "/new"],
+  [
+    "safe-compact",
+    "Sessions",
+    "Safe compact",
+    "Compact now with a verified handoff",
+    "compact compress context handoff",
+    "/safe-compact",
+  ],
+  [
+    "safe-compact-plan",
+    "Sessions",
+    "Preview safe compact",
+    "Dry run: show the handoff that would replace session history",
+    "compact dry run preview handoff",
+    "/safe-compact-plan",
+    true,
+  ],
+  [
+    "safe-compact-info",
+    "Sessions",
+    "Safe compact info",
+    "Show safe-compact thresholds and current context usage",
+    "compact thresholds context budget",
+    "/safe-compact-info",
+    true,
+  ],
+  ["exit", "Sessions", "Exit pi", "Close this pi session", "quit leave bye close", "/exit"],
   ["plan", "Work", "Plan", "Open the existing read-only planning controls", "", "/plan"],
   [
     "subagents",
@@ -58,6 +86,32 @@ const ACTIONS = [
     "Open existing child-agent controls; never enable automatically",
     "",
     "/subagents",
+  ],
+  [
+    "improve",
+    "Work",
+    "Improve prompt",
+    "Rewrite the current draft or last prompt with a hosted model",
+    "coach rewrite refine polish",
+    "/improve",
+  ],
+  [
+    "doctor",
+    "Diagnostics",
+    "Health check",
+    "Read-only health report: versions, tools, router and agent files",
+    "doctor diagnose status health check",
+    "/doctor",
+    true,
+  ],
+  [
+    "usage",
+    "Diagnostics",
+    "Usage report",
+    "Show active-branch tokens, cache usage, costs and tool failures",
+    "usage tokens cost spend stats",
+    "/usage",
+    true,
   ],
   [
     "model",
@@ -75,6 +129,7 @@ const ACTIONS = [
     "Show active shortcuts",
     "keymaps bindings help",
     "/hotkeys",
+    true,
   ],
   [
     "session",
@@ -83,30 +138,63 @@ const ACTIONS = [
     "Show tokens, cost and session information",
     "usage accounting",
     "/session",
+    true,
   ],
   [
     "footer",
     "Interface",
     "Toggle footer",
     "Switch between the personal and built-in statusline",
-    "",
+    "statusline",
     "/footer",
   ],
 ];
 
+const LOADED_ONLY = new Set([
+  "plan",
+  "subagents",
+  "improve",
+  "doctor",
+  "usage",
+  "safe-compact",
+  "safe-compact-plan",
+  "safe-compact-info",
+  "footer",
+  "exit",
+]);
+
+const WORKFLOW_STAGES = [
+  ["Plan", ["restate", "design", "workflow", "arena", "swarm", "upgrade", "migrate", "triage"]],
+  ["Explore", ["tldr", "explain", "why", "blast", "debug"]],
+  ["Verify", ["test", "verify-setup"]],
+  ["Review", ["review", "interrogate", "pr", "simplify", "refactor", "trail"]],
+  ["Ship", ["commit", "open-pr", "ship", "babysit"]],
+  ["Session", ["catchup", "handoff", "recall", "mine", "retro", "cost", "garden"]],
+];
+
+const PROMPT_STAGE = new Map();
+const STAGE_ORDER = new Map();
+for (const [stageIndex, [stage, names]] of WORKFLOW_STAGES.entries()) {
+  STAGE_ORDER.set(stage, stageIndex);
+  for (const name of names) PROMPT_STAGE.set(name, stage);
+}
+
 export function commandCatalog(commands = []) {
   const loaded = new Set(commands.map((command) => command.name));
-  const items = ACTIONS.filter(
-    ([id]) => !["plan", "subagents", "footer"].includes(id) || loaded.has(id),
-  ).map(([id, group, label, description, aliases, command]) => ({
-    id,
-    group,
-    label,
-    description,
-    aliases,
-    command,
-  }));
+  const items = ACTIONS.filter(([id]) => !LOADED_ONLY.has(id) || loaded.has(id)).map(
+    ([id, group, label, description, aliases, command, readOnly = false]) => ({
+      id,
+      group,
+      label,
+      description,
+      aliases,
+      command,
+      readOnly,
+    }),
+  );
   const known = new Set(items.map((item) => item.command));
+  const prompts = [];
+  const other = [];
   for (const command of commands) {
     const text = "/" + command.name;
     if (
@@ -117,32 +205,42 @@ export function commandCatalog(commands = []) {
     )
       continue;
     known.add(text);
-    items.push({
+    const stage = command.source === "prompt" ? PROMPT_STAGE.get(command.name) : undefined;
+    const isPrompt = command.source === "prompt";
+    const entry = {
       id: text,
-      group: "Commands",
+      group: stage ?? (isPrompt ? "Prompts" : "Commands"),
       label: text,
       description: command.description ?? command.source ?? "",
       aliases: "",
       command: text,
-    });
+      readOnly: false,
+    };
+    if (isPrompt) prompts.push(entry);
+    else other.push(entry);
   }
-  return items;
+  prompts.sort(
+    (a, b) =>
+      (STAGE_ORDER.get(a.group) ?? WORKFLOW_STAGES.length) -
+      (STAGE_ORDER.get(b.group) ?? WORKFLOW_STAGES.length),
+  );
+  return [...items, ...prompts, ...other];
 }
 
 export function searchItems(items, query = "") {
   const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  const direct = (item) => {
+    const primary = [item.label, item.command ?? ""].join(" ").toLocaleLowerCase();
+    return words.every((word) => primary.includes(word));
+  };
   return items
     .filter((item) => {
-      const text = [item.label, item.description, item.group, item.aliases]
+      const text = [item.label, item.description, item.group, item.aliases, item.command ?? ""]
         .join(" ")
         .toLocaleLowerCase();
       return words.every((word) => text.includes(word));
     })
-    .sort(
-      (a, b) =>
-        Number(words.every((word) => b.label.toLocaleLowerCase().includes(word))) -
-        Number(words.every((word) => a.label.toLocaleLowerCase().includes(word))),
-    );
+    .sort((a, b) => Number(direct(b)) - Number(direct(a)));
 }
 
 /** A reference is inert prompt text, not @file (which pi expands on submit). */

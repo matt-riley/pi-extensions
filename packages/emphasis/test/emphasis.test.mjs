@@ -212,6 +212,12 @@ describe("reply guidance", () => {
       text,
       /Keep pills out of paths, commands, code, literal output, files, commit messages, pull request text/,
     ));
+  test("stays concise (~1,500–2,000 characters)", () => {
+    assert.ok(
+      text.length >= 1500 && text.length <= 2000,
+      `expected 1500..2000, got ${text.length}`,
+    );
+  });
 });
 
 describe("collection marks", () => {

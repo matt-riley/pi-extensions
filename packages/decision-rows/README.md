@@ -28,6 +28,7 @@ probability or score; expanded rows add confidence and latency.
 | `jev-decision` | guardrail, done-gate, safe-compact and other Jev callers | every guardrail and done-gate answer; any failed call; Jev reporting a model other than the tuned one | `jev guardrail · destructive 0.08, intent_mismatch 0.59, blast_radius 0.88, credentials 0.05` |
 | `verifier-verdict` | subagents | always | `verifier verified · at 0123456789ab` |
 | `prompt-coach-decision` | prompt-coach | always | `prompt-coach rewritten · intent 0.81 · gpt-5.6-terra` |
+| `recover-note` | recover | always | `recover cut off mid-turn · partial: write (c2) · finished: bash (c1)` |
 
 Expanded rows add the stored numbers: models, thresholds, context size, latency,
 per-question Jev scores, redaction counts, the verifier's patch id and base.
@@ -42,7 +43,10 @@ per-question Jev scores, redaction counts, the verifier's patch id and base.
 - Every printed string is stripped of control characters and cut to 80
   characters, so a stored value cannot repaint the terminal.
 
-## Settings (environment)
+## Commands and settings
+
+- `/decisions [changes|all|off|status]`: switch visibility at runtime without
+  reloading pi.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

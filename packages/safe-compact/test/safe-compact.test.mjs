@@ -19,6 +19,7 @@ import {
   fitBudget,
   memoizeAsk,
   planBoundary,
+  projectBranchEntries,
 } from "../plan.mjs";
 import { validateRequest } from "../../../shared/systemone-request.mjs";
 import { estimateTokens, segmentMessages } from "../segment.mjs";
@@ -1349,6 +1350,122 @@ test("view_context before any request says the sections are not seen yet, and st
     await h.commands.get("safe-compact-info").handler("", h.ctx);
     assert.match(h.notices.at(-1).title, /prompt sections: not seen yet/);
     assert.equal(asked, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("projectBranchEntries projects raw branch entries from the latest compaction onward", () => {
+  const branch = [
+    { id: "e0", type: "message", message: user("old") },
+    { id: "e1", type: "message", message: user("kept-before-compaction") },
+    { id: "c1", type: "compaction", firstKeptEntryId: "e1", summary: "PRIOR SUMMARY" },
+    { id: "e2", type: "message", message: assistant("after-compaction") },
+    { id: "m1", type: "custom", customType: "note" },
+  ];
+  const projected = projectBranchEntries(branch);
+  assert.deepEqual(
+    projected.map((entry) => entry.sourceEntry.id),
+    ["c1", "e1", "e2", "m1"],
+  );
+  assert.equal(projected[0].messages[0].role, "compactionSummary");
+  assert.equal(projected[1].messages[0].content, "kept-before-compaction");
+  assert.deepEqual(projected[3].messages, []);
+});
+
+test("/safe-compact-plan slices via keepRecentTokens, shows and clears status, and offers apply confirmation", async () => {
+  const h = wiring();
+  try {
+    const statuses = [];
+    const edited = [];
+    let confirmAnswer = false;
+    let confirmCalls = 0;
+    const branch = Array.from({ length: 30 }, (_, i) => {
+      let text = `work ${i} ${"x".repeat(5700)}`;
+      if (i === 0) text = `GOALMARK fix the retry logic ${"x".repeat(5700)}`;
+      else if (i === 29) text = `TAIL_ONLY_MARKER newest message ${"x".repeat(5700)}`;
+      return { id: `b${i}`, type: "message", message: user(text) };
+    });
+    h.ctx.sessionManager = { getBranch: () => branch };
+    h.ctx.ui = {
+      ...h.ctx.ui,
+      setStatus: (id, text) => statuses.push({ id, text }),
+      editor: async (title, content) => {
+        edited.push({ title, content });
+        return undefined;
+      },
+      confirm: async () => {
+        confirmCalls++;
+        return confirmAnswer;
+      },
+    };
+
+    await h.commands.get("safe-compact-plan").handler("", h.ctx);
+    assert.deepEqual(statuses, [
+      { id: "safe-compact-plan", text: "safe-compact: building plan..." },
+      { id: "safe-compact-plan", text: undefined },
+    ]);
+    assert.ok(h.notices.some((n) => /building dry-run plan/.test(n.title)));
+    assert.equal(edited.length, 1);
+    assert.match(edited[0].content, /GOALMARK fix the retry logic/);
+    assert.doesNotMatch(
+      edited[0].content,
+      /TAIL_ONLY_MARKER/,
+      "recent tail kept by keepRecentTokens is excluded from the preview",
+    );
+    assert.equal(confirmCalls, 1);
+    assert.equal(h.ctx.compacted, false);
+
+    confirmAnswer = true;
+    await h.commands.get("safe-compact-plan").handler("", h.ctx);
+    assert.equal(confirmCalls, 2);
+    assert.equal(h.ctx.compacted, true);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("/safe-compact-plan notifies and skips Jev when there is nothing worth compacting", async () => {
+  let asked = 0;
+  const h = wiring(async () => {
+    asked++;
+    throw new Error("must not ask");
+  });
+  try {
+    h.ctx.sessionManager = {
+      getBranch: () => [{ id: "b0", type: "message", message: user("hi") }],
+    };
+    await h.commands.get("safe-compact-plan").handler("", h.ctx);
+    assert.equal(asked, 0);
+    assert.match(h.notices.at(-1).title, /nothing worth compacting yet/);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("/safe-compact-plan clears status in finally when composeHandoff throws", async () => {
+  const h = wiring(async () => {
+    throw new Error("TypeSafe offline");
+  });
+  try {
+    const statuses = [];
+    const branch = Array.from({ length: 30 }, (_, i) => ({
+      id: `b${i}`,
+      type: "message",
+      message: user(`work ${i} ${"x".repeat(5700)}`),
+    }));
+    h.ctx.sessionManager = { getBranch: () => branch };
+    h.ctx.ui = {
+      ...h.ctx.ui,
+      setStatus: (id, text) => statuses.push({ id, text }),
+    };
+    await h.commands.get("safe-compact-plan").handler("", h.ctx);
+    assert.deepEqual(statuses, [
+      { id: "safe-compact-plan", text: "safe-compact: building plan..." },
+      { id: "safe-compact-plan", text: undefined },
+    ]);
+    assert.equal(h.notices.at(-1).level, "error");
+    assert.match(h.notices.at(-1).title, /safe-compact plan failed: TypeSafe offline/);
   } finally {
     h.cleanup();
   }

@@ -32,6 +32,7 @@ function harness({
   confirm = null,
 } = {}) {
   const commands = {};
+  const shortcuts = {};
   const entries = [];
   const sent = [];
   const notifications = [];
@@ -44,6 +45,9 @@ function harness({
   const pi = {
     registerCommand: (name, definition) => {
       commands[name] = definition;
+    },
+    registerShortcut: (key, definition) => {
+      shortcuts[key] = definition;
     },
     appendEntry: (customType, data) => entries.push({ customType, data }),
     sendUserMessage: async (text) => sent.push(text),
@@ -100,6 +104,8 @@ function harness({
 
   return {
     command: (args) => commands.improve.handler(args, ctx),
+    shortcut: (key) => shortcuts[key].handler(ctx),
+    shortcuts,
     entries,
     sent,
     editor,
@@ -134,10 +140,80 @@ test("/improve without args uses the latest user prompt", async () => {
   assert.deepEqual(h.sent, []);
 });
 
-test("an existing draft stays below the rewrite", async () => {
+test("replacing an existing draft saves it as workbench-draft instead of prepending", async () => {
   const h = harness({ draft: "also bump the version", candidate: "Fix the build." });
   await h.command("fix the build");
-  assert.equal(h.editor.text, "Fix the build.\n\nalso bump the version");
+  assert.equal(h.editor.text, "Fix the build.");
+  assert.deepEqual(
+    h.entries.find((entry) => entry.customType === "workbench-draft"),
+    { customType: "workbench-draft", data: { text: "also bump the version" } },
+  );
+  assert.match(h.notifications[0].title, /\/ui restore/);
+});
+
+test("/improve without args rewrites the live editor draft before falling back to the last user prompt", async () => {
+  const h = harness({
+    draft: "fix the flaky test",
+    lastPrompt: "old submitted prompt",
+    candidate: "Fix the flaky test in CI.",
+  });
+  await h.command("");
+  assert.equal(h.asks[0].state.original_prompt, "fix the flaky test");
+  assert.equal(h.editor.text, "Fix the flaky test in CI.");
+  assert.deepEqual(
+    h.entries.find((entry) => entry.customType === "workbench-draft"),
+    { customType: "workbench-draft", data: { text: "fix the flaky test" } },
+  );
+});
+
+test("/improve --concise without args rewrites the live editor draft and styles it", async () => {
+  const h = harness({
+    draft: "fix the flaky test",
+    lastPrompt: "old submitted prompt",
+    candidate: "Fix the flaky test.",
+  });
+  await h.command("--concise");
+  assert.equal(h.asks[0].state.original_prompt, "fix the flaky test");
+  assert.equal(h.editor.text, `Fix the flaky test.\n\n${CONCISE_STYLE}`);
+  assert.deepEqual(
+    h.entries.find((entry) => entry.customType === "workbench-draft"),
+    { customType: "workbench-draft", data: { text: "fix the flaky test" } },
+  );
+});
+
+test("ctrl+alt+i improves the current editor draft in place and backs up the original", async () => {
+  const h = harness({
+    draft: "make builds faster",
+    lastPrompt: "old submitted prompt",
+    candidate: "Speed up the build pipeline.",
+  });
+  assert.ok(h.shortcuts["ctrl+alt+i"]);
+  await h.shortcut("ctrl+alt+i");
+  assert.equal(h.asks[0].state.original_prompt, "make builds faster");
+  assert.equal(h.editor.text, "Speed up the build pipeline.");
+  assert.deepEqual(
+    h.entries.find((entry) => entry.customType === "workbench-draft"),
+    { customType: "workbench-draft", data: { text: "make builds faster" } },
+  );
+});
+
+test("ctrl+alt+i warns when the editor is empty without rewriting the last user prompt", async () => {
+  const h = harness({ draft: "", lastPrompt: "old submitted prompt" });
+  await h.shortcut("ctrl+alt+i");
+  assert.equal(h.fetchCalls.length, 0);
+  assert.equal(h.editor.text, "");
+  assert.equal(h.notifications[0].level, "warning");
+  assert.match(h.notifications[0].title, /Nothing in the input box/);
+});
+
+test("an unchanged draft does not write a redundant workbench-draft entry", async () => {
+  const h = harness({ draft: "fix the workflow", candidate: "fix the workflow" });
+  await h.shortcut("ctrl+alt+i");
+  assert.equal(h.editor.text, "fix the workflow");
+  assert.equal(
+    h.entries.some((entry) => entry.customType === "workbench-draft"),
+    false,
+  );
 });
 
 test("without an input box the rewrite is shown, never auto-sent", async () => {

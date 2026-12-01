@@ -36,4 +36,6 @@ No cache cleanup, no API-key checks, no edits to any config.
 
 `report.mjs` is pure and runs over an injected host, so it is tested with a fake
 one; `files.mjs` reads `router.json` and the agent files with the same loaders
-the router and subagents use.
+the router and subagents use; `display.mjs` renders `/doctor` in interactive TUI
+mode as a non-context custom transcript entry (so toast overlays cannot truncate
+it) and falls back to `ctx.ui.notify` in non-TUI / non-UI modes.

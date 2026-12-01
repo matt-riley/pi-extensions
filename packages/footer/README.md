@@ -5,7 +5,12 @@ level and context usage when there is room. It uses your current pi theme and
 needs no special font.
 
 The states are `ready`, `planning` (read-only mode), and `working`.
-**Ready means idle, not verified.** A backed-up prompt shows as `draft saved`.
+**Ready means idle, not verified.** A backed-up prompt shows as `draft saved`,
+and active transient extension statuses (such as `until`, `climb`, `jobs`,
+`subagents`, `prompt-coach`, or `safe-compact`) appear concisely alongside the
+work state. On large-context models (`> 300k` tokens), the context percentage
+also shows `safe-compact`'s 300k capped percentage (`raw% (cap% cap)`) so
+auto-compaction thresholds stay visible.
 
 ## Usage
 
@@ -32,7 +37,9 @@ included. Missing or invalid costs stay unknown. Zero-cost records are counted
 separately; they do not prove usage was free. Partial token totals show how many
 fields are missing or invalid.
 
-Reports appear in the transcript and subsequent model context. The commands do
+In interactive TUI sessions, reports are saved as non-context custom entries and
+rendered in the transcript without entering subsequent model context; RPC and
+non-UI modes still emit a `usage-report` message for automation. The commands do
 not start an agent turn or send telemetry. Cost uses configured model pricing,
 not a billing-service quote.
 

@@ -24,3 +24,82 @@ test("references are plain quoted paths, never auto-expanded attachments or shel
   assert.equal(referenceText("/repo", "src/a b.ts", "/repo"), '"src/a b.ts"');
   assert.equal(referenceText("/repo", "a\nb.ts", "/repo/src"), '"../a\\nb.ts"');
 });
+
+test("collection commands are categorized with aliases only when loaded", async () => {
+  const { commandCatalog, searchItems } = await import("../catalog.mjs");
+  const unloaded = commandCatalog([]);
+  for (const cmd of [
+    "/doctor",
+    "/usage",
+    "/improve",
+    "/safe-compact",
+    "/safe-compact-plan",
+    "/safe-compact-info",
+    "/exit",
+  ]) {
+    assert.ok(!unloaded.some((item) => item.command === cmd), `${cmd} should require being loaded`);
+  }
+
+  const loaded = commandCatalog([
+    { name: "doctor" },
+    { name: "usage" },
+    { name: "improve" },
+    { name: "safe-compact" },
+    { name: "safe-compact-plan" },
+    { name: "safe-compact-info" },
+    { name: "exit" },
+  ]);
+  assert.equal(searchItems(loaded, "diagnose")[0].command, "/doctor");
+  assert.equal(searchItems(loaded, "/doctor")[0].command, "/doctor");
+  assert.equal(searchItems(loaded, "spend")[0].command, "/usage");
+  assert.equal(searchItems(loaded, "coach")[0].command, "/improve");
+  assert.equal(searchItems(loaded, "dry run compact")[0].command, "/safe-compact-plan");
+  assert.equal(searchItems(loaded, "thresholds compact")[0].command, "/safe-compact-info");
+  assert.equal(searchItems(loaded, "compress context")[0].command, "/safe-compact");
+  assert.equal(searchItems(loaded, "quit")[0].command, "/exit");
+
+  const byCommand = new Map(loaded.map((item) => [item.command, item]));
+  for (const ro of [
+    "/doctor",
+    "/usage",
+    "/hotkeys",
+    "/session",
+    "/safe-compact-plan",
+    "/safe-compact-info",
+  ]) {
+    assert.equal(byCommand.get(ro).readOnly, true, `${ro} should be readOnly`);
+  }
+  for (const mut of ["/resume", "/improve", "/safe-compact", "/exit"]) {
+    assert.equal(byCommand.get(mut).readOnly, false, `${mut} should not be readOnly`);
+  }
+});
+
+test("prompt templates are grouped and ordered by workflow stage", async () => {
+  const { commandCatalog } = await import("../catalog.mjs");
+  const items = commandCatalog([
+    { name: "retro", source: "prompt", description: "Retro" },
+    { name: "ship", source: "prompt", description: "Ship" },
+    { name: "review", source: "prompt", description: "Review" },
+    { name: "test", source: "prompt", description: "Test" },
+    { name: "explain", source: "prompt", description: "Explain" },
+    { name: "design", source: "prompt", description: "Design" },
+    { name: "custom-prompt", source: "prompt", description: "Custom" },
+  ]);
+  const prompts = items.filter((item) =>
+    ["/design", "/explain", "/test", "/review", "/ship", "/retro", "/custom-prompt"].includes(
+      item.command,
+    ),
+  );
+  assert.deepEqual(
+    prompts.map((item) => [item.command, item.group]),
+    [
+      ["/design", "Plan"],
+      ["/explain", "Explore"],
+      ["/test", "Verify"],
+      ["/review", "Review"],
+      ["/ship", "Ship"],
+      ["/retro", "Session"],
+      ["/custom-prompt", "Prompts"],
+    ],
+  );
+});

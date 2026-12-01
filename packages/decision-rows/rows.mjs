@@ -19,12 +19,14 @@ export const ROUTER_DECISION = "router-decision";
 export const ROUTER_PLAYBOOK = "router-playbook";
 export const JEV_DECISION = "jev-decision";
 export const PROMPT_COACH_DECISION = "prompt-coach-decision";
+export const RECOVER_NOTE = "recover-note";
 export const ENTRY_TYPES = [
   ROUTER_DECISION,
   ROUTER_PLAYBOOK,
   JEV_DECISION,
   VERDICT_ENTRY,
   PROMPT_COACH_DECISION,
+  RECOVER_NOTE,
 ];
 
 /** How much to show: "off", "changes" (the default) or "all". */
@@ -242,12 +244,47 @@ function promptCoachDecision(data) {
   };
 }
 
+function recoverNote(data) {
+  const raw = typeof data.text === "string" ? data.text.trim() : "";
+  if (!raw) return { tag: "recover", tone: "warning", head: "cut off mid-turn", details: [] };
+  const cutoff = raw.match(/Finished:\s*(.+?)\.\s*May have partly run:\s*(.+?)\./i);
+  if (cutoff) {
+    const finished = cutoff[1].trim();
+    const partial = cutoff[2].trim();
+    return {
+      tag: "recover",
+      tone: "warning",
+      head: join([
+        "cut off mid-turn",
+        partial.toLowerCase() !== "none" && `partial: ${clean(partial)}`,
+        finished.toLowerCase() !== "none" && `finished: ${clean(finished)}`,
+      ]),
+      details: details([
+        detail("finished", finished),
+        detail("may have partly run", partial),
+        "check the current state before repeating",
+      ]),
+    };
+  }
+  const closed = raw.match(/recovery journal is (missing|unreadable)/i);
+  if (closed) {
+    return {
+      tag: "recover",
+      tone: "warning",
+      head: `cut off mid-turn · recovery journal ${closed[1].toLowerCase()}`,
+      details: ["check the current state before repeating"],
+    };
+  }
+  return { tag: "recover", tone: "warning", head: clean(raw), details: [] };
+}
+
 const ROWS = {
   [ROUTER_DECISION]: routerDecision,
   [ROUTER_PLAYBOOK]: routerPlaybook,
   [JEV_DECISION]: jevDecision,
   [VERDICT_ENTRY]: verifierVerdict,
   [PROMPT_COACH_DECISION]: promptCoachDecision,
+  [RECOVER_NOTE]: recoverNote,
 };
 
 /**
@@ -270,24 +307,55 @@ export function rowLines(row, { expanded = false, width = 80, theme, truncate })
   return lines;
 }
 
+const VALID_MODES = new Set(["changes", "all", "off"]);
+
 /**
- * Register a renderer for each entry type. A renderer returns undefined when
- * there is no row, which pi treats as nothing to draw. `truncateToWidth` comes
- * from the host's pi-tui, injected so this module stays testable.
+ * Register a renderer for each entry type and the `/decisions` toggle command.
+ * A renderer returns undefined when there is no row, which pi treats as nothing
+ * to draw. `truncateToWidth` comes from the host's pi-tui, injected so this
+ * module stays testable.
  */
 export function installDecisionRows(pi, { truncateToWidth } = {}, env = process.env) {
-  const mode = rowMode(env.PI_DECISION_ROWS);
-  if (mode === "off" || typeof pi?.registerEntryRenderer !== "function") return false;
-  for (const customType of ENTRY_TYPES) {
-    pi.registerEntryRenderer(customType, (entry, options, theme) => {
-      const row = rowFor(customType, entry?.data, mode);
-      if (!row) return undefined;
-      const expanded = Boolean(options?.expanded);
-      return {
-        render: (width) => rowLines(row, { expanded, width, theme, truncate: truncateToWidth }),
-        invalidate() {},
-      };
+  let mode = rowMode(env.PI_DECISION_ROWS);
+  if (typeof pi?.registerEntryRenderer !== "function") return false;
+  let registered = false;
+  const ensureRenderers = () => {
+    if (registered) return;
+    registered = true;
+    for (const customType of ENTRY_TYPES) {
+      pi.registerEntryRenderer(customType, (entry, options, theme) => {
+        const row = rowFor(customType, entry?.data, mode);
+        if (!row) return undefined;
+        const expanded = Boolean(options?.expanded);
+        return {
+          render: (width) => rowLines(row, { expanded, width, theme, truncate: truncateToWidth }),
+          invalidate() {},
+        };
+      });
+    }
+  };
+  if (typeof pi.registerCommand === "function") {
+    pi.registerCommand("decisions", {
+      description: "Toggle decision row visibility: /decisions [changes|all|off|status]",
+      handler: async (args, ctx) => {
+        const sub = String(args ?? "")
+          .trim()
+          .toLowerCase();
+        if (!sub || sub === "status") {
+          ctx?.ui?.notify?.(`decision-rows: mode is ${mode}`, "info");
+          return;
+        }
+        if (VALID_MODES.has(sub)) {
+          mode = sub;
+          if (mode !== "off") ensureRenderers();
+          ctx?.ui?.notify?.(`decision-rows: mode set to ${mode}`, "info");
+          return;
+        }
+        ctx?.ui?.notify?.("Usage: /decisions [changes|all|off|status]", "warning");
+      },
     });
   }
+  if (mode === "off") return false;
+  ensureRenderers();
   return true;
 }

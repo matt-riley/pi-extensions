@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { harness } from "./ui-fixture.mjs";
+import { editorCommand } from "../workbench.mjs";
 
 test("files filter live and append a reference without reading contents", async () => {
   const h = harness([["b.txt", "enter"]]);
@@ -82,4 +83,93 @@ test("review return retains the typed filter, selected scope and separate scroll
   await h.commands.changes.handler("", h.ctx);
   assert.deepEqual(h.notices, []);
   assert.equal(h.text(), "keep");
+});
+
+test("editorCommand respects $VISUAL, $EDITOR, and nvim fallback with -R only for vi-family editors", () => {
+  assert.deepEqual(editorCommand("/repo/a.txt", {}), {
+    cmd: "nvim",
+    args: ["-R", "--", "/repo/a.txt"],
+    name: "nvim",
+  });
+  assert.deepEqual(editorCommand("/repo/a.txt", { EDITOR: "/usr/bin/vim" }), {
+    cmd: "/usr/bin/vim",
+    args: ["-R", "--", "/repo/a.txt"],
+    name: "vim",
+  });
+  assert.deepEqual(editorCommand("/repo/a.txt", { VISUAL: "vi -R", EDITOR: "nano" }), {
+    cmd: "vi",
+    args: ["-R", "--", "/repo/a.txt"],
+    name: "vi",
+  });
+  assert.deepEqual(editorCommand("/repo/a.txt", { VISUAL: "code --wait", EDITOR: "vim" }), {
+    cmd: "code",
+    args: ["--wait", "/repo/a.txt"],
+    name: "code",
+  });
+});
+
+test("/changes refreshes changedFiles after returning from the external editor", async () => {
+  const spawned = [];
+  let edited = false;
+  const h = harness(
+    [
+      ["enter"],
+      ["e"],
+      (component, render) => {
+        assert.ok(render().some((line) => line.includes("+updated")));
+        component.handleInput("right");
+      },
+      (component, render) => {
+        assert.match(render()[0], /src\/b\.txt/);
+        component.handleInput("escape");
+      },
+      ["escape"],
+    ],
+    {
+      deps: {
+        env: { VISUAL: "vim" },
+        spawn: (cmd, args) => {
+          spawned.push({ cmd, args });
+          edited = true;
+          return { status: 0 };
+        },
+      },
+    },
+  );
+  const exec = h.pi.exec;
+  h.pi.exec = async (cmd, args) => {
+    if (args.includes("status")) {
+      return {
+        code: 0,
+        stdout: edited ? " M src/a.txt\0 M src/b.txt\0" : " M src/a.txt\0",
+      };
+    }
+    if (args.includes("diff")) {
+      return { code: 0, stdout: edited ? "+updated\n" : "+before\n" };
+    }
+    return exec(cmd, args);
+  };
+  await h.commands.changes.handler("", h.ctx);
+  assert.deepEqual(spawned, [{ cmd: "vim", args: ["-R", "--", "/repo/src/a.txt"] }]);
+  assert.deepEqual(h.notices, []);
+});
+
+test("/changes exits cleanly when editing reverts the last changed file", async () => {
+  let clean = false;
+  const h = harness([["enter"], ["e"]], {
+    deps: {
+      env: { EDITOR: "nano" },
+      spawn: () => {
+        clean = true;
+        return { status: 0 };
+      },
+    },
+  });
+  const exec = h.pi.exec;
+  h.pi.exec = async (cmd, args) => {
+    if (args.includes("status")) return { code: 0, stdout: clean ? "" : " M src/a.txt\0" };
+    return exec(cmd, args);
+  };
+  await h.commands.changes.handler("", h.ctx);
+  assert.match(h.notices[0], /Working tree clean/);
 });
