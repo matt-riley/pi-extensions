@@ -2,7 +2,7 @@
 description: Verify changed behavior, commit atomically, push, and check hosted CI
 argument-hint: "[message]"
 ---
-Ship the changes authorized for this task.
+Ship the changes authorized for this task. This is the full path: verification, atomic commits, push, and hosted CI. `/commit` skips verification and CI; `/open-pr` opens a ready PR once the branch is committed and green.
 
 1. Identify the task's acceptance criteria and the changed paths. Run the repo's required checks; fix failures and rerun. Exercise runnable changed behavior against the criteria, recording the command or interaction and observed result. Use the verifier agent when the user has enabled subagents; otherwise verify in this session. A verdict counts only from an agent that did not write the change, and only for the current patch id. Report any unmet criterion or unavailable runtime and resolve it before claiming completion.
 2. Review the diff and stage only authorized paths or hunks, preserving unrelated working-tree changes. Commit as focused, atomic Conventional Commits, ordered by dependency. Never use `git add -A`. Use `type(scope): subject`, with $@ as the headline subject if given.

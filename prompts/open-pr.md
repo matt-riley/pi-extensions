@@ -2,7 +2,7 @@
 description: Open a ready PR from small ordered commits with a briefing-style body
 argument-hint: "[base]"
 ---
-Open a pull request for the work authorized in this task against ${1:-the default branch}.
+Open a pull request for the work authorized in this task against ${1:-the default branch}. This starts from an already-committed branch. If the working tree has uncommitted changes, use `/commit` or `/ship` first; do not stage or commit here.
 
 1. Confirm the branch holds only this change. Order commits so each one stands alone; a failing repro lands before its fix.
 2. Run the repo's required checks on the committed head. Do not open a PR on a red head.

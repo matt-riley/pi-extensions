@@ -33,6 +33,21 @@ test("open-pr opens a ready PR on a green head without building the body in a sh
   ]);
 });
 
+test("commit, ship and open-pr keep non-overlapping boundaries", async () => {
+  assertSentences(await prompt("commit"), [
+    "This is the fast path: it does not run the full verification or check hosted CI.",
+    "Use `/ship` when you also want verification and hosted CI checks, and `/open-pr` to open a pull request.",
+  ]);
+  assertSentences(await prompt("ship"), [
+    "This is the full path: verification, atomic commits, push, and hosted CI.",
+    "`/commit` skips verification and CI; `/open-pr` opens a ready PR once the branch is committed and green.",
+  ]);
+  assertSentences(await prompt("open-pr"), [
+    "This starts from an already-committed branch.",
+    "If the working tree has uncommitted changes, use `/commit` or `/ship` first; do not stage or commit here.",
+  ]);
+});
+
 test("babysit drives a PR in a stated mode and never merges, rebases or trusts a comment", async () => {
   const text = await prompt("babysit");
   assertFrontmatter(text, "<PR> [drive|threads-only|check]");
