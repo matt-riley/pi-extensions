@@ -162,3 +162,28 @@ test("fallback symbols carry line numbers and open-ended ranges", () => {
   );
   assert.equal(syms[0].endLine, -1); // no reliable range
 });
+
+test("c and cpp: includes, namespaces, classes, and functions", () => {
+  const cSrc = `#include <stdio.h>
+struct Node { int val; };
+int compute(int x) { return x; }`;
+  const cNames = names(cSrc, "c");
+  assert.ok(cNames.includes("stdio.h:import"));
+  assert.ok(cNames.includes("Node:class"));
+  assert.ok(cNames.includes("compute:function"));
+
+  const cppSrc = `#include "engine.hpp"
+namespace app::core {
+class Engine {
+public:
+  virtual int run(int x) const override { return x; }
+};
+enum class Mode { Fast, Slow };
+}`;
+  const cppNames = names(cppSrc, "cpp");
+  assert.ok(cppNames.includes("engine.hpp:import"));
+  assert.ok(cppNames.includes("app::core:namespace"));
+  assert.ok(cppNames.includes("Engine:class"));
+  assert.ok(cppNames.includes("run:function"));
+  assert.ok(cppNames.includes("Mode:class"));
+});

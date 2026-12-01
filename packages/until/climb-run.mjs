@@ -14,6 +14,7 @@ import { CLIMB_TSV_HEADER, formatRange, hypothesisOf, parseClimbArgs, spread } f
 import { canResume, step } from "./lifecycle.mjs";
 import { latestPlanPath, planPathFor, readPlan, writePlan } from "./run-plan.mjs";
 import { workingTreeId } from "./tree.mjs";
+import { setClimbAwaitingRevert, setLoopActive } from "../../shared/mode-flags.mjs";
 import { messageText } from "../../shared/message-text.mjs";
 
 const COMMAND_TIMEOUT_MS = 10 * 60_000;
@@ -70,6 +71,13 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
     return `climb: no loop running; ${status === "running" ? "an interrupted" : `a ${status}`} run is at attempt ${iteration}/${args.max}, best ${formatRange(best)}; /climb resume continues it`;
   };
 
+  // Other extensions read these: done-gate defers its settle nudge while a loop
+  // owns agent_before_settle, and diagnosis-nudge lets a rejected attempt be reverted.
+  const syncFlags = () => {
+    setLoopActive("climb", Boolean(loop));
+    setClimbAwaitingRevert(Boolean(loop?.awaitingRevert));
+  };
+
   /** Carry out a transition's effects. Returns the message to send, if it has one. */
   const apply = ({ state, effects }, ctx) => {
     loop = state?.phase === "running" ? state : undefined;
@@ -84,6 +92,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
       else if (effect.type === "kickoff") out.kickoff = effect.content;
     }
     if (!loop) reminder = undefined;
+    syncFlags();
     return out;
   };
   const resume = (event, content) => {
@@ -104,6 +113,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
   pi.on("session_start", (_event, ctx) => {
     apply(step(loop, { type: "session_reset" }), ctx);
     loop = undefined;
+    syncFlags();
     ctx.ui?.setStatus?.(STATUS_ID, undefined);
   });
 

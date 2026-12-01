@@ -16,6 +16,7 @@ import {
   isRemoteVerifyCommand,
   invalidateEvidence,
   livePaths,
+  observeExternalEdits,
   observeToolResult,
   observeUserCheck,
   staticIsEnough,
@@ -632,4 +633,17 @@ test("deno check and deno lint only compile or lint; deno test and the scripts r
   assert.equal(checkKind("deno test"), "behavior");
   assert.equal(checkKind("npm run smoke"), "behavior");
   assert.equal(checkKind("./scripts/test.sh"), "behavior");
+});
+
+test("observeExternalEdits marks non-doc files dirty and invalidates prior verification", () => {
+  const state = createGateState();
+  observeToolResult(state, edit("src/a.ts"));
+  observeToolResult(state, bash("npm test"));
+  assert.equal(shouldNudge(state, "completed"), false);
+
+  observeExternalEdits(state, ["README.md", "src/from-worker.ts"], undefined);
+  assert.equal(state.verificationSeen, false);
+  assert.equal(state.dirty.has("src/from-worker.ts"), true);
+  assert.equal(state.dirty.has("README.md"), false);
+  assert.equal(shouldNudge(state, "completed"), true);
 });

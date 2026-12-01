@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { tui, visibleWidth } from "../../footer/test/tui-fixture.mjs";
-import { createToastQueue, createToastStack, oneLine, wrap } from "../toast.mjs";
+import {
+  createToastHistory,
+  createToastQueue,
+  createToastStack,
+  exceedsToastBudget,
+  formatToastHistory,
+  oneLine,
+  wrap,
+} from "../toast.mjs";
 
 const plain = (_t, s) => s;
 const ansi = (_t, s) => `\x1b[31m${s}\x1b[39m`;
@@ -117,4 +125,55 @@ test("onChange runs on every show for streaming redraw hooks", () => {
   q.show("one");
   q.show("two");
   assert.equal(n, 2);
+});
+
+test("clear dismisses active toasts, cancels timers, and keeps the queue usable", () => {
+  const clock = new FakeClock();
+  const seen = [];
+  const q = createToastQueue((t) => seen.push(t.length), { maxVisible: 3, clock });
+  assert.equal(q.clear(), 0);
+  q.show("one", "info", 5000);
+  q.show("two", "warning", 5000);
+  assert.equal(q.clear(), 2);
+  assert.equal(q.size, 0);
+  assert.equal(clock.pending, 0);
+  assert.deepEqual(seen, [1, 2, 0]);
+  q.show("after-clear", "info", 1000);
+  assert.equal(q.size, 1);
+  clock.advance(1000);
+  assert.equal(q.size, 0);
+});
+
+test("exceedsToastBudget detects newlines, >140 chars, and >3 wrapped lines", () => {
+  assert.equal(exceedsToastBudget("Short status update", { width: 44, piTui: tui }), false);
+  assert.equal(exceedsToastBudget("line one\nline two", { width: 44, piTui: tui }), true);
+  assert.equal(exceedsToastBudget("line one\r\nline two", { width: 44, piTui: tui }), true);
+  assert.equal(exceedsToastBudget("x".repeat(141), { width: 44, piTui: tui }), true);
+  // 125 chars of words fits <= 140 chars, but wraps to 4 lines at inner width 40 (card width 44).
+  const fourLines =
+    "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega";
+  assert.ok(fourLines.length <= 140);
+  assert.equal(exceedsToastBudget(fourLines, { width: 44, piTui: tui }), true);
+});
+
+test("createToastHistory keeps a bounded ring buffer and formatToastHistory preserves lines", () => {
+  let tick = 1000;
+  const history = createToastHistory(2, { now: () => ++tick });
+  assert.equal(formatToastHistory(history.list()), "No recent notifications.");
+  history.record("first", "info", "toast");
+  history.record("second\nwith detail", "warning", "passthrough");
+  history.record("third", "error", "toast");
+  assert.equal(history.size, 2);
+  const list = history.list();
+  assert.deepEqual(
+    list.map((e) => e.text),
+    ["second\nwith detail", "third"],
+  );
+  const formatted = formatToastHistory(list);
+  assert.match(formatted, /^Recent notifications \(2\):/m);
+  assert.match(formatted, /^1\. \[warning\] second$/m);
+  assert.match(formatted, /^ {3}with detail$/m);
+  assert.match(formatted, /^2\. \[error\] third$/m);
+  assert.equal(history.clear(), 2);
+  assert.equal(history.size, 0);
 });

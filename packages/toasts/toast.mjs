@@ -2,9 +2,13 @@
 
 /** @typedef {"info" | "warning" | "error"} Severity */
 /** @typedef {{ id: number, text: string, severity: Severity }} Toast */
+/** @typedef {{ id: number, text: string, severity: Severity, delivered: "toast" | "passthrough", timestamp: number }} ToastHistoryEntry */
 /** @typedef {(token: "accent" | "warning" | "error" | "dim" | "border", text: string) => string} Paint */
 
 const TOKEN = { info: "accent", warning: "warning", error: "error" };
+const DEFAULT_MAX_LINES = 3;
+const DEFAULT_MAX_CHARS = 140;
+const DEFAULT_HISTORY_LIMIT = 20;
 
 /** Strip control characters and collapse whitespace so text cannot inject escapes or extra rows. */
 export function oneLine(text) {
@@ -17,8 +21,7 @@ export function oneLine(text) {
   return cleaned.replace(/\s+/g, " ").trim();
 }
 
-/** Greedy word wrap by visible columns, capped at maxLines (last line ends with … when cut). */
-export function wrap(text, width, maxLines, { visibleWidth, truncateToWidth }) {
+function wrapLines(text, width, { visibleWidth, truncateToWidth }) {
   if (width < 1) return [];
   const lines = [];
   let line = "";
@@ -32,12 +35,37 @@ export function wrap(text, width, maxLines, { visibleWidth, truncateToWidth }) {
     line = visibleWidth(word) > width ? truncateToWidth(word, width, "…") : word;
   }
   if (line || lines.length === 0) lines.push(line);
+  return lines;
+}
+
+/** Greedy word wrap by visible columns, capped at maxLines (last line ends with … when cut). */
+export function wrap(text, width, maxLines, piTui) {
+  const lines = wrapLines(text, width, piTui);
   if (lines.length > maxLines) {
     const kept = lines.slice(0, maxLines);
-    kept[maxLines - 1] = truncateToWidth(`${kept[maxLines - 1]} …`, width, "…");
+    kept[maxLines - 1] = piTui.truncateToWidth(`${kept[maxLines - 1]} …`, width, "…");
     return kept;
   }
   return lines;
+}
+
+/**
+ * True when a notification would be silently truncated by a toast card:
+ * contains newlines, exceeds maxChars, or wraps past maxLines at the card's inner width.
+ */
+export function exceedsToastBudget(text, opts = {}) {
+  const raw = String(text ?? "");
+  if (/[\r\n]/.test(raw)) return true;
+  const maxChars = opts.maxChars ?? DEFAULT_MAX_CHARS;
+  const cleaned = oneLine(raw);
+  if (cleaned.length > maxChars) return true;
+  const width = opts.width ?? 44;
+  const maxLines = opts.maxLines ?? DEFAULT_MAX_LINES;
+  if (opts.piTui && width >= 5) {
+    const inner = width - 4;
+    if (wrapLines(cleaned, inner, opts.piTui).length > maxLines) return true;
+  }
+  return false;
 }
 
 export function createToastStack(paint, piTui, maxLines = 3) {
@@ -123,6 +151,15 @@ export function createToastQueue(onChange, opts = {}) {
       );
       onChange([...visible]);
     },
+    clear() {
+      if (disposed || visible.length === 0) return 0;
+      const count = visible.length;
+      for (const handle of timers.values()) clock.clearTimeout(handle);
+      timers.clear();
+      visible = [];
+      onChange([]);
+      return count;
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -131,4 +168,57 @@ export function createToastQueue(onChange, opts = {}) {
       visible = [];
     },
   };
+}
+
+/**
+ * Bounded in-memory ring buffer of recent notifications (both toast cards and pass-throughs).
+ * @param {number} [limit]
+ * @param {{ now?: () => number }} [opts]
+ */
+export function createToastHistory(limit = DEFAULT_HISTORY_LIMIT, opts = {}) {
+  const maxEntries = Math.max(1, Math.floor(limit));
+  const now = opts.now ?? (() => Date.now());
+  let next = 1;
+  /** @type {ToastHistoryEntry[]} */
+  let entries = [];
+
+  return {
+    get size() {
+      return entries.length;
+    },
+    record(text, severity = "info", delivered = "toast") {
+      /** @type {ToastHistoryEntry} */
+      const entry = {
+        id: next++,
+        text: String(text ?? ""),
+        severity,
+        delivered,
+        timestamp: now(),
+      };
+      entries.push(entry);
+      while (entries.length > maxEntries) entries.shift();
+      return entry;
+    },
+    list() {
+      return [...entries];
+    },
+    clear() {
+      const count = entries.length;
+      entries = [];
+      return count;
+    },
+  };
+}
+
+/** Format recent notifications as a readable multi-line report for `/toasts`. */
+export function formatToastHistory(entries) {
+  if (!entries || entries.length === 0) return "No recent notifications.";
+  const lines = [`Recent notifications (${entries.length}):`];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const parts = String(entry.text ?? "").split(/\r?\n/);
+    lines.push(`${i + 1}. [${entry.severity}] ${parts[0]}`);
+    for (let j = 1; j < parts.length; j++) lines.push(`   ${parts[j]}`);
+  }
+  return lines.join("\n");
 }

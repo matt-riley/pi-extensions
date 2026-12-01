@@ -175,3 +175,25 @@ test("resolveDefinition: re-export cycles terminate", async () => {
   assert.equal(r.primaryRel, null);
   assert.ok(r.note.includes("no definition"));
 });
+
+test("resolveDefinition: aliased import finds and ranks the original definition", async () => {
+  const cache = {
+    files: {
+      "src/consumer.ts": entry({
+        imports: [{ names: [{ imported: "realName", local: "aliasName" }], source: "./mod" }],
+      }),
+      "src/mod.ts": entry({ symbols: [def("realName", "function", { exported: true })] }),
+    },
+  };
+  const r = await resolveDefinition({
+    symbol: "aliasName",
+    fromFile: "src/consumer.ts",
+    cache,
+    graph: await graphOf(cache),
+    readFile: async () => "export function realName() {}",
+  });
+  assert.equal(r.primaryRel, "src/mod.ts");
+  assert.equal(r.candidates.length, 1);
+  assert.equal(r.candidates[0].rel, "src/mod.ts");
+  assert.equal(r.candidates[0].name, "realName");
+});

@@ -46,10 +46,12 @@ test("write-capable path does not apply the bash allowlist", () => {
   );
 });
 
-test("keepChildExtension drops persona extensions and keeps tools and the router", async () => {
+test("keepChildExtension drops persona and interactive-only extensions and keeps tools and the router", async () => {
   const { keepChildExtension } = await import("../child-policy.mjs");
   const at = (resolvedPath) => ({ resolvedPath });
   assert.equal(keepChildExtension(at("/h/.pi/agent/extensions/lore/lore-pi.ts")), false);
+  assert.equal(keepChildExtension(at("/x/pi-extensions/packages/plan-mode/index.ts")), false);
+  assert.equal(keepChildExtension(at("/x/pi-extensions/packages/diagnosis-nudge/index.ts")), false);
   // The router registers the virtual model a child inherits, so it must load;
   // its route() holds the base model for children instead of judging.
   assert.equal(keepChildExtension(at("/x/pi-extensions/packages/router/index.ts")), true);
