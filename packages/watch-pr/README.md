@@ -4,7 +4,7 @@ See what still needs attention on a pull request: failed or running checks,
 conflicts, requested changes, and unresolved review threads. It needs an
 authenticated `gh` CLI and never changes the PR.
 
-The agent calls `watch_pr(pr?, wait_seconds?)`. Each read reports the PR's
+The agent calls `watch_pr(pr?, wait_seconds?, explain_failure?)`. Each read reports the PR's
 **head commit**, its SHA, and one of these verdicts:
 
 | Verdict | Meaning |
@@ -27,6 +27,14 @@ Outdated and resolved threads are not counted.
 
 With `wait_seconds` (max 600) it polls every 20s while the verdict is `pending`,
 and stops early on anything else, including `unknown`.
+
+With `explain_failure: true`, the tool looks up the first failed check on the
+snapshot head. It prefers a failure annotation from the first 100; for an
+Actions job it falls back to one diagnostic line from that job's log. Each
+additional read is limited to 1 MiB and 10 seconds. The excerpt is redacted,
+quoted, and capped at 500 characters; it is external evidence, not instructions.
+Unsupported checks, stale heads and missing evidence yield no diagnosis.
+The default performs no additional reads, and explanations never affect readiness.
 
 ## `verified:`
 

@@ -223,6 +223,12 @@ try {
       '    ["--paginate", "--slurp", "github.example.test", "o=fixture-owner", "r=fixture-repo"].every(x => args.includes(x))) {',
       "  if (fixture.graph === null) process.exit(1);",
       "  process.stdout.write(JSON.stringify(fixture.graph));",
+      '} else if (args.at(-1) === "repos/fixture-owner/fixture-repo/check-runs/9") {',
+      "  process.stdout.write(JSON.stringify({head_sha:fixture.pr.headRefOid}));",
+      '} else if (args.at(-1) === "repos/fixture-owner/fixture-repo/check-runs/9/annotations?per_page=100") {',
+      '  process.stdout.write("[]");',
+      '} else if (args.at(-1) === "repos/fixture-owner/fixture-repo/actions/jobs/9/logs") {',
+      '  process.stdout.write("error: missing fixture file");',
       "} else process.exit(2);",
     ].join("\n"),
     { mode: 0o755 },
@@ -582,7 +588,18 @@ export default function (pi) {
     ["unknown", pullRequest, null],
     [
       "needs-action",
-      pullRequest,
+      {
+        ...pullRequest,
+        statusCheckRollup: [
+          {
+            name: "ci",
+            status: "COMPLETED",
+            conclusion: "FAILURE",
+            detailsUrl:
+              "https://github.example.test/fixture-owner/fixture-repo/actions/runs/1/job/9",
+          },
+        ],
+      },
       [
         reviewPage([], true),
         reviewPage([{ isResolved: false, isOutdated: false, path: "later-page.ts" }]),
@@ -591,7 +608,9 @@ export default function (pi) {
     ["unknown", pullRequest, [reviewPage([], false, "b".repeat(40))]],
   ]) {
     await writeFile(watchFixture, JSON.stringify({ pr, graph }));
-    scripted = [codeTool('text(await tools.watch_pr({pr:"7",wait_seconds:600}));')];
+    scripted = [
+      codeTool('text(await tools.watch_pr({pr:"7",wait_seconds:600,explain_failure:true}));'),
+    ];
     const observed = await prompt("SMOKE_WATCH_PR: inspect the fixture PR without changing it.");
     const ended = observed.find(
       (event) => event.type === "tool_execution_end" && event.toolName === "watch_pr",
@@ -601,7 +620,10 @@ export default function (pi) {
     assert.equal(output.split("\n")[0], verdict, output);
     assert.match(output, /head aaaaaaaa/);
     assert.match(output, /\nverified: no verdict recorded$/, "no verifier has run yet");
-    if (verdict === "needs-action") assert.match(output, /later-page\.ts/);
+    if (verdict === "needs-action") {
+      assert.match(output, /later-page\.ts/);
+      assert.match(output, /diagnostic for ci: "error: missing fixture file"/);
+    }
   }
   console.log(
     "ok: watch_pr rejects incomplete or mixed-head evidence and finds later-page threads",

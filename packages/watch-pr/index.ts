@@ -14,7 +14,7 @@ import { Type } from "typebox";
 import { OPEN_READ } from "../../shared/tool-annotations.mjs";
 import { latestVerdict, prPatchId, verifiedLine } from "../../shared/verdict.mjs";
 
-import { assess, fetchSnapshot } from "./pr.mjs";
+import { assess, diagnosticReader, explainFailure, fetchSnapshot } from "./pr.mjs";
 
 const GH_TIMEOUT_MS = 20_000;
 const POLL_MS = 20_000;
@@ -56,6 +56,12 @@ export default function piWatchPrExtension(pi: ExtensionAPI) {
           description: "PR number, URL or branch. Defaults to the current branch's PR.",
         }),
       ),
+      explain_failure: Type.Optional(
+        Type.Boolean({
+          description:
+            "Include a head-matched diagnostic for the first failed check (default false).",
+        }),
+      ),
       wait_seconds: Type.Optional(
         Type.Integer({
           minimum: 0,
@@ -81,6 +87,10 @@ export default function piWatchPrExtension(pi: ExtensionAPI) {
         }
         const { verdict, lines } = assess(snap);
         if (verdict !== "pending" || Date.now() + POLL_MS > deadline || signal?.aborted) {
+          if (params?.explain_failure && verdict === "needs-action" && !signal?.aborted) {
+            const evidence = await explainFailure(snap, diagnosticReader(cwd, signal));
+            if (evidence) lines.push(evidence);
+          }
           const recorded = latestVerdict(ctx?.sessionManager?.getBranch?.());
           const current = recorded ? await prPatchId(cwd, snap.pr) : null;
           lines.push(verifiedLine(recorded, current));

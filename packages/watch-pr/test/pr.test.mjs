@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assess, checkOutcome, fetchSnapshot } from "../pr.mjs";
+import { assess, checkOutcome, explainFailure, fetchSnapshot } from "../pr.mjs";
 
 const pr = (over = {}) => ({
   number: 7,
@@ -134,6 +134,49 @@ test("known blockers remain actionable when other evidence is incomplete", () =>
     assess({ pr: pr({ mergeStateStatus: "DIRTY", statusCheckRollup: [] }), threads: [] }).verdict,
     "needs-action",
   );
+});
+
+test("optional failure evidence prefers a head-matched annotation and otherwise cites a log line", async () => {
+  const link = "https://github.com/o/r/actions/runs/12/job/34";
+  const snapshot = {
+    pr: pr({ statusCheckRollup: [{ ...run("ci", "COMPLETED", "FAILURE"), detailsUrl: link }] }),
+  };
+  const before = assess(snapshot);
+  for (const [head, annotations, log, expected, count] of [
+    [
+      pr().headRefOid,
+      [{ annotation_level: "failure", path: "a.ts", start_line: 8, message: "wrong type" }],
+      "",
+      "a.ts:8: wrong type",
+      2,
+    ],
+    [pr().headRefOid, [], "error: ENOENT\nProcess completed with exit code 1.", "error: ENOENT", 3],
+    [
+      pr().headRefOid,
+      [],
+      "##[error]Process completed with exit code 1.",
+      "no usable diagnostic",
+      3,
+    ],
+    ["stale", [], "error: stale evidence", "no usable diagnostic", 1],
+  ]) {
+    const replies = [JSON.stringify({ head_sha: head }), JSON.stringify(annotations), log];
+    const calls = [];
+    const result = await explainFailure(snapshot, async (args) => {
+      calls.push(args);
+      return replies.shift();
+    });
+    assert.ok(result.includes(expected), result);
+    assert.equal(calls.length, count);
+    assert.deepEqual(
+      calls,
+      ["check-runs/34", "check-runs/34/annotations?per_page=100", "actions/jobs/34/logs"]
+        .slice(0, count)
+        .map((path) => ["api", "--hostname", "github.com", "repos/o/r/" + path]),
+    );
+    if (count > 1) assert.equal(result.split(" (").at(-1), link + ")");
+    assert.deepEqual(assess(snapshot), before);
+  }
 });
 
 test("a merged PR is closed", () => {
