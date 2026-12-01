@@ -1,6 +1,12 @@
 // Top-right toast overlay: reroute extension ctx.ui.notify in TUI mode only.
 import { positiveNumber } from "../../shared/env-flag.mjs";
-import { createToastQueue, createToastStack } from "./toast.mjs";
+import {
+  createToastHistory,
+  createToastQueue,
+  createToastStack,
+  exceedsToastBudget,
+  formatToastHistory,
+} from "./toast.mjs";
 
 const WIDGET_KEY = "toasts:bridge";
 const MIN_WIDTH = 30;
@@ -13,6 +19,8 @@ export function readToastSettings(env = process.env) {
     capture: env.PI_TOAST_CAPTURE !== "0",
     width: num("PI_TOAST_WIDTH", 44),
     maxVisible: Math.max(1, Math.floor(num("PI_TOAST_MAX_VISIBLE", 3))),
+    maxChars: Math.max(1, Math.floor(num("PI_TOAST_MAX_CHARS", 140))),
+    historyLimit: Math.max(1, Math.floor(num("PI_TOAST_HISTORY", 20))),
     timeout: {
       info: num("PI_TOAST_TIMEOUT_INFO", 4000),
       warning: num("PI_TOAST_TIMEOUT_WARNING", 6000),
@@ -32,11 +40,32 @@ export function overlayVisible(w, h) {
   return w >= MIN_WIDTH && h >= MIN_HEIGHT;
 }
 
-/** @param {{ show(text: string, severity?: import("./toast.mjs").Severity, ms?: number): void }} queue */
-export function wrapNotify(queue, settings) {
+/**
+ * Wrap ctx.ui.notify: short single-line notices become toast cards; multi-line or
+ * over-budget notices pass through to the original notify without silent truncation.
+ * All captured notifications are recorded in the bounded history ring buffer.
+ *
+ * @param {{ show(text: string, severity?: import("./toast.mjs").Severity, ms?: number): void }} queue
+ * @param {ReturnType<typeof readToastSettings>} settings
+ * @param {{ original?: (title: string, level?: string) => void, history?: ReturnType<typeof createToastHistory>, piTui?: { visibleWidth: Function, truncateToWidth: Function }, maxLines?: number }} [opts]
+ */
+export function wrapNotify(queue, settings, opts = {}) {
   return (message, type) => {
+    const text = String(message ?? "");
     const severity = type === "warning" || type === "error" ? type : "info";
-    queue.show(message, severity, timeoutMs(severity, settings));
+    const passThrough = exceedsToastBudget(text, {
+      width: settings.width,
+      maxLines: opts.maxLines ?? 3,
+      maxChars: settings.maxChars ?? 140,
+      piTui: opts.piTui,
+    });
+    if (passThrough && typeof opts.original === "function") {
+      opts.history?.record(text, severity, "passthrough");
+      opts.original(message, type);
+      return;
+    }
+    opts.history?.record(text, severity, "toast");
+    queue.show(text, severity, timeoutMs(severity, settings));
   };
 }
 
@@ -63,6 +92,7 @@ export function installToasts(pi, piTui) {
   let installed;
 
   const settings = readToastSettings();
+  const history = createToastHistory(settings.historyLimit);
 
   const overlayOptions = () => ({
     anchor: "top-right",
@@ -71,6 +101,11 @@ export function installToasts(pi, piTui) {
     nonCapturing: true,
     visible: overlayVisible,
   });
+
+  const deliverDirect = (ctx, text, level = "info") => {
+    const notify = ctx?.ui === ui && original ? original : ctx?.ui?.notify?.bind(ctx.ui);
+    notify?.(text, level);
+  };
 
   function teardown() {
     queue?.dispose();
@@ -81,6 +116,41 @@ export function installToasts(pi, piTui) {
     ui = installed = original = undefined;
     tui = stack = undefined;
   }
+
+  pi.registerCommand("toasts", {
+    description: "Show recent notification history, or dismiss/clear active toast cards",
+    handler: async (args, ctx) => {
+      const sub = (args ?? "").trim().toLowerCase();
+      if (sub === "dismiss") {
+        const dismissed = queue?.clear() ?? 0;
+        const msg =
+          dismissed === 0
+            ? "No active toasts to dismiss."
+            : `Dismissed ${dismissed} active toast${dismissed === 1 ? "" : "s"}.`;
+        deliverDirect(ctx, msg, "info");
+        return;
+      }
+      if (sub === "clear") {
+        const dismissed = queue?.clear() ?? 0;
+        const cleared = history.clear();
+        const parts = [];
+        if (cleared > 0) parts.push(`cleared ${cleared} notification${cleared === 1 ? "" : "s"}`);
+        if (dismissed > 0)
+          parts.push(`dismissed ${dismissed} active toast${dismissed === 1 ? "" : "s"}`);
+        const msg =
+          parts.length > 0
+            ? `Toasts: ${parts.join(", ")}.`
+            : "No active toasts or history to clear.";
+        deliverDirect(ctx, msg, "info");
+        return;
+      }
+      if (sub === "" || sub === "history" || sub === "list") {
+        deliverDirect(ctx, formatToastHistory(history.list()), "info");
+        return;
+      }
+      deliverDirect(ctx, "Usage: /toasts [dismiss|clear]", "warning");
+    },
+  });
 
   pi.on("session_start", (_event, ctx) => {
     teardown();
@@ -113,10 +183,13 @@ export function installToasts(pi, piTui) {
     if (settings.capture) {
       ui = ctx.ui;
       original = ctx.ui.notify?.bind(ctx.ui);
-      installed = wrapNotify(queue, settings);
+      installed = wrapNotify(queue, settings, { original, history, piTui });
       ctx.ui.notify = installed;
     }
   });
 
-  pi.on("session_shutdown", () => teardown());
+  pi.on("session_shutdown", () => {
+    teardown();
+    history.clear();
+  });
 }

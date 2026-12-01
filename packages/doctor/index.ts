@@ -14,10 +14,13 @@ import { Type } from "typebox";
 
 import { LOCAL_READ } from "../../shared/tool-annotations.mjs";
 import { routerConfigPath } from "../router/config.mjs";
+import { deliverDoctorReport, registerDoctorRenderer } from "./display.mjs";
 import { agentFileChecks, routerState } from "./files.mjs";
 import { collectReport, formatReport } from "./report.mjs";
 
 export default function piDoctorExtension(pi: ExtensionAPI) {
+  const hasRenderer = registerDoctorRenderer(pi);
+
   const report = (ctx: ExtensionContext) =>
     collectReport({
       piVersion: VERSION,
@@ -39,7 +42,7 @@ export default function piDoctorExtension(pi: ExtensionAPI) {
     description: "Read-only health report: versions, tool registry, router.json, agent files",
     handler: async (_args, ctx) => {
       const result = report(ctx);
-      ctx.ui?.notify?.(formatReport(result), result.problems.length > 0 ? "warning" : "info");
+      deliverDoctorReport(pi, ctx, result, { hasRenderer });
     },
   });
 
