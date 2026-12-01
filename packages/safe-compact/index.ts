@@ -21,6 +21,7 @@ import { Type } from "typebox";
 import { positiveNumber } from "../../shared/env-flag.mjs";
 import { askSystemOne } from "../../shared/systemone.mjs";
 import { bindSystemOne, compactionUsage } from "../../shared/systemone-session.mjs";
+import { formatTaskStateHint, getTaskState } from "../../shared/task-state.mjs";
 import { LOCAL_DESTRUCTIVE, LOCAL_READ } from "../../shared/tool-annotations.mjs";
 import { judgeMoment } from "./judge.mjs";
 import {
@@ -383,6 +384,7 @@ export default function safeCompact(pi: ExtensionAPI, options: { ask?: Ask } = {
         keepRecentTokens,
         note: pendingNote,
         restore: snap?.restore,
+        taskStateHint: formatTaskStateHint(getTaskState()),
         deadlineAt,
         ask,
         signal: anySignal([ctx.signal, AbortSignal.timeout(HANDOFF_TIMEOUT_MS)]),
@@ -442,6 +444,7 @@ export default function safeCompact(pi: ExtensionAPI, options: { ask?: Ask } = {
         fileLists,
         note: pendingNote,
         restore: snap?.restore,
+        taskStateHint: formatTaskStateHint(getTaskState()),
         tokensBefore: preparation.tokensBefore,
         deadlineAt: Date.now() + ENRICH_DEADLINE_MS,
         ask,
@@ -518,6 +521,7 @@ export default function safeCompact(pi: ExtensionAPI, options: { ask?: Ask } = {
       try {
         const result = await composeHandoff({
           messages,
+          taskStateHint: formatTaskStateHint(getTaskState()),
           tokensBefore: ctx.getContextUsage?.()?.tokens ?? Number.MAX_SAFE_INTEGER,
           deadlineAt: Date.now() + ENRICH_DEADLINE_MS,
           ask,
