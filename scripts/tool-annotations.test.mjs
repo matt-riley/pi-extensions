@@ -54,6 +54,10 @@ const EXPECTED = new Map([
   ["review_panel", { annotations: LOCAL_READ, deferred: true }],
   ["swarm_report", { annotations: LOCAL_READ, deferred: true }],
   ["rerun_findings", { annotations: LOCAL_DESTRUCTIVE, deferred: true }],
+  ["find_references", { annotations: LOCAL_READ, deferred: true }],
+  ["docs_drift", { annotations: LOCAL_READ, deferred: true }],
+  ["quality_scan", { annotations: LOCAL_READ, deferred: true }],
+  ["change_health", { annotations: LOCAL_READ, deferred: true }],
 ]);
 
 test("every tool declares annotations and only rare tools are deferred", async () => {

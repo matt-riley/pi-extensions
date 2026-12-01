@@ -54,6 +54,10 @@ export const OWNED_TOOL_NAMES = new Set([
   "review_panel",
   "swarm_report",
   "rerun_findings",
+  "find_references",
+  "docs_drift",
+  "quality_scan",
+  "change_health",
 ]);
 
 /**
