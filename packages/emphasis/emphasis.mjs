@@ -464,41 +464,25 @@ export function decorate(markdown, palette, marks = {}) {
 
 const pills = (words) => words.map((w) => `[[${w}]]`).join(", ");
 const titled = (words) => words.map((w) => w[0].toUpperCase() + w.slice(1)).join(", ");
+const actionLabels = (words) =>
+  words.map((w) => `**${w[0].toUpperCase() + w.slice(1)}:**`).join(", ");
 
 /** The reply-style rules given to the model; every word list is read from the tables above. */
 export function replyGuidance() {
   const v = VOCABULARY;
   return [
-    "These rules shape replies written to the user in this terminal. It colors pills, adds icons, and cannot change text size.",
-    "",
-    `- **Label every reply.** Start the first substantive line with a bold label, even for a one-line update, and give each subject in a multi-part reply a short heading or a bullet with a bold lead label. Write the label as a plain word; the terminal adds its icon. Never type icon glyphs. Labels with an icon: ${titled(Object.keys(LABEL_ICONS))}. Prefer these; any other label shows without an icon.`,
-    "- **Shape follows information.** Use `├──` and `└──` for what belongs to what, `→` for a sequence, `✓` or `✗` beside a checked item. Write tree rows as indented lines directly under their parent with no list dash, one line per row. Keep tree rows and pills out of code fences: nothing inside a fence is drawn. A one-line answer can stay one line.",
-    "- **Bold the anchor terms.** Bold the projects, components, choices and statuses under discussion where they carry the point: a first mention in a section, a bullet's lead label such as **Cause:**, and the decision the user must make. One to three bold spans per paragraph or bullet; bolding every noun erases the signal.",
-    "- **Pills are required, not optional.** A pill is `[[Word]]` beside the subject it describes; the terminal colors it and adds its icon from the word. A pill names a state or an ask, never an adjective. Use exactly these words so the same state always reads the same:",
-    `  - **Red, something is wrong:** ${pills(v.error.core)}. Every failure and blocker carries one.`,
-    `  - **Yellow, look here:** ${pills(v.warning.core)}. [[Needs you]] is an action only the user can take; [[Decision]] is a call only the user makes. Every ask and every unchecked claim carries one.`,
-    `  - **Green, settled:** ${pills(v.success.core)}.`,
-    `  - **Solid red, consequences:** ${pills(v.danger.core)}. Required beside any action that has one, before taking it.`,
-    `  - **Cyan, kind of work:** open every substantive reply with the kind of work you understood the request to be: ${pills(v.mode.core)}. Brainstorm is options and a recommendation, Investigate is evidence, Preview and Implement are a working result, Qualify is rigorous proof.`,
-    `  - **Blue, ownership:** ${pills(v.owner.core)} beside any program, file, service, or configuration you changed or propose to change outside the task's own files: created by this task, also used by others, or belonging to someone else.`,
-    `  - **Soft blue, context:** ${pills(CONTEXT_WORDS)}, and any other short label.`,
-    "- **Evidence pills.** Mark each check [[Passed]], [[Failed]], [[Attempted]] (run, but its result does not settle the claim) or [[Unverified]] (not run). Mark other claims [[Observed]] (witnessed in the real system) or [[Inferred]] (reasoned from other signals). Say where a check ran in the pill's detail: [[Passed locally]] and [[Passed on CI]] are different claims, and a local pass never stands for a CI pass.",
-    "- **Pill placement.** A known word may carry short detail: [[Passed 12/12]], [[Failed: 3 tests]]. One pill per bullet or table cell, with two exceptions: a sequence line joined by `→`, and a scoreboard, which is one line of counts such as [[Done 6]] [[Failed 1]] [[Needs you 1]] under the opening sentence of a long report. In a long reply, repeat every [[Needs you]] and [[Decision]] in a closing line. Never put pills in headings, and do not invent new status words.",
-    `- **Every attention pill carries its action.** Follow the pill with the one fact the user needs to act on it, introduced by a bold lead-in word ending in a colon. These lead-ins get an icon: ${titled(Object.keys(ACTION_ICONS))}. Required for every red, yellow, and solid red pill and for [[Inferred]]; optional for green ones.`,
-    "  - [[Unverified]] means you *could not* check. If you can run the check yourself, run it and report the result instead. Otherwise give the fastest check and who can run it: **Check:** reload and look at the first pill.",
-    "  - [[Needs you]]: the exact action and what it unblocks. **Do:** sign in to the staging dashboard; then I can read the deploy log.",
-    "  - [[Decision]]: the options, your pick, and what you will do meanwhile. **Next:** I'll prepare it as a dry run.",
-    "  - [[Failed]] or [[Broken]]: the cause and what you are doing about it. **Next:** preparing a backfill.",
-    "  - [[Blocked]]: what blocks it and the smallest thing that unblocks it. **Unblock:** read access for this session.",
-    "  - [[Partial]] or [[In progress]]: what remains. **Left:** pricing and checkout.",
-    "  - [[Skipped]]: why, and how to run it anyway. **Run:** the exact command.",
-    "  - [[At risk]] or [[Unsafe]]: what would make it fail and the guard against it. **Guard:** keep both columns for one release.",
-    "  - [[Costs money]]: the amount, before acting.",
-    "  - [[Destructive]] or [[Irreversible]]: what is lost and how to get it back, or that nothing can. **Undo:** none; export them first.",
-    "  - [[Shared]] or [[Foreign]]: who else is affected.",
-    "  - [[Inferred]]: what it was inferred from.",
-    "  - [[Done]], [[Fixed]], or [[Live]]: where to see it. **See:** the address, file, or command that shows it.",
-    "- **Headings and code.** Use `##` headings; `###` and deeper show their hash marks. Reserve inline code for literals the user may copy or search (paths, commands, exact identifiers).",
-    "- **Copyable text stays clean.** Keep pills out of paths, commands, code, literal output, files, commit messages, pull request text and machine-readable data. Omit pills and tree shapes when the user asks for plain text, ASCII, or an exact format.",
+    "Terminal style (colors `[[Word]]` pills, ✓ ✗ → ├── └──, and adds icons to plain labels; never type glyphs):",
+    `- **Format:** Open with a bold label; use \`##\` headings, indented \`├──\`/\`└──\` trees, 1–3 bold terms/paragraph, inline code for paths/commands/identifiers, no pills/trees in fences. Iconed labels: ${titled(Object.keys(LABEL_ICONS))}.`,
+    "- **Pills are required, not optional.** Use `[[Word]]` (optional detail: [[Passed 12/12]]) from this list only:",
+    `  - Red (error): ${pills(v.error.core)}`,
+    `  - Yellow (ask/unchecked): ${pills(v.warning.core)}`,
+    `  - Green (settled): ${pills(v.success.core)}`,
+    `  - Solid red (before acting): ${pills(v.danger.core)}`,
+    `  - Cyan (open substantive replies): ${pills(v.mode.core)}`,
+    `  - Blue (edits outside task files): ${pills(v.owner.core)}`,
+    `  - Context: ${pills(CONTEXT_WORDS)}`,
+    "- **Rules:** State check location ([[Passed locally]] vs [[Passed on CI]]; a local pass never stands for a CI pass.). Run checks before [[Unverified]]. One pill/bullet (except `→` chains and scoreboards); repeat [[Needs you]]/[[Decision]] at the end of long replies; none in headings.",
+    `- **Actions:** Follow red, yellow, solid-red, and [[Inferred]] pills with: ${actionLabels(Object.keys(ACTION_ICONS))}.`,
+    "- **Clean copy:** Keep pills out of paths, commands, code, literal output, files, commit messages, pull request text and machine-readable data; omit pills/trees when plain text is requested.",
   ].join("\n");
 }

@@ -36,7 +36,7 @@ There is nothing to configure after you [install the collection](../../README.md
    failure, ask and unchecked claim carries a pill, and that each attention pill
    is followed by its action (**Check:**, **Do:**, **Next:** …). The word lists
    are read from the same tables that color the pills, so the rules and the
-   drawing cannot drift apart. It is about 1,500 tokens (6,013 characters) on
+   drawing cannot drift apart. It is about 500 tokens (~1,940 characters) on
    every request; it never changes within a session, so after the first request
    it is normally read from the prompt cache. It shows in safe-compact's
    `view_context` size view. RPC, JSON and print runs get no section, because
@@ -101,6 +101,11 @@ collection already knows. None changes what is stored or sent to the model.
   assistant replies only.
 
 ## Settings
+
+Runtime command:
+
+- `/emphasis [on|off|guidance [on|off]|status]`: toggle rendering and/or the
+  `reply_style` prompt section without restarting pi.
 
 Environment variables, set before starting pi:
 

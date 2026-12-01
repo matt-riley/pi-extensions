@@ -32,9 +32,10 @@ import {
   memoizeAsk,
   mergeFileLists,
   planBoundary,
+  projectBranchEntries,
 } from "./plan.mjs";
 import { describePrompt, promptLine, sectionSizes } from "./prompt-sections.mjs";
-import { messageText } from "./segment.mjs";
+import { estimateTokens, messageText } from "./segment.mjs";
 
 const DEFAULT_SOFT = 50;
 const DEFAULT_HARD = 70;
@@ -513,27 +514,50 @@ export default function safeCompact(pi: ExtensionAPI, options: { ask?: Ask } = {
 
   pi.registerCommand("safe-compact-plan", {
     description: "Dry run: show the handoff that would replace this session's history",
-    handler: async (_args, ctx) => {
-      const messages = branchMessages(ctx);
+    handler: async (args, ctx) => {
+      const entries = projectBranchEntries(ctx.sessionManager?.getBranch?.() ?? []);
+      const plan = planBoundary({ entries, keepRecentTokens: keepRecentFor(ctx) });
+      if (!plan) {
+        ctx.ui?.notify?.("safe-compact plan: nothing worth compacting yet", "info");
+        return;
+      }
+      const note = args.trim() || undefined;
+      ctx.ui?.setStatus?.("safe-compact-plan", "safe-compact: building plan...");
+      ctx.ui?.notify?.("safe-compact: building dry-run plan...", "info");
+      let result;
       try {
-        const result = await composeHandoff({
-          messages,
-          tokensBefore: ctx.getContextUsage?.()?.tokens ?? Number.MAX_SAFE_INTEGER,
+        result = await composeHandoff({
+          messages: plan.messages,
+          previousSummary: plan.previousSummary,
+          fileLists: plan.fileLists,
+          note,
+          tokensBefore: plan.summarizedTokens + estimateTokens(plan.previousSummary ?? ""),
           deadlineAt: Date.now() + ENRICH_DEADLINE_MS,
           ask,
           signal: anySignal([ctx.signal, AbortSignal.timeout(HANDOFF_TIMEOUT_MS)]),
         });
-        if (!result) {
-          ctx.ui?.notify?.(
-            "safe-compact plan: no verified handoff, native compaction would run",
-            "warning",
-          );
-          return;
-        }
-        await ctx.ui?.editor?.("safe-compact plan (dry run)", result.summary);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         ctx.ui?.notify?.(`safe-compact plan failed: ${message}`, "error");
+        return;
+      } finally {
+        ctx.ui?.setStatus?.("safe-compact-plan", undefined);
+      }
+      if (!result) {
+        ctx.ui?.notify?.(
+          "safe-compact plan: no verified handoff, native compaction would run",
+          "warning",
+        );
+        return;
+      }
+      await ctx.ui?.editor?.("safe-compact plan (dry run)", result.summary);
+      if (
+        ctx.compact &&
+        typeof ctx.ui?.confirm === "function" &&
+        (await ctx.ui.confirm("Apply compaction?", "Compact the session now using safe-compact?"))
+      ) {
+        pendingNote = note;
+        start(ctx);
       }
     },
   });
