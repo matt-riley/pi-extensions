@@ -92,7 +92,10 @@ export function installWorkbench(pi, widgets, deps = {}) {
     const command = typeof item === "string" ? item : item.command;
     const readOnly = typeof item === "object" && Boolean(item.readOnly);
     const current = ctx.ui.getEditorText();
-    if (current && savedDraft && !readOnly)
+    // A read-only command may replace another bare prepared command, which holds
+    // nothing worth keeping. Real draft text is never overwritten without a backup.
+    const replaceable = readOnly && /^\/\S+$/.test(current.trim());
+    if (current && savedDraft && !replaceable)
       return notify(
         ctx,
         "Use /ui restore before preparing another command; both drafts are kept.",

@@ -481,7 +481,7 @@ export function replyGuidance() {
     `  - Cyan (open substantive replies): ${pills(v.mode.core)}`,
     `  - Blue (edits outside task files): ${pills(v.owner.core)}`,
     `  - Context: ${pills(CONTEXT_WORDS)}`,
-    "- **Rules:** State check location ([[Passed locally]] vs [[Passed on CI]]; a local pass never stands for a CI pass.). Run checks before [[Unverified]]. One pill/bullet (except `→` chains and scoreboards); repeat [[Needs you]]/[[Decision]] at the end of long replies; none in headings.",
+    "- **Rules:** State check location ([[Passed locally]] vs [[Passed on CI]]): a local pass never stands for a CI pass. Run checks before [[Unverified]]. One pill/bullet (except `→` chains and scoreboards); repeat [[Needs you]]/[[Decision]] at the end of long replies; none in headings.",
     `- **Actions:** Follow red, yellow, solid-red, and [[Inferred]] pills with: ${actionLabels(Object.keys(ACTION_ICONS))}.`,
     "- **Clean copy:** Keep pills out of paths, commands, code, literal output, files, commit messages, pull request text and machine-readable data; omit pills/trees when plain text is requested.",
   ].join("\n");
