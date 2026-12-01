@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import {
@@ -70,3 +73,22 @@ for (const name of DEFERRED_REVIEW) {
     assert.ok(registry.getActiveTools().includes(name));
   });
 }
+
+test("/rules scaffold routes to the scaffolder", async () => {
+  const { commands } = loadReview();
+  const rules = commands.find((command) => command.name === "rules");
+  const cwd = mkdtempSync(join(tmpdir(), "pi-review-ext-"));
+  try {
+    const notes = [];
+    await rules.handler("scaffold typescript no-x", {
+      cwd,
+      ui: { notify: (message, level) => notes.push({ message, level }) },
+    });
+    assert.equal(notes[0].level, "info");
+    assert.ok(existsSync(join(cwd, ".pi", "lint-rules", "no-x", "plugin.mjs")));
+    await rules.handler("scaffold", { cwd, ui: { notify: (m, l) => notes.push({ m, l }) } });
+    assert.equal(notes[1].l, "warning");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

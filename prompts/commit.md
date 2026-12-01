@@ -2,7 +2,7 @@
 description: Commit changes as atomic Conventional Commits and push
 argument-hint: "[message]"
 ---
-Commit the working tree as one or more atomic Conventional Commits, then push. Run the commits; do not print examples.
+Commit the working tree as one or more atomic Conventional Commits, then push. Run the commits; do not print examples. This is the fast path: it does not run the full verification or check hosted CI. Use `/ship` when you also want verification and hosted CI checks, and `/open-pr` to open a pull request.
 
 1. If `git status --short` is empty, say "nothing to commit" and stop.
 2. Inspect the whole tree (`git status --short`, `git diff`, `git diff --cached`). Group unrelated changes into separate commits, one logical change per commit. A fix and a refactor of the same file become two commits, not one.
