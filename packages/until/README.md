@@ -45,6 +45,8 @@ per measurement.
 
 ```
 /climb [--max N] [--min N] [--runs N] [--higher|--lower] --target <number> --gate "<cmd>" <metric-cmd> [-- task]
+/climb pause
+/climb resume
 /climb stop
 /climb            # status
 ```
@@ -88,8 +90,65 @@ Behaviour:
 Both commands are yours; the model never supplies them. `/climb` and `/until`
 do not run at the same time.
 
+### Run plan, pause and resume
+
+Starting a loop also writes `.pi/runs/climb-<timestamp>.plan.json`, next to the
+TSV log, and rewrites it after every settle. The TSV records what happened; the
+plan is the state a run needs to be picked up again:
+
+```json
+{
+  "version": 1,
+  "status": "running",
+  "args": { "metric": "node bench/parse.mjs", "gate": "npm test", "target": 25,
+            "direction": "lower", "max": 20, "min": 1, "runs": 3, "task": "make parsing faster" },
+  "baseline": { "median": 41, "min": 40, "max": 42 },
+  "best": { "median": 31, "min": 30, "max": 32 },
+  "iteration": 3, "kept": 1, "awaitingRevert": false,
+  "acceptedTree": "<git tree id>", "treeId": "<git tree id>",
+  "logPath": ".../climb-<timestamp>.tsv", "startedAt": "...", "updatedAt": "..."
+}
+```
+
+`acceptedTree` is the last accepted state; `treeId` is the working tree at the
+last settle (or at `/climb pause`). `status` is one of `running`, `paused`,
+`halted` (an aborted or errored run, or three idle settles), `done`, `capped`
+or `stopped`.
+
+- **`/climb pause`** stops the loop at once and marks the plan `paused`. A
+  measurement already in flight is discarded and counts no attempt.
+- **`/climb resume`** reads the newest plan in the session's cwd and continues
+  from its saved attempt count and best, appending to the same TSV. It refuses
+  when:
+  - another loop is running (`/climb` or `/until`);
+  - the plan is `done`, `capped` or `stopped`;
+  - the working tree's id is neither the plan's `treeId` nor its
+    `acceptedTree`, so something changed the tree since the run stopped.
+- **Nothing restarts on its own.** The loop lives in memory. A new session
+  (`/new`, a reload, resuming a pi session) parks a live loop as `paused`, and a
+  crash leaves the plan `running`; a `running`, `paused` or `halted` plan is
+  resumed only by an explicit `/climb resume`. This matches
+  [pi-recover](../recover/README.md), which notes a cut-off turn and never
+  continues it.
+- If the last attempt was rejected and not reverted, resume asks for the revert
+  first, and clears that request if the tree is already back at `acceptedTree`.
+- Plain `/climb` also tells you when there is a run you could resume.
+
+A plan that cannot be written (full disk, deleted directory) warns once and
+does not stop the loop, like the TSV log.
+
+### After a compaction
+
+Compaction can fold the kickoff message away. When pi fires `session_compact`
+while a loop is running, `/climb` adds a short reminder to the next message it
+sends the agent: the attempt count, best and target, and the paths of the plan
+file and the log to read before the next change. It is sent once per
+compaction. Nothing in pi-safe-compact changes: it has no hook for another
+extension's state, and packages do not import each other. If a compaction
+lands mid-run, the reminder arrives at the next settle, not before.
+
 `.pi/runs/` gets a `.gitignore` of `*` when either loop creates it, so the logs
-stay out of git and out of working-tree fingerprints.
+and plans stay out of git and out of working-tree fingerprints.
 
 ## How
 
@@ -97,3 +156,11 @@ stay out of git and out of working-tree fingerprints.
 `custom_message` draft (the model reads it as a user message) and return
 `continue: true` for one more request. The loop re-arms itself at every settle,
 so no timers or watchers are involved.
+
+Every transition of a `/climb` run is one pure function,
+`step(state, event)` in `lifecycle.mjs`, returning the next state and a list of
+effects (a log row, the plan file, a status line, a notification, a message to
+the agent, a measurement to take). `climb-run.mjs` reads the tree, runs the
+commands and carries the effects out. Phases: `running`, `paused`, `halted`,
+`done`, `capped`, `stopped`. Events: `start`, `settled`, `measured`, `pause`,
+`stop`, `resume`, `session_reset`, `compacted`.
