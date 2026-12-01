@@ -12,7 +12,6 @@ import {
   findAffectedTests,
   formatPreflight,
   parsePreflightArgs,
-  preflightDiffSelector,
   runPreflight,
   scanDebugMarkers,
   scanLoweredBar,
@@ -60,7 +59,7 @@ test("parseImports reads static, type-only, multiline, re-export, dynamic, and r
   );
 });
 
-test("parsePreflightArgs and preflightDiffSelector handle worktree, staged, and refs", () => {
+test("parsePreflightArgs handles worktree, staged, and refs", () => {
   assert.deepEqual(parsePreflightArgs(""), { scope: "worktree", ref: undefined });
   assert.deepEqual(parsePreflightArgs("worktree"), { scope: "worktree", ref: undefined });
   assert.deepEqual(parsePreflightArgs("staged"), { scope: "staged", ref: undefined });
@@ -68,24 +67,6 @@ test("parsePreflightArgs and preflightDiffSelector handle worktree, staged, and 
   assert.deepEqual(parsePreflightArgs("range HEAD~1"), { scope: "range", ref: "HEAD~1" });
   assert.ok("error" in parsePreflightArgs("range"));
   assert.ok("error" in parsePreflightArgs("staged extra"));
-
-  assert.deepEqual(preflightDiffSelector("worktree"), ["diff"]);
-  assert.deepEqual(preflightDiffSelector("staged"), ["diff", "--cached"]);
-  assert.deepEqual(preflightDiffSelector("range", "main"), ["diff", "main"]);
-  assert.equal(preflightDiffSelector("range"), null);
-
-  const snapshot = { head: "abc123", tree: "def456" };
-  assert.deepEqual(preflightDiffSelector("worktree", undefined, snapshot), [
-    "diff",
-    "abc123",
-    "def456",
-  ]);
-  assert.deepEqual(preflightDiffSelector("range", "main", snapshot), ["diff", "main", "def456"]);
-  assert.deepEqual(preflightDiffSelector("staged", undefined, snapshot), ["diff", "--cached"]);
-  assert.equal(preflightDiffSelector("range", "-p", snapshot), null);
-  // An option-like ref would reach git diff as a flag (--output writes a file).
-  assert.equal(preflightDiffSelector("range", "--output=/tmp/x"), null);
-  assert.equal(preflightDiffSelector("range", "-p"), null);
 });
 
 test("extractAddedLines tracks line numbers and deleted files", () => {
@@ -386,6 +367,9 @@ test("the default scope sees staged edits and new untracked files, not only unst
   assert.match(text, /Debug markers: 1/);
   assert.match(text, /\.only\(/);
 
+  const blob = gitSync("hash-object", "test/new.test.mjs").trim();
+  assert.throws(() => gitSync("cat-file", "-e", blob), { status: 1 });
+
   // The check reads the repository; it must not stage the new file for its own purposes.
   assert.match(gitSync("status", "--porcelain", "-uall"), /^\?\? test\/new\.test\.mjs$/m);
 
@@ -395,6 +379,15 @@ test("the default scope sees staged edits and new untracked files, not only unst
     .handler("", { cwd: dir, ui: { notify: (msg, level) => notifications.push({ msg, level }) } });
   assert.equal(notifications[0].level, "warning");
   assert.match(notifications[0].msg, /test\/new\.test\.mjs/);
+
+  const range = async (ref) =>
+    (
+      await changeHealth.execute("range", { scope: "range", ref }, undefined, undefined, {
+        cwd: dir,
+      })
+    ).content[0].text;
+  assert.match(await range("HEAD"), /test\/new\.test\.mjs:2/);
+  assert.match(await range("-p"), /Rejected/);
 
   // Staged scope still means only what is staged.
   const staged = await changeHealth.execute("call-2", { scope: "staged" }, undefined, undefined, {

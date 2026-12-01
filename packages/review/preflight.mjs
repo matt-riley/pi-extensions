@@ -8,6 +8,13 @@
 //      (`.skip(`, `.only(`, `@ts-ignore`, `@ts-expect-error`,
 //       bare `eslint-disable` / `oxlint-disable` without reason)
 
+import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+
+import { workingTree } from "../../shared/revision.mjs";
 import { analyzeBlast } from "./blast.mjs";
 import { isTestFile } from "./imports.mjs";
 
@@ -46,22 +53,39 @@ export function parsePreflightArgs(args) {
   return { error: "Usage: /preflight [worktree|staged|<ref>]" };
 }
 
-/**
- * Git diff selector for a preflight scope (defaults to `worktree`).
- *
- * `snapshot` is `{ head, tree }`: the tree object of the whole working tree
- * (staged, unstaged and new untracked files) and what to compare it with. With
- * it, `worktree` is everything changed since `head` and `range` is everything
- * changed since `ref`. Without it, the selector falls back to plain `git diff`,
- * which leaves out staged changes and untracked files.
- */
-export function preflightDiffSelector(scope = "worktree", ref, snapshot = null) {
-  if (scope === "staged") return ["diff", "--cached"];
-  if (scope === "range") {
-    if (!usableRef(ref)) return null;
-    return snapshot ? ["diff", ref, snapshot.tree] : ["diff", ref];
+const exec = promisify(execFile);
+
+/** Keep snapshot objects private to this check, including blobs of untracked files. */
+export async function readWorktreeDiff(cwd, ref, diffArgs) {
+  const opts = { cwd, timeout: 30_000, maxBuffer: 64 * 1024 * 1024 };
+  let objects;
+  try {
+    objects = await mkdtemp(path.join(tmpdir(), "pi-preflight-"));
+    const { stdout } = await exec(
+      "git",
+      ["rev-parse", "--path-format=absolute", "--git-path", "objects"],
+      opts,
+    );
+    const env = {
+      ...process.env,
+      GIT_OBJECT_DIRECTORY: objects,
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: [
+        JSON.stringify(stdout.replace(/\n$/, "")),
+        process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES,
+      ]
+        .filter(Boolean)
+        .join(path.delimiter),
+    };
+    const tree = await workingTree(cwd, env);
+    if (!tree) return [null, null];
+    const diff = async (flags) =>
+      (await exec("git", ["diff", ...flags, ref, tree, "--"], { ...opts, env })).stdout;
+    return await Promise.all([diff(diffArgs), diff(["--name-only"])]);
+  } catch {
+    return [null, null];
+  } finally {
+    if (objects) await rm(objects, { recursive: true, force: true });
   }
-  return snapshot ? ["diff", snapshot.head, snapshot.tree] : ["diff"];
 }
 
 /** A non-empty ref that git cannot mistake for an option. */

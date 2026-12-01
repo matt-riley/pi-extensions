@@ -21,7 +21,6 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { workingTree } from "../../shared/revision.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { LOCAL_READ, OPEN_READ } from "../../shared/tool-annotations.mjs";
 
@@ -33,7 +32,7 @@ import { formatLint, lintChange } from "./lint.mjs";
 import {
   formatPreflight,
   parsePreflightArgs,
-  preflightDiffSelector,
+  readWorktreeDiff,
   runPreflight,
   usableRef,
 } from "./preflight.mjs";
@@ -78,20 +77,6 @@ async function safeLoadImportGraph(pi: ExtensionAPI, cwd: string) {
   }
 }
 
-/**
- * What worktree and range scopes compare: the whole working tree as one tree
- * object, built in a throwaway index so nothing is staged, and the commit it is
- * compared with. Null when git cannot say, including before the first commit.
- */
-async function worktreeSnapshot(pi: ExtensionAPI, cwd: string) {
-  const [tree, head] = await Promise.all([
-    workingTree(cwd),
-    git(pi, cwd, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]),
-  ]);
-  const base = head?.trim();
-  return tree && base ? { head: base, tree } : null;
-}
-
 async function executePreflight(
   pi: ExtensionAPI,
   cwd: string,
@@ -101,18 +86,13 @@ async function executePreflight(
   if (scope === "range" && !usableRef(ref)) {
     return { error: RANGE_REF_ERROR };
   }
-  const snapshot = scope === "staged" ? null : await worktreeSnapshot(pi, cwd);
-  if (scope !== "staged" && !snapshot) {
-    return { error: "preflight failed: git could not read the change." };
-  }
-  const base = preflightDiffSelector(scope, ref, snapshot);
-  if (!base) {
-    return { error: RANGE_REF_ERROR };
-  }
-  const [diff, files] = await Promise.all([
-    git(pi, cwd, [...base, ...BLAST_DIFF_ARGS]),
-    git(pi, cwd, [...base, "--name-only"]),
-  ]);
+  const [diff, files] =
+    scope === "staged"
+      ? await Promise.all([
+          git(pi, cwd, ["diff", "--cached", ...BLAST_DIFF_ARGS]),
+          git(pi, cwd, ["diff", "--cached", "--name-only"]),
+        ])
+      : await readWorktreeDiff(cwd, scope === "range" ? ref : "HEAD", BLAST_DIFF_ARGS);
   if (diff === null || files === null) {
     return { error: "preflight failed: git could not read the change." };
   }

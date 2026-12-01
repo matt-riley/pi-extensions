@@ -132,8 +132,7 @@ first 25 definitions.
 
 Read-only pre-flight health check in a single local pass (no edits, no model
 calls). Defaults to `worktree`: everything changed since `HEAD`, staged and
-unstaged edits and new untracked files alike (read through a throwaway index, so
-nothing is staged). `staged` checks only the index, and a git ref (`range`)
+unstaged edits and new untracked files alike (read through a temporary index and object store). `staged` checks only the index, and a git ref (`range`)
 checks everything since that ref, untracked files included:
 
 ```text
