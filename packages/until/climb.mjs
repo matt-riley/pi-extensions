@@ -28,13 +28,13 @@ const VALUE = /^(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+))\s*/;
 /**
  * Parse `/climb` arguments.
  *   ""      → { kind: "status" }
- *   "stop"  → { kind: "stop" }
+ *   "stop" | "pause" | "resume" → { kind: <that word> }
  *   flags, then `<metric-cmd> [-- task]` → { kind: "start", ... }
  */
 export function parseClimbArgs(raw) {
   let text = (raw ?? "").trim();
   if (text === "") return { kind: "status" };
-  if (text === "stop") return { kind: "stop" };
+  if (text === "stop" || text === "pause" || text === "resume") return { kind: text };
 
   const opts = { ...DEFAULTS, target: undefined, gate: undefined };
   for (let flag = FLAG.exec(text); flag; flag = FLAG.exec(text)) {

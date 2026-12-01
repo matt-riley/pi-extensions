@@ -19,9 +19,9 @@ import { workingTreeId } from "../tree.mjs";
 
 const metric = (value) => ({ code: 0, stdout: JSON.stringify({ value, completed: 1, cached: 0 }) });
 
-function harness(t, { metrics, gates = [], trees }) {
-  const cwd = mkdtempSync(join(tmpdir(), "climb-run-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+function harness(t, { metrics, gates = [], trees, cwd: given, hold, otherActive = false }) {
+  const cwd = given ?? mkdtempSync(join(tmpdir(), "climb-run-"));
+  if (!given) t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const handlers = {};
   const commands = {};
   const sent = [];
@@ -33,11 +33,13 @@ function harness(t, { metrics, gates = [], trees }) {
     registerCommand: (name, def) => {
       commands[name] = def;
     },
-    exec: async (_sh, [, cmd]) =>
-      cmd === "GATE" ? (gates.shift() ?? { code: 0 }) : metrics.shift(),
+    exec: async (_sh, [, cmd]) => {
+      if (cmd !== "GATE" && hold) await hold;
+      return cmd === "GATE" ? (gates.shift() ?? { code: 0 }) : metrics.shift();
+    },
     sendUserMessage: async (text, opts) => sent.push({ text, opts }),
   };
-  installClimb(pi, { treeId: async () => trees.shift() });
+  installClimb(pi, { treeId: async () => trees.shift(), isOtherLoopActive: () => otherActive });
   const ctx = {
     cwd,
     ui: { notify: (title, level) => notes.push({ title, level }), setStatus() {} },
@@ -48,10 +50,19 @@ function harness(t, { metrics, gates = [], trees }) {
   const start = (args) => commands.climb.handler(args, ctx);
   const logRows = () => {
     const dir = join(cwd, ".pi", "runs");
-    const file = readdirSync(dir).find((f) => f.startsWith("climb-"));
+    const file = readdirSync(dir).find((f) => f.startsWith("climb-") && f.endsWith(".tsv"));
     return readFileSync(join(dir, file), "utf8").trim().split("\n");
   };
-  return { cwd, sent, notes, settle, say, start, logRows };
+  const run = (args) => commands.climb.handler(args, ctx);
+  const planFile = () => {
+    const dir = join(cwd, ".pi", "runs");
+    return join(
+      dir,
+      readdirSync(dir).find((f) => f.endsWith(".plan.json")),
+    );
+  };
+  const plan = () => JSON.parse(readFileSync(planFile(), "utf8"));
+  return { cwd, sent, notes, settle, say, start, run, logRows, handlers, ctx, plan, planFile };
 }
 
 test("baseline first, then keep, reject, require the revert, and reach the target", async (t) => {
@@ -182,4 +193,60 @@ test("the tree id ignores commits and the run logs, and sees a new file", async 
   assert.notEqual(await workingTreeId(cwd), edited);
   assert.equal(git("status", "--porcelain").toString(), "?? b.txt\n");
   assert.equal(await workingTreeId(tmpdir()), null);
+});
+
+const baseline = [40, 41, 42].map(metric);
+const better = [30, 31, 32].map(metric);
+
+test("the plan file sits beside the log, holds the run, and is updated after each attempt", async (t) => {
+  const h = harness(t, { metrics: [...baseline, ...better], trees: ["t0", "t1"] });
+  await h.start("--target 20 --gate GATE METRIC -- speed up parsing");
+  assert.match(h.planFile(), /climb-.*\.plan\.json$/);
+  assert.deepEqual(h.plan().args, {
+    metric: "METRIC",
+    gate: "GATE",
+    target: 20,
+    direction: "lower",
+    max: 20,
+    min: 1,
+    runs: 3,
+    task: "speed up parsing",
+  });
+  assert.equal(h.plan().status, "running");
+  assert.equal(h.plan().iteration, 0);
+  assert.deepEqual(h.plan().baseline, { median: 41, min: 40, max: 42 });
+  assert.equal(h.plan().treeId, "t0");
+  assert.equal(h.plan().logPath, h.planFile().replace(".plan.json", ".tsv"));
+
+  await h.settle();
+  assert.equal(h.plan().iteration, 1);
+  assert.equal(h.plan().kept, 1);
+  assert.deepEqual(h.plan().best, { median: 31, min: 30, max: 32 });
+  assert.equal(h.plan().treeId, "t1");
+});
+
+test("pause stops the loop at once; resume continues from the saved attempt and best", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better, ...[10, 11, 12].map(metric)],
+    trees: ["t0", "t1", "t1", "t1", "t2"],
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  await h.settle();
+  await h.run("pause");
+  assert.equal(h.plan().status, "paused");
+  assert.match(h.notes.at(-1).title, /paused/);
+  assert.equal(await h.settle(), undefined, "a paused loop does not continue");
+
+  await h.run("resume");
+  assert.equal(h.plan().status, "running");
+  assert.equal(h.sent.length, 2);
+  assert.match(h.sent[1].text, /resumed at attempt 1\/20: best 31 \[30, 32\]/);
+  assert.equal(h.sent[1].opts.deliverAs, "followUp");
+
+  await h.settle();
+  assert.equal(h.plan().status, "done");
+  assert.equal(h.plan().iteration, 2);
+  assert.equal(h.plan().kept, 2);
+  assert.match(h.notes.at(-1).title, /after 2 attempt\(s\), 2 kept/);
+  assert.equal(h.logRows().length, 6); // header, baseline, attempt, paused, resumed, attempt
 });

@@ -59,7 +59,7 @@ function start(state, event) {
     return { state, effects: [note("climb: a loop is already running; stop it first", "error")] };
   const { args, best, tree } = event;
   const base = {
-    ...args,
+    ...Object.fromEntries(ARG_KEYS.map((key) => [key, args[key]])),
     phase: "running",
     baseline: best,
     best,
