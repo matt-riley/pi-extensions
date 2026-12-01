@@ -1,0 +1,7 @@
+{
+  "name": "pi-budget",
+  "version": "0.1.0",
+  "description": "Proactive opt-in turn, token, and cost guardrails with /budget.",
+  "license": "MIT",
+  "type": "module"
+}
