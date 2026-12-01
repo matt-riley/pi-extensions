@@ -17,6 +17,9 @@ import {
   scanDebugMarkers,
   scanLoweredBar,
 } from "../preflight.mjs";
+import { disableGitSigning } from "../../../shared/test/no-git-signing.mjs";
+
+disableGitSigning();
 
 test("parseImports reads static, type-only, multiline, re-export, dynamic, and require edges", () => {
   const src = [

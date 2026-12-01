@@ -76,8 +76,9 @@ README's extension table, which indexes every package.
 - Every tool registered via `pi.registerTool(...)` must declare `annotations`
   and be listed in both `shared/tool-annotations.mjs` (`OWNED_TOOL_NAMES`) and
   `scripts/tool-annotations.test.mjs` (`EXPECTED`), or `npm test` / CI fails.
-- Tests that create temporary git repositories and run `git commit` should pass
-  `-c commit.gpgsign=false` so they do not fail on machines with global commit
+- Tests that create temporary git repositories and run `git commit` must call
+  `disableGitSigning()` from `shared/test/no-git-signing.mjs` (or pass
+  `-c commit.gpgsign=false`) so they do not fail on machines with global commit
   signing enabled.
 - `npm run check` must pass before pushing: type-check with `tsc --noEmit`
   (its tsconfig `include` covers every `packages/**/*.ts` entrypoint, so new

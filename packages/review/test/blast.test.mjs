@@ -7,6 +7,9 @@ import { test } from "node:test";
 
 import { analyzeBlast, classifyHits, definitionNames, report, touchedSymbols } from "../blast.mjs";
 import { buildImportGraph } from "../imports.mjs";
+import { disableGitSigning } from "../../../shared/test/no-git-signing.mjs";
+
+disableGitSigning();
 
 const DIFF = `diff --git a/lib/a.mjs b/lib/a.mjs
 --- a/lib/a.mjs
