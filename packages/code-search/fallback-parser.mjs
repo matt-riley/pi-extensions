@@ -142,6 +142,18 @@ const FAMILIES = {
       0,
     ],
   ],
+  cpp: [
+    [/^\s*#include\s*[<"]([^>"]+)[>"]/, "import", 1],
+    [/^\s*namespace\s+([A-Za-z_][\w:]*)/, "namespace", 1],
+    [/^\s*using\s+(?:namespace\s+)?([A-Za-z_][\w:]*)\s*=/, "type", 1],
+    [/^\s*typedef\s+(?:struct|enum|union)?\s*[\w]+\s+(\w+)\s*;/, "type", 1],
+    [/^\s*(?:struct|class|enum(?:\s+class)?|union)\s+(\w+)\b/, "class", 1],
+    [
+      /^\s*(?:virtual\s+|static\s+|inline\s+|extern\s+|constexpr\s+|const\s+|volatile\s+|unsigned\s+|signed\s+)*[\w:<>\s*&]+\([^;{]*\)\s*(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?[{;]/,
+      "function",
+      0,
+    ],
+  ],
   md: [[/^\s{0,3}(#{1,6})\s+(.+)$/, "heading", 2]],
 };
 
@@ -167,8 +179,10 @@ export function parseFallbackSource(source, { lang = "other" } = {}) {
     const lineNo = idx + 1;
     const raw = lines[idx];
     const trimmed = raw.trim();
-    // `#` lines are comments for code languages but headings for markdown.
-    if (!trimmed || (lang !== "md" && trimmed.startsWith("#"))) continue;
+    // `#` lines are comments for scripting languages, headings for markdown,
+    // and preprocessor directives (`#include`) for C/C++.
+    if (!trimmed || (lang !== "md" && lang !== "c" && lang !== "cpp" && trimmed.startsWith("#")))
+      continue;
     for (const [re, kind, nameGroup] of rules) {
       const m = re.exec(raw);
       if (!m) continue;
