@@ -64,7 +64,7 @@ the advice, because a code bug reported as "retry after the flake" is the
 expensive version of this mistake, and a value that looks like a secret must
 not be quoted again. Advice appears only at 0.6 confidence or above: below
 that, wrong advice is worse than none. The triage runs once per distinct
-failure, at most 30 times a session, takes a 2.5s deadline of its own, and any
+failure excerpt (up to 2,000 characters around a diagnostic, or the head and tail if none is recognized), at most 30 times a session, takes a 2.5s deadline of its own, and any
 failure of the judgment leaves the deterministic nudge exactly as it was.
 
 A redaction is a leak signal in its own right: the redactor knows it replaced

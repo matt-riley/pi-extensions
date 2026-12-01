@@ -200,6 +200,31 @@ test("a redaction is a leak signal, not a question for the model", async () => {
   assert.equal(triageText(unclear), null, "0.77 is not the leak line");
 });
 
+test("noisy checks retain the exact diagnostic and distinguish equal-length failures", async () => {
+  const noise = "build step ok\n".repeat(220);
+  for (const [before, after] of [
+    ["", noise],
+    [noise, noise],
+    [noise, ""],
+  ]) {
+    const output = before + "error: ENOENT\n" + after;
+    let excerpt;
+    await judgeFailure({
+      output,
+      ask: async ({ state }) => {
+        excerpt = state.output;
+        return { answers: {} };
+      },
+    });
+    assert.ok(excerpt.length <= 2000);
+    assert.ok(excerpt.includes("error: ENOENT"));
+    assert.notEqual(
+      memoKeyFor({ output }),
+      memoKeyFor({ output: output.replace("ENOENT", "EACCES") }),
+    );
+  }
+});
+
 test("memoKeyFor keys on what the question actually sees", () => {
   const long = "y".repeat(4000);
   assert.equal(

@@ -9,9 +9,10 @@
 
 import { askSystemOne } from "../../shared/systemone.mjs";
 import { usableNumber } from "../../shared/systemone.mjs";
+import { failureLine } from "../../shared/failure-line.mjs";
 import { validateRequest } from "../../shared/systemone-request.mjs";
 
-/** What the question sees. The published protocol ships the first 2000. */
+/** Maximum diagnostic excerpt sent to the classifier. */
 const OUTPUT_CHARS = 2000;
 /** Below this the class is a coin flip, and wrong advice is worse than none. */
 const CONFIDENCE_FLOOR = 0.6;
@@ -65,6 +66,19 @@ function clip(text, limit = OUTPUT_CHARS) {
     : value;
 }
 
+function excerpt(output) {
+  const text = String(output ?? "");
+  if (text.length <= OUTPUT_CHARS) return text;
+  const mark = "\n…\n";
+  const offset = failureLine(text)?.offset;
+  if (offset === undefined) {
+    const half = Math.floor((OUTPUT_CHARS - mark.length) / 2);
+    return text.slice(0, half) + mark + text.slice(-half);
+  }
+  const start = Math.max(0, Math.min(offset - 400, text.length - OUTPUT_CHARS));
+  return text.slice(start, start + OUTPUT_CHARS);
+}
+
 /** Read the two answers without trusting their shape. */
 export function readTriage(answers) {
   const answer = answers?.failure_class;
@@ -102,7 +116,7 @@ export function triageText(
 
 /** The key a repeated failure shares: what the question sees, not the whole log. */
 export function memoKeyFor({ toolName, output } = {}) {
-  return `${toolName ?? "unknown"}\u0000${clip(output)}`;
+  return `${toolName ?? "unknown"}\u0000${excerpt(output)}`;
 }
 
 /** Spend a judgment on this failure? Once per distinct failure, up to a cap. */
@@ -133,7 +147,7 @@ export async function judgeFailure({
     tool: String(toolName ?? "unknown"),
     action: clip(action),
     cwd: String(cwd ?? ""),
-    output: clip(output),
+    output: excerpt(output),
   };
   const questions = buildFailureQuestions();
   try {
