@@ -203,3 +203,126 @@ test("measured: the attempt cap ends the run as capped, and says if the last att
   assert.equal(effect(result, "notify").level, "warning");
   assert.equal(effect(result, "plan").plan.status, "capped");
 });
+
+const pausedPlan = (state = running(), status = "paused") => ({
+  ...effect(step(state, { type: "pause", tree: "t0" }), "plan").plan,
+  status,
+});
+const resumed = (plan, tree = "t0", extra = {}) =>
+  step(undefined, { type: "resume", plan, tree, ...extra });
+
+test("pause: marks the plan paused at the current tree, clears the status and says how to resume", () => {
+  const result = step(running(), { type: "pause", tree: "t7" });
+  assert.equal(result.state.phase, "paused");
+  assert.equal(effect(result, "plan").plan.status, "paused");
+  assert.equal(effect(result, "plan").plan.treeId, "t7");
+  assert.equal(effect(result, "log").cells.at(-1), "paused by user");
+  assert.deepEqual(effect(result, "status"), { type: "status" });
+  assert.match(effect(result, "notify").title, /paused.*\/climb resume/);
+});
+
+test("pause: keeps the last known tree when it cannot be read, and does nothing with no loop", () => {
+  assert.equal(effect(step(running(), { type: "pause", tree: null }), "plan").plan.treeId, "t0");
+  const none = step(undefined, { type: "pause", tree: "t0" });
+  assert.equal(none.state, undefined);
+  assert.deepEqual(
+    none.effects.map((e) => e.type),
+    ["notify"],
+  );
+  assert.equal(effect(none, "notify").title, "climb: no loop running");
+});
+
+test("stop: ends the run as stopped, which cannot be resumed", () => {
+  const result = step(running(), { type: "stop" });
+  assert.equal(result.state.phase, "stopped");
+  assert.equal(effect(result, "plan").plan.status, "stopped");
+  assert.equal(effect(result, "log").cells.at(-1), "stopped by user");
+  assert.equal(effect(result, "notify").title, "climb: stopped");
+  assert.equal(effect(step(undefined, { type: "stop" }), "notify").title, "climb: no loop running");
+});
+
+test("session reset: a loop that lived only in memory is parked as paused, never restarted", () => {
+  const result = step(running(), { type: "session_reset" });
+  assert.equal(result.state.phase, "paused");
+  assert.equal(effect(result, "plan").plan.status, "paused");
+  assert.equal(effect(result, "log").cells.at(-1), "paused: session restarted");
+  assert.equal(effect(result, "continue"), undefined);
+  assert.equal(effect(result, "kickoff"), undefined);
+  assert.deepEqual(step(undefined, { type: "session_reset" }), { state: undefined, effects: [] });
+});
+
+test("compacted: a running loop gets a reminder naming the plan file and the log", () => {
+  const state = running();
+  const result = step(state, { type: "compacted" });
+  assert.equal(result.state, state);
+  assert.match(effect(result, "remind").content, /\/r\/climb-a\.plan\.json/);
+  assert.match(effect(result, "remind").content, /\/r\/climb-a\.tsv/);
+  assert.match(effect(result, "remind").content, /attempt 0\/5, best 41 \[40, 42\], target 20/);
+  assert.deepEqual(step(undefined, { type: "compacted" }).effects, []);
+});
+
+test("resume: a paused plan at the same tree continues from its saved attempt and best", () => {
+  const kept = measured(running(), [30, 31, 32]).state;
+  const plan = effect(step(kept, { type: "pause", tree: "t1" }), "plan").plan;
+  const result = resumed(plan, "t1");
+  assert.equal(result.state.phase, "running");
+  assert.equal(result.state.iteration, 1);
+  assert.equal(result.state.kept, 1);
+  assert.deepEqual(result.state.best, { median: 31, min: 30, max: 32 });
+  assert.deepEqual(result.state.baseline, BEST);
+  assert.equal(result.state.idle, 0);
+  assert.equal(result.state.logPath, LOG);
+  assert.equal(result.state.startedAt, "2026-12-01T10:00:00.000Z");
+  assert.match(effect(result, "log").cells.at(-1), /^resumed \(tree t1\)/);
+  assert.equal(effect(result, "status").text, "climb 1/5 best 31");
+  assert.match(effect(result, "kickoff").content, /resumed at attempt 1\/5/);
+  assert.match(effect(result, "kickoff").content, /\/r\/climb-a\.plan\.json/);
+  assert.equal(effect(result, "plan").plan.status, "running");
+});
+
+test("resume: a run left running by a crash, or halted, can be resumed; a finished one cannot", () => {
+  assert.equal(resumed(pausedPlan(running(), "running")).state.phase, "running");
+  assert.equal(resumed(pausedPlan(running(), "halted")).state.phase, "running");
+  for (const status of ["done", "capped", "stopped"]) {
+    const result = resumed(pausedPlan(running(), status));
+    assert.equal(result.state, undefined);
+    assert.equal(effect(result, "notify").level, "error");
+    assert.match(effect(result, "notify").title, new RegExp(`the last run is ${status}`));
+    assert.equal(effect(result, "plan"), undefined);
+  }
+});
+
+test("resume: refuses a stale tree, naming both ids, and changes nothing", () => {
+  const result = resumed(pausedPlan(), "tOther");
+  assert.equal(result.state, undefined);
+  assert.deepEqual(
+    result.effects.map((e) => e.type),
+    ["notify"],
+  );
+  assert.match(effect(result, "notify").title, /the working tree changed since the run stopped/);
+  assert.match(effect(result, "notify").title, /tOther/);
+  assert.equal(resumed(pausedPlan(), null).state, undefined);
+  assert.match(effect(resumed(pausedPlan(), null), "notify").title, /cannot read the git tree/);
+});
+
+test("resume: refuses while this or another loop is active", () => {
+  const live = running();
+  const own = step(live, { type: "resume", plan: pausedPlan(), tree: "t0" });
+  assert.equal(own.state, live);
+  assert.match(effect(own, "notify").title, /already running/);
+  const other = resumed(pausedPlan(), "t0", { otherActive: true });
+  assert.equal(other.state, undefined);
+  assert.match(effect(other, "notify").title, /already running/);
+});
+
+test("resume: a pending revert is cleared if the tree is back at the accepted state, else still asked for", () => {
+  const rejected = measured(running(), [39, 41, 43]).state;
+  const plan = effect(step(rejected, { type: "pause", tree: "t1" }), "plan").plan;
+  assert.equal(plan.awaitingRevert, true);
+  const stillDirty = resumed(plan, "t1");
+  assert.equal(stillDirty.state.awaitingRevert, true);
+  assert.match(effect(stillDirty, "kickoff").content, /Revert this attempt in full/);
+  const reverted = resumed(plan, "t0");
+  assert.equal(reverted.state.awaitingRevert, false);
+  assert.doesNotMatch(effect(reverted, "kickoff").content, /Revert this attempt in full/);
+});

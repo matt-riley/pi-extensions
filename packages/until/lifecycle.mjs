@@ -16,11 +16,14 @@ import {
   IDLE_LIMIT,
   attemptMessage,
   climbKickoff,
+  compactionReminder,
   decideClimb,
   formatRange,
   idleMessage,
   reachesTarget,
+  resumeMessage,
 } from "./climb.mjs";
+import { planPathFor } from "./run-plan.mjs";
 
 const ARG_KEYS = ["metric", "gate", "target", "direction", "max", "min", "runs", "task"];
 
@@ -67,6 +70,7 @@ function start(state, event) {
     idle: 0,
     awaitingRevert: false,
     logPath: event.logPath,
+    planPath: planPathFor(event.logPath),
     startedAt: event.at,
   };
   const baselineRow = log([
@@ -176,6 +180,57 @@ function measured(state, event) {
   ]);
 }
 
+const RESUMABLE = new Set(["running", "paused", "halted"]);
+
+/** A loop rebuilt from a plan file. `idle` starts again at zero. */
+function loopOf(plan, tree) {
+  return {
+    ...plan.args,
+    phase: "running",
+    baseline: plan.baseline,
+    best: plan.best,
+    iteration: plan.iteration,
+    kept: plan.kept,
+    idle: 0,
+    awaitingRevert: Boolean(plan.awaitingRevert) && tree !== plan.acceptedTree,
+    acceptedTree: plan.acceptedTree,
+    treeId: tree,
+    logPath: plan.logPath,
+    planPath: planPathFor(plan.logPath),
+    startedAt: plan.startedAt,
+  };
+}
+
+function resume(state, event) {
+  const { plan, tree } = event;
+  const refuse = (title) => ({ state, effects: [note(title, "error")] });
+  if (state?.phase === "running" || event.otherActive)
+    return refuse("climb: a loop is already running; stop it first");
+  if (!RESUMABLE.has(plan.status))
+    return refuse(`climb: the last run is ${plan.status}; start a new one`);
+  if (!tree) return refuse("climb: cannot read the git tree; nothing resumed");
+  if (tree !== plan.treeId && tree !== plan.acceptedTree)
+    return refuse(
+      `climb: the working tree changed since the run stopped (now ${tree.slice(0, 12)}, run left it at ${plan.treeId.slice(0, 12)}); put it back, or start a new /climb`,
+    );
+  const loop = loopOf(plan, tree);
+  return move(loop, {}, [
+    log([loop.iteration, "", "", "", "", "", `resumed (tree ${tree.slice(0, 12)})`]),
+    { type: "status", text: `climb ${loop.iteration}/${loop.max} best ${loop.best.median}` },
+    { type: "kickoff", content: resumeMessage(loop) },
+  ]);
+}
+
+/** Leave the running phase for `phase`, recording why in the log. */
+function leave(state, phase, row, extra = []) {
+  if (state?.phase !== "running") return { state, effects: [note("climb: no loop running")] };
+  return move(state, { phase }, [
+    log([state.iteration, "", "", "", "", "", row]),
+    { type: "status" },
+    ...extra,
+  ]);
+}
+
 /** One transition. Unknown events, and events a phase has no meaning for, change nothing. */
 export function step(state, event) {
   switch (event.type) {
@@ -185,6 +240,24 @@ export function step(state, event) {
       return state?.phase === "running" ? settled(state, event) : { state, effects: [] };
     case "measured":
       return state?.phase === "running" ? measured(state, event) : { state, effects: [] };
+    case "pause": {
+      const next = event.tree ? { ...state, treeId: event.tree } : state;
+      return leave(state?.phase === "running" ? next : state, "paused", "paused by user", [
+        note("climb: paused; /climb resume continues it"),
+      ]);
+    }
+    case "stop":
+      return leave(state, "stopped", "stopped by user", [note("climb: stopped")]);
+    case "session_reset":
+      return state?.phase === "running"
+        ? leave(state, "paused", "paused: session restarted")
+        : { state, effects: [] };
+    case "compacted":
+      return state?.phase === "running"
+        ? { state, effects: [{ type: "remind", content: compactionReminder(state) }] }
+        : { state, effects: [] };
+    case "resume":
+      return resume(state, event);
     default:
       return { state, effects: [] };
   }
