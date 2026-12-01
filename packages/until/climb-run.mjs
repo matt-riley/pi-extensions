@@ -43,6 +43,7 @@ async function observe(exec, loop) {
 export function installClimb(pi, { isOtherLoopActive = () => false, treeId = workingTreeId } = {}) {
   let loop;
   let lastText = "";
+  let reminder;
   const exec = (cmd, args, opts) => pi.exec(cmd, args, opts);
 
   /** Carry out a transition's effects. Returns the message to send, if it has one. */
@@ -54,18 +55,24 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
       else if (effect.type === "plan") writePlan(planPathFor(effect.plan.logPath), effect.plan);
       else if (effect.type === "status") ctx.ui?.setStatus?.(STATUS_ID, effect.text);
       else if (effect.type === "notify") ctx.ui?.notify?.(effect.title, effect.level);
+      else if (effect.type === "remind") reminder = effect.content;
       else if (effect.type === "continue") out.continue = effect.content;
       else if (effect.type === "kickoff") out.kickoff = effect.content;
     }
+    if (!loop) reminder = undefined;
     return out;
   };
-  const resume = (event, content) => ({
-    entries: [
-      ...(event?.entries ?? []),
-      { type: "custom_message", customType: "climb", content, display: true },
-    ],
-    continue: true,
-  });
+  const resume = (event, content) => {
+    const note = reminder ? `${reminder}\n\n` : "";
+    reminder = undefined;
+    return {
+      entries: [
+        ...(event?.entries ?? []),
+        { type: "custom_message", customType: "climb", content: note + content, display: true },
+      ],
+      continue: true,
+    };
+  };
 
   // A session that starts while a loop is in memory (a reload, /new, a resume)
   // would otherwise drop it unrecorded. It is parked as paused instead; only an
@@ -74,6 +81,13 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
     apply(step(loop, { type: "session_reset" }), ctx);
     loop = undefined;
     ctx.ui?.setStatus?.(STATUS_ID, undefined);
+  });
+
+  // Compaction can fold the kickoff away. pi-safe-compact has no hook for another
+  // extension's state, so the run's plan file is named again in the next message
+  // the loop sends the agent.
+  pi.on("session_compact", (_event, ctx) => {
+    apply(step(loop, { type: "compacted" }), ctx);
   });
 
   pi.on("message_end", (event) => {

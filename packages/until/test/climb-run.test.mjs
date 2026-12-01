@@ -308,3 +308,26 @@ test("resume refuses a tree that changed since the run stopped, and a missing or
   assert.equal(h.sent.length, 1);
   assert.equal(h.plan().status, "paused");
 });
+
+test("after a compaction the next message to the agent points at the plan file, once", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better, ...[39, 41, 43].map(metric)],
+    trees: ["t0", "t1", "t2"],
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  await h.handlers.session_compact({ compactionEntry: {}, fromExtension: true }, h.ctx);
+  const first = await h.settle();
+  const content = first.entries.at(-1).content;
+  assert.ok(content.startsWith("/climb is still running: attempt 0/20"));
+  assert.ok(content.includes(h.planFile()));
+  assert.match(content, /\/climb attempt 1\/20: kept/);
+  const second = await h.settle();
+  assert.doesNotMatch(second.entries.at(-1).content, /is still running/);
+});
+
+test("a compaction with no loop running adds nothing", async (t) => {
+  const h = harness(t, { metrics: [...baseline], trees: ["t0"] });
+  await h.handlers.session_compact({}, h.ctx);
+  await h.start("--target 20 --gate GATE METRIC");
+  assert.doesNotMatch(h.sent[0].text, /is still running/);
+});
