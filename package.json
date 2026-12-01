@@ -64,7 +64,9 @@
       "./packages/docs-drift/index.ts",
       "./packages/agents/index.ts",
       "./packages/quality/index.ts",
-      "./packages/trail/index.ts"
+      "./packages/trail/index.ts",
+      "./packages/checkpoint/index.ts",
+      "./packages/budget/index.ts"
     ],
     "skills": [
       "./.agents/skills"
