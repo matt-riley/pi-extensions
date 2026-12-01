@@ -208,6 +208,23 @@ export function observeToolResult(
   }
 }
 
+/**
+ * Observe non-doc files modified outside parent edit/write (e.g. a non-worktree
+ * worker subagent writing directly into the parent working tree).
+ */
+export function observeExternalEdits(state, paths, cwd) {
+  for (const raw of paths ?? []) {
+    const path = typeof raw === "string" ? repoRelativePath(cwd, raw) : null;
+    if (path && !DOC_FILE.test(path)) {
+      invalidateEvidence(state, null);
+      state.behaviorVerified = false;
+      state.testGap = null;
+      state.edited.add(path);
+      state.dirty.add(path);
+    }
+  }
+}
+
 const MAX_RUNS = 8;
 
 /** Remember one check for the tests-passed claim check; the newest few are kept. */

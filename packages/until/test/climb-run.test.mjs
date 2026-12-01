@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { installClimb } from "../climb-run.mjs";
+import { isClimbAwaitingRevert, isLoopActive } from "../../../shared/mode-flags.mjs";
 import { workingTreeId } from "../tree.mjs";
 
 const metric = (value) => ({ code: 0, stdout: JSON.stringify({ value, completed: 1, cached: 0 }) });
@@ -393,4 +394,33 @@ test("resume is refused while /until is running, leaving the plan untouched", as
   assert.match(second.notes.at(-1).title, /a loop is already running/);
   assert.equal(second.sent.length, 0);
   assert.equal(second.plan().status, "paused");
+});
+
+test("the shared loop and revert flags follow the loop through reject, revert, pause and done", async (t) => {
+  const h = harness(t, {
+    metrics: [
+      ...[40, 41, 42].map(metric), // baseline
+      ...[30, 31, 32].map(metric), // kept
+      ...[29, 31, 33].map(metric), // rejected: overlaps
+      ...[10, 11, 12].map(metric), // kept, reaches the target
+    ],
+    // start, kept, rejected, reverted, pause, resume, done
+    trees: ["t0", "t1", "t2", "t1", "t1", "t1", "t3"],
+  });
+  assert.equal(isLoopActive(), false);
+  await h.start("--target 20 --gate GATE METRIC");
+  assert.equal(isLoopActive(), true);
+  await h.settle(); // kept
+  assert.equal(isClimbAwaitingRevert(), false);
+  await h.settle(); // rejected
+  assert.equal(isClimbAwaitingRevert(), true);
+  await h.settle(); // reverted
+  assert.equal(isClimbAwaitingRevert(), false);
+  await h.run("pause");
+  assert.equal(isLoopActive(), false);
+  await h.run("resume");
+  assert.equal(isLoopActive(), true);
+  await h.settle(); // done
+  assert.equal(isLoopActive(), false);
+  assert.equal(isClimbAwaitingRevert(), false);
 });
