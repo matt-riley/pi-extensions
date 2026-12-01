@@ -1,4 +1,4 @@
-// format.mjs — pure result formatters for the four tools. Everything here is
+// format.mjs — pure result formatters for the code-search tools. Everything here is
 // deterministic and testable: tree building, language breakdowns, and the
 // markdown-ish text each tool returns (with output caps).
 
@@ -362,5 +362,58 @@ export function formatDefinitions({ symbol, external, candidates, note }) {
   if (candidates.length > 3) {
     out.push(`… and ${candidates.length - 3} more candidates`);
   }
+  return out.join("\n");
+}
+
+/** find_references result text. */
+export function formatReferences({
+  symbol = null,
+  file = null,
+  importers = [],
+  references = [],
+  truncated = false,
+  note = null,
+}) {
+  let target = file ?? "(none)";
+  if (symbol && file) target = `"${symbol}" in ${file}`;
+  else if (symbol) target = `"${symbol}"`;
+  const out = [`# find_references ${target}`];
+  if (note) out.push(note);
+
+  if (importers.length > 0 || file) {
+    out.push("");
+    out.push(`## Importers (${importers.length})`);
+    if (importers.length === 0) {
+      out.push("(no importers found)");
+    } else {
+      for (const imp of importers) {
+        const meta = [imp.kind];
+        if (imp.via) meta.push(`via ${imp.via}`);
+        if (imp.aliases?.length > 0) meta.push(`as ${imp.aliases.join(", ")}`);
+        const loc = imp.line != null ? `${imp.rel}:${imp.line}` : imp.rel;
+        out.push(`- ${loc}  (${meta.join(", ")})`);
+      }
+    }
+  }
+
+  if (symbol) {
+    out.push("");
+    out.push(`## References (${references.length})`);
+    if (references.length === 0) {
+      out.push("(no call-site references found)");
+    } else {
+      for (const ref of references) {
+        const alias = ref.alias ? `  (as ${ref.alias})` : "";
+        out.push(`${ref.rel}:${ref.line}${alias}`);
+        if (ref.text) out.push(`  ${ref.text}`);
+      }
+    }
+  }
+
+  if (truncated) {
+    out.push("");
+    out.push("… results capped (raise limit to see more)");
+  }
+
   return out.join("\n");
 }

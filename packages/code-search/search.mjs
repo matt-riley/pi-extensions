@@ -83,7 +83,7 @@ const DEFAULT_MAX_RESULTS = 30;
 const MAX_RESULTS_LIMIT = 100;
 const MAX_SCAN_FILES = 20_000; // bound work on pathological repos
 
-function isBinaryFile(relPath) {
+export function isBinaryFile(relPath) {
   const dot = relPath.lastIndexOf(".");
   if (dot <= 0) return false;
   return BINARY_EXTENSIONS.has(relPath.slice(dot).toLowerCase());

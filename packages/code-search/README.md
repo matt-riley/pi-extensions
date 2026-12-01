@@ -1,8 +1,9 @@
 # pi-code-search
 
-Find your way around a codebase: map files, search code, and follow symbols to
-their definitions. These four read-only tools are available to the agent without
-extra setup after you [install the collection](../../README.md#install).
+Find your way around a codebase: map files, search code, follow symbols to
+their definitions, and trace callers and importers before editing. Four
+always-on read-only tools and one deferred read-only tool (`find_references`)
+are available after you [install the collection](../../README.md#install).
 
 For example, ask pi:
 
@@ -19,6 +20,7 @@ import to the definition without reading whole files.
 | `code_search(query, path?, caseSensitive?, wholeWord?, regex?, maxResults?, context?, cursor?)` | Search file contents. Results show the enclosing function or class, with definitions first and comment-only matches last. `context` adds the lines around each hit. |
 | `file_outline(path)` | See a file's functions, classes, fields, types and imports in line order before deciding what to read. |
 | `find_definition(symbol, fromFile?, kind?)` | Find where a symbol is defined. Supply `fromFile` to follow its import; omit it to list matching definitions, exported ones first. |
+| `find_references(symbol?, file?, limit?)` | *(Deferred)* Trace files that import `file` (directly or via re-export barrels) and call-site lines for `symbol`, including aliased, default, and namespace imports. |
 
 Search uses plain substrings by default. Set `regex`, `wholeWord`,
 `caseSensitive`, or `path` to narrow it. A search with no hits can suggest
@@ -73,6 +75,13 @@ packages and re-exports. It checks up to eight re-export links and stops cycles.
 External packages are reported as `external: <pkg> — not indexed`;
 `node_modules` is not scanned.
 
+`find_references` walks the same import graph in reverse. Pass `file` alone to
+list every direct and re-export importer; pass `file` and `symbol` to narrow to
+importers of that symbol and their call-site lines (matching local aliases such
+as `import { real as alias }` and skipping definition and import lines); pass
+`symbol` alone to scan across the repository. It uses deferred exposure and
+loads through tool search when needed.
+
 ## How it works
 
 **Files come from Git when available.** The inventory uses
@@ -96,8 +105,8 @@ other files get a generic `name(` fallback.
 
 ## Plan mode
 
-All four tools are marked read-only and local, so `/plan` can use them too.
-They do not edit source files; their only write is the cache.
+All tools are marked read-only and local, so `/plan` can use the direct tools
+too. They do not edit source files; their only write is the cache.
 
 ## Notes and non-goals
 
