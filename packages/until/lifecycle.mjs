@@ -182,6 +182,11 @@ function measured(state, event) {
 
 const RESUMABLE = new Set(["running", "paused", "halted"]);
 
+/** Whether a plan with this status can be picked up by /climb resume. */
+export function canResume(status) {
+  return RESUMABLE.has(status);
+}
+
 /** A loop rebuilt from a plan file. `idle` starts again at zero. */
 function loopOf(plan, tree) {
   return {
@@ -206,7 +211,7 @@ function resume(state, event) {
   const refuse = (title) => ({ state, effects: [note(title, "error")] });
   if (state?.phase === "running" || event.otherActive)
     return refuse("climb: a loop is already running; stop it first");
-  if (!RESUMABLE.has(plan.status))
+  if (!canResume(plan.status))
     return refuse(`climb: the last run is ${plan.status}; start a new one`);
   if (!tree) return refuse("climb: cannot read the git tree; nothing resumed");
   if (tree !== plan.treeId && tree !== plan.acceptedTree)

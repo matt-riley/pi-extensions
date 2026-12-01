@@ -11,7 +11,7 @@
 import { parseCounters } from "../../shared/measure.mjs";
 import { appendRunRow, startRunLog } from "../../shared/runs.mjs";
 import { CLIMB_TSV_HEADER, formatRange, hypothesisOf, parseClimbArgs, spread } from "./climb.mjs";
-import { step } from "./lifecycle.mjs";
+import { canResume, step } from "./lifecycle.mjs";
 import { latestPlanPath, planPathFor, readPlan, writePlan } from "./run-plan.mjs";
 import { workingTreeId } from "./tree.mjs";
 import { messageText } from "../../shared/message-text.mjs";
@@ -44,7 +44,31 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
   let loop;
   let lastText = "";
   let reminder;
+  let planWarned = false;
   const exec = (cmd, args, opts) => pi.exec(cmd, args, opts);
+
+  /** The plan is a record for resuming, like the log: a failed write warns once and never stops the loop. */
+  const savePlan = (plan, ctx) => {
+    try {
+      writePlan(planPathFor(plan.logPath), plan);
+    } catch (error) {
+      if (planWarned) return;
+      planWarned = true;
+      ctx.ui?.notify?.(
+        `climb: cannot update the run plan, resume may be stale: ${String(error)}`,
+        "warning",
+      );
+    }
+  };
+
+  /** What /climb says when no loop is running: a run that can be resumed, if the last plan is one. */
+  const idleStatus = (cwd) => {
+    const path = latestPlanPath(cwd);
+    const read = path && readPlan(path);
+    if (!read?.ok || !canResume(read.plan.status)) return "climb: no loop running";
+    const { status, iteration, args, best } = read.plan;
+    return `climb: no loop running; ${status === "running" ? "an interrupted" : `a ${status}`} run is at attempt ${iteration}/${args.max}, best ${formatRange(best)}; /climb resume continues it`;
+  };
 
   /** Carry out a transition's effects. Returns the message to send, if it has one. */
   const apply = ({ state, effects }, ctx) => {
@@ -52,7 +76,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
     const out = {};
     for (const effect of effects) {
       if (effect.type === "log") appendRunRow(state.logPath, effect.cells);
-      else if (effect.type === "plan") writePlan(planPathFor(effect.plan.logPath), effect.plan);
+      else if (effect.type === "plan") savePlan(effect.plan, ctx);
       else if (effect.type === "status") ctx.ui?.setStatus?.(STATUS_ID, effect.text);
       else if (effect.type === "notify") ctx.ui?.notify?.(effect.title, effect.level);
       else if (effect.type === "remind") reminder = effect.content;
@@ -98,14 +122,18 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
 
   pi.on("agent_before_settle", async (event, ctx) => {
     if (!loop) return;
+    const current = loop;
     const cwd = ctx.cwd ?? process.cwd();
     const tree = event?.outcome === "completed" ? await treeId(cwd) : undefined;
+    if (loop !== current) return;
     let result = step(loop, { type: "settled", outcome: event?.outcome, tree });
     if (result.effects.some((effect) => effect.type === "measure")) {
       loop = result.state;
       const hypothesis = hypothesisOf(lastText);
       lastText = "";
       const obs = await observe(exec, result.state);
+      // /climb pause or stop (or a new session) ended this loop while it measured.
+      if (loop !== result.state) return;
       result = step(result.state, { type: "measured", obs, hypothesis, tree });
     }
     const out = apply(result, ctx);
@@ -126,7 +154,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
         ctx.ui?.notify?.(
           loop
             ? `climb: attempt ${loop.iteration}/${loop.max}, best ${formatRange(loop.best)}, target ${loop.target}, log ${loop.logPath}`
-            : "climb: no loop running",
+            : idleStatus(cwd),
           "info",
         );
         return;

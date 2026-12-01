@@ -34,7 +34,7 @@ function harness(t, { metrics, gates = [], trees, cwd: given, hold, otherActive 
       commands[name] = def;
     },
     exec: async (_sh, [, cmd]) => {
-      if (cmd !== "GATE" && hold) await hold;
+      if (cmd !== "GATE") await hold?.();
       return cmd === "GATE" ? (gates.shift() ?? { code: 0 }) : metrics.shift();
     },
     sendUserMessage: async (text, opts) => sent.push({ text, opts }),
@@ -330,4 +330,67 @@ test("a compaction with no loop running adds nothing", async (t) => {
   await h.handlers.session_compact({}, h.ctx);
   await h.start("--target 20 --gate GATE METRIC");
   assert.doesNotMatch(h.sent[0].text, /is still running/);
+});
+
+test("pausing while a measurement is in flight discards that measurement", async (t) => {
+  let release;
+  let gateOpen = false;
+  const held = new Promise((resolve) => (release = resolve));
+  const h = harness(t, {
+    metrics: [...baseline, ...better],
+    trees: ["t0", "t1", "t1"],
+    hold: () => (gateOpen ? held : undefined),
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  gateOpen = true;
+  const settling = h.settle();
+  await new Promise((resolve) => setImmediate(resolve));
+  await h.run("pause");
+  release();
+  assert.equal(await settling, undefined, "the late result sends nothing");
+  assert.equal(h.plan().status, "paused");
+  assert.equal(h.plan().iteration, 0, "and counts no attempt");
+  assert.equal(h.logRows().length, 3); // header, baseline, paused
+});
+
+test("status shows a run that can be resumed when no loop is running", async (t) => {
+  const h = harness(t, { metrics: [...baseline, ...better], trees: ["t0", "t1", "t1"] });
+  await h.run("");
+  assert.equal(h.notes.at(-1).title, "climb: no loop running");
+  await h.start("--target 20 --gate GATE METRIC");
+  await h.settle();
+  await h.run("pause");
+  await h.run("");
+  assert.match(
+    h.notes.at(-1).title,
+    /^climb: no loop running; a paused run is at attempt 1\/20, best 31 \[30, 32\]/,
+  );
+  assert.match(h.notes.at(-1).title, /\/climb resume continues it/);
+});
+
+test("a plan that cannot be written warns once and does not stop the loop", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better, ...[39, 41, 43].map(metric)],
+    trees: ["t0", "t1", "t2"],
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  const path = h.planFile();
+  rmSync(path);
+  mkdirSync(join(path, "blocked"), { recursive: true });
+  assert.equal((await h.settle()).continue, true);
+  assert.equal((await h.settle()).continue, true);
+  const warnings = h.notes.filter((n) => /cannot update the run plan/.test(n.title));
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].level, "warning");
+});
+
+test("resume is refused while /until is running, leaving the plan untouched", async (t) => {
+  const first = harness(t, { metrics: [...baseline], trees: ["t0", "t0"] });
+  await first.start("--target 20 --gate GATE METRIC");
+  await first.run("pause");
+  const second = harness(t, { cwd: first.cwd, metrics: [], trees: ["t0"], otherActive: true });
+  await second.run("resume");
+  assert.match(second.notes.at(-1).title, /a loop is already running/);
+  assert.equal(second.sent.length, 0);
+  assert.equal(second.plan().status, "paused");
 });
