@@ -1,5 +1,7 @@
 // climb-run.mjs — pi wiring for /climb: the baseline, the per-settle attempt,
-// the revert check and the TSV log. Decisions live in climb.mjs.
+// the TSV log and the run plan file. Every transition is decided by the pure
+// step() in lifecycle.mjs; this module measures, reads the tree and carries out
+// the effects it returns.
 //
 // The loop reports and the agent reverts: an extension that resets the user's
 // tree would be a destructive action. What the loop does enforce is that a
@@ -8,19 +10,9 @@
 
 import { parseCounters } from "../../shared/measure.mjs";
 import { appendRunRow, startRunLog } from "../../shared/runs.mjs";
-import {
-  CLIMB_TSV_HEADER,
-  IDLE_LIMIT,
-  attemptMessage,
-  climbKickoff,
-  decideClimb,
-  formatRange,
-  hypothesisOf,
-  idleMessage,
-  parseClimbArgs,
-  reachesTarget,
-  spread,
-} from "./climb.mjs";
+import { CLIMB_TSV_HEADER, formatRange, hypothesisOf, parseClimbArgs, spread } from "./climb.mjs";
+import { canResume, step } from "./lifecycle.mjs";
+import { latestPlanPath, planPathFor, readPlan, writePlan } from "./run-plan.mjs";
 import { workingTreeId } from "./tree.mjs";
 import { setClimbAwaitingRevert, setLoopActive } from "../../shared/mode-flags.mjs";
 import { messageText } from "../../shared/message-text.mjs";
@@ -52,42 +44,84 @@ async function observe(exec, loop) {
 export function installClimb(pi, { isOtherLoopActive = () => false, treeId = workingTreeId } = {}) {
   let loop;
   let lastText = "";
+  let reminder;
+  let planWarned = false;
   const exec = (cmd, args, opts) => pi.exec(cmd, args, opts);
 
-  const log = (cells) => {
-    if (loop) appendRunRow(loop.logPath, cells);
-  };
-  const finish = (ctx, title, level) => {
-    loop = undefined;
-    setLoopActive("climb", false);
-    setClimbAwaitingRevert(false);
-    ctx.ui?.setStatus?.(STATUS_ID, undefined);
-    ctx.ui?.notify?.(title, level);
-  };
-  const resume = (event, content) => ({
-    entries: [
-      ...(event?.entries ?? []),
-      { type: "custom_message", customType: "climb", content, display: true },
-    ],
-    continue: true,
-  });
-  const idle = (event, ctx, reason) => {
-    loop.idle += 1;
-    log([loop.iteration, "", "", "", "", "", reason]);
-    if (loop.idle >= IDLE_LIMIT)
-      return finish(
-        ctx,
-        `climb: stopped after ${IDLE_LIMIT} settles with no attempt counted`,
+  /** The plan is a record for resuming, like the log: a failed write warns once and never stops the loop. */
+  const savePlan = (plan, ctx) => {
+    try {
+      writePlan(planPathFor(plan.logPath), plan);
+    } catch (error) {
+      if (planWarned) return;
+      planWarned = true;
+      ctx.ui?.notify?.(
+        `climb: cannot update the run plan, resume may be stale: ${String(error)}`,
         "warning",
       );
-    return resume(event, idleMessage(reason));
+    }
   };
 
+  /** What /climb says when no loop is running: a run that can be resumed, if the last plan is one. */
+  const idleStatus = (cwd) => {
+    const path = latestPlanPath(cwd);
+    const read = path && readPlan(path);
+    if (!read?.ok || !canResume(read.plan.status)) return "climb: no loop running";
+    const { status, iteration, args, best } = read.plan;
+    return `climb: no loop running; ${status === "running" ? "an interrupted" : `a ${status}`} run is at attempt ${iteration}/${args.max}, best ${formatRange(best)}; /climb resume continues it`;
+  };
+
+  // Other extensions read these: done-gate defers its settle nudge while a loop
+  // owns agent_before_settle, and diagnosis-nudge lets a rejected attempt be reverted.
+  const syncFlags = () => {
+    setLoopActive("climb", Boolean(loop));
+    setClimbAwaitingRevert(Boolean(loop?.awaitingRevert));
+  };
+
+  /** Carry out a transition's effects. Returns the message to send, if it has one. */
+  const apply = ({ state, effects }, ctx) => {
+    loop = state?.phase === "running" ? state : undefined;
+    const out = {};
+    for (const effect of effects) {
+      if (effect.type === "log") appendRunRow(state.logPath, effect.cells);
+      else if (effect.type === "plan") savePlan(effect.plan, ctx);
+      else if (effect.type === "status") ctx.ui?.setStatus?.(STATUS_ID, effect.text);
+      else if (effect.type === "notify") ctx.ui?.notify?.(effect.title, effect.level);
+      else if (effect.type === "remind") reminder = effect.content;
+      else if (effect.type === "continue") out.continue = effect.content;
+      else if (effect.type === "kickoff") out.kickoff = effect.content;
+    }
+    if (!loop) reminder = undefined;
+    syncFlags();
+    return out;
+  };
+  const resume = (event, content) => {
+    const note = reminder ? `${reminder}\n\n` : "";
+    reminder = undefined;
+    return {
+      entries: [
+        ...(event?.entries ?? []),
+        { type: "custom_message", customType: "climb", content: note + content, display: true },
+      ],
+      continue: true,
+    };
+  };
+
+  // A session that starts while a loop is in memory (a reload, /new, a resume)
+  // would otherwise drop it unrecorded. It is parked as paused instead; only an
+  // explicit /climb resume ever continues it.
   pi.on("session_start", (_event, ctx) => {
+    apply(step(loop, { type: "session_reset" }), ctx);
     loop = undefined;
-    setLoopActive("climb", false);
-    setClimbAwaitingRevert(false);
+    syncFlags();
     ctx.ui?.setStatus?.(STATUS_ID, undefined);
+  });
+
+  // Compaction can fold the kickoff away. pi-safe-compact has no hook for another
+  // extension's state, so the run's plan file is named again in the next message
+  // the loop sends the agent.
+  pi.on("session_compact", (_event, ctx) => {
+    apply(step(loop, { type: "compacted" }), ctx);
   });
 
   pi.on("message_end", (event) => {
@@ -98,73 +132,30 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
 
   pi.on("agent_before_settle", async (event, ctx) => {
     if (!loop) return;
-    if (event?.outcome !== "completed") {
-      log([loop.iteration, "", "", "", "", "", `run ${event?.outcome}`]);
-      return finish(ctx, `climb: run ${event?.outcome}; loop stopped`, "warning");
-    }
+    const current = loop;
     const cwd = ctx.cwd ?? process.cwd();
-    const tree = await treeId(cwd);
-    if (!tree) return finish(ctx, "climb: cannot read the git tree; loop stopped", "error");
-
-    if (loop.awaitingRevert) {
-      if (tree !== loop.acceptedTree) return idle(event, ctx, "unreverted");
-      loop.awaitingRevert = false;
-      setClimbAwaitingRevert(false);
-      loop.idle = 0;
-      log([loop.iteration, "", "", "", "", "", "reverted"]);
-      return resume(event, idleMessage("reverted"));
+    const tree = event?.outcome === "completed" ? await treeId(cwd) : undefined;
+    if (loop !== current) return;
+    let result = step(loop, { type: "settled", outcome: event?.outcome, tree });
+    if (result.effects.some((effect) => effect.type === "measure")) {
+      loop = result.state;
+      const hypothesis = hypothesisOf(lastText);
+      lastText = "";
+      const obs = await observe(exec, result.state);
+      // /climb pause or stop (or a new session) ended this loop while it measured.
+      if (loop !== result.state) return;
+      result = step(result.state, { type: "measured", obs, hypothesis, tree });
     }
-    if (tree === loop.acceptedTree) return idle(event, ctx, "unchanged");
-
-    loop.idle = 0;
-    const hypothesis = hypothesisOf(lastText);
-    lastText = "";
-    const before = formatRange(loop.best);
-    const decision = decideClimb(loop, await observe(exec, loop));
-    const after = { median: decision.m, min: decision.lo, max: decision.hi };
-    loop.iteration = decision.iteration;
-    loop.kept = decision.kept;
-    log([
-      decision.iteration,
-      hypothesis,
-      before,
-      Number.isFinite(decision.m) ? decision.m : "",
-      Number.isFinite(decision.m) ? `[${decision.lo}, ${decision.hi}]` : "",
-      decision.verdict.why.startsWith("gate") ? decision.verdict.why : "pass",
-      `${decision.verdict.keep ? "kept" : "rejected"}: ${decision.verdict.why} (tree ${tree.slice(0, 12)})`,
-    ]);
-    if (decision.verdict.keep) {
-      loop.best = after;
-      loop.acceptedTree = tree;
-    } else {
-      loop.awaitingRevert = true;
-      setClimbAwaitingRevert(true);
-    }
-
-    if (decision.action === "done")
-      return finish(
-        ctx,
-        `climb: target ${loop.target} reached, best ${formatRange(loop.best)} after ${decision.iteration} attempt(s), ${decision.kept} kept`,
-        "info",
-      );
-    if (decision.action === "cap")
-      return finish(
-        ctx,
-        `climb: cap ${loop.max} reached, best ${formatRange(loop.best)}, ${decision.kept} kept${decision.verdict.keep ? "" : "; the last attempt was rejected, revert it"}`,
-        "warning",
-      );
-    ctx.ui?.setStatus?.(
-      STATUS_ID,
-      `climb ${decision.iteration}/${loop.max} best ${loop.best.median}`,
-    );
-    return resume(event, attemptMessage(loop, decision));
+    const out = apply(result, ctx);
+    return out.continue === undefined ? undefined : resume(event, out.continue);
   });
 
   pi.registerCommand("climb", {
     description:
-      'Metric loop, one change per measurement: /climb [--max N] [--min N] [--runs N] [--higher|--lower] --target <n> --gate "<cmd>" <metric-cmd> [-- task] | stop',
+      'Metric loop, one change per measurement: /climb [--max N] [--min N] [--runs N] [--higher|--lower] --target <n> --gate "<cmd>" <metric-cmd> [-- task] | pause | resume | stop',
     handler: async (args, ctx) => {
       const parsed = parseClimbArgs(args);
+      const cwd = ctx.cwd ?? process.cwd();
       if (parsed.kind === "error") {
         ctx.ui?.notify?.(`climb: ${parsed.message}`, "error");
         return;
@@ -173,18 +164,42 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
         ctx.ui?.notify?.(
           loop
             ? `climb: attempt ${loop.iteration}/${loop.max}, best ${formatRange(loop.best)}, target ${loop.target}, log ${loop.logPath}`
-            : "climb: no loop running",
+            : idleStatus(cwd),
           "info",
         );
         return;
       }
       if (parsed.kind === "stop") {
-        if (!loop) {
-          ctx.ui?.notify?.("climb: no loop running", "info");
+        apply(step(loop, { type: "stop" }), ctx);
+        return;
+      }
+      if (parsed.kind === "pause") {
+        const tree = loop ? await treeId(cwd) : undefined;
+        apply(step(loop, { type: "pause", tree }), ctx);
+        return;
+      }
+      if (parsed.kind === "resume") {
+        const path = latestPlanPath(cwd);
+        if (!path) {
+          ctx.ui?.notify?.("climb: no run plan in .pi/runs to resume", "error");
           return;
         }
-        log([loop.iteration, "", "", "", "", "", "stopped by user"]);
-        finish(ctx, "climb: stopped", "info");
+        const read = readPlan(path);
+        if (!read.ok) {
+          ctx.ui?.notify?.(`climb: ${read.why}`, "error");
+          return;
+        }
+        const tree = await treeId(cwd);
+        const out = apply(
+          step(loop, {
+            type: "resume",
+            plan: read.plan,
+            tree,
+            otherActive: isOtherLoopActive(),
+          }),
+          ctx,
+        );
+        if (out.kickoff) await pi.sendUserMessage(out.kickoff, { deliverAs: "followUp" });
         return;
       }
       if (loop || isOtherLoopActive()) {
@@ -192,7 +207,6 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
         return;
       }
 
-      const cwd = ctx.cwd ?? process.cwd();
       const acceptedTree = await treeId(cwd);
       if (!acceptedTree) {
         ctx.ui?.notify?.("climb: needs a git work tree to check reverts", "error");
@@ -211,7 +225,6 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
         ctx.ui?.notify?.(`climb: baseline measurement failed: ${baseline.why}`, "error");
         return;
       }
-      const best = spread(baseline.samples);
       let logPath;
       try {
         logPath = startRunLog(cwd, "climb", CLIMB_TSV_HEADER);
@@ -219,36 +232,18 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
         ctx.ui?.notify?.(`climb: cannot write the log: ${String(error)}`, "error");
         return;
       }
-      loop = {
-        ...parsed,
-        best,
-        acceptedTree,
-        iteration: 0,
-        kept: 0,
-        idle: 0,
-        awaitingRevert: false,
-        logPath,
-      };
-      log([
-        0,
-        "baseline",
-        "",
-        best.median,
-        `[${best.min}, ${best.max}]`,
-        "pass",
-        `baseline (tree ${acceptedTree.slice(0, 12)})`,
-      ]);
-      if (reachesTarget(loop.direction, best.median, loop.target)) {
-        finish(
-          ctx,
-          `climb: the baseline ${formatRange(best)} already meets target ${loop.target}`,
-          "info",
-        );
-        return;
-      }
-      ctx.ui?.setStatus?.(STATUS_ID, `climb 0/${loop.max} best ${best.median}`);
-      setLoopActive("climb", true);
-      await pi.sendUserMessage(climbKickoff(loop), { deliverAs: "followUp" });
+      const out = apply(
+        step(undefined, {
+          type: "start",
+          args: parsed,
+          best: spread(baseline.samples),
+          tree: acceptedTree,
+          logPath,
+          at: new Date().toISOString(),
+        }),
+        ctx,
+      );
+      if (out.kickoff) await pi.sendUserMessage(out.kickoff, { deliverAs: "followUp" });
     },
   });
 
