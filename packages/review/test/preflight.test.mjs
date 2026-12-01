@@ -70,6 +70,9 @@ test("parsePreflightArgs and preflightDiffSelector handle worktree, staged, and 
   assert.deepEqual(preflightDiffSelector("staged"), ["diff", "--cached"]);
   assert.deepEqual(preflightDiffSelector("range", "main"), ["diff", "main"]);
   assert.equal(preflightDiffSelector("range"), null);
+  // An option-like ref would reach git diff as a flag (--output writes a file).
+  assert.equal(preflightDiffSelector("range", "--output=/tmp/x"), null);
+  assert.equal(preflightDiffSelector("range", "-p"), null);
 });
 
 test("extractAddedLines tracks line numbers and deleted files", () => {

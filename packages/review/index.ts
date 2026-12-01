@@ -34,6 +34,7 @@ import {
   parsePreflightArgs,
   preflightDiffSelector,
   runPreflight,
+  usableRef,
 } from "./preflight.mjs";
 import { installRerun } from "./rerun.mjs";
 
@@ -43,6 +44,9 @@ const BLAST_DIFF_ARGS = ["--no-color", "-U0", "--src-prefix=a/", "--dst-prefix=b
 
 const SCOPE_DESC =
   "What to judge: staged (default), worktree (unstaged), or range (a ref through the worktree).";
+// A ref reaches `git diff` as an argument, so one starting with `-` would be read
+// as an option (`--output=<file>` writes a file from a read-only tool).
+const RANGE_REF_ERROR = "Rejected: scope=range needs a ref that does not start with '-'.";
 const PREFLIGHT_SCOPE_DESC =
   "What to inspect: worktree (default, unstaged), staged, or range (a ref through the worktree).";
 
@@ -54,7 +58,7 @@ async function git(pi: ExtensionAPI, cwd: string, args: string[]): Promise<strin
 
 function selector(scope: string, ref?: string): string[] | null {
   if (scope === "worktree") return ["diff"];
-  if (scope === "range") return ref ? ["diff", ref] : null;
+  if (scope === "range") return ref && usableRef(ref) ? ["diff", ref] : null;
   return ["diff", "--cached"];
 }
 
@@ -81,7 +85,7 @@ async function executePreflight(
 ) {
   const base = preflightDiffSelector(scope, ref);
   if (!base) {
-    return { error: "Rejected: scope=range needs a ref." };
+    return { error: RANGE_REF_ERROR };
   }
   const [diff, files] = await Promise.all([
     git(pi, cwd, [...base, ...BLAST_DIFF_ARGS]),
@@ -174,7 +178,7 @@ export default function piReviewExtension(pi: ExtensionAPI) {
       const base = selector(scope, params?.ref);
       if (!base) {
         return {
-          content: [{ type: "text", text: "Rejected: scope=range needs a ref." }],
+          content: [{ type: "text", text: RANGE_REF_ERROR }],
           isError: true,
         };
       }
@@ -296,7 +300,7 @@ export default function piReviewExtension(pi: ExtensionAPI) {
       const base = selector(params?.scope ?? "staged", params?.ref);
       if (!base) {
         return {
-          content: [{ type: "text", text: "Rejected: scope=range needs a ref." }],
+          content: [{ type: "text", text: RANGE_REF_ERROR }],
           isError: true,
         };
       }

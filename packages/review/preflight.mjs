@@ -49,8 +49,13 @@ export function parsePreflightArgs(args) {
 /** Git diff selector for a preflight scope (defaults to `worktree`). */
 export function preflightDiffSelector(scope = "worktree", ref) {
   if (scope === "staged") return ["diff", "--cached"];
-  if (scope === "range") return ref ? ["diff", ref] : null;
+  if (scope === "range") return usableRef(ref) ? ["diff", ref] : null;
   return ["diff"];
+}
+
+/** A non-empty ref that git cannot mistake for an option. */
+export function usableRef(ref) {
+  return typeof ref === "string" && ref !== "" && !ref.startsWith("-");
 }
 
 /**
