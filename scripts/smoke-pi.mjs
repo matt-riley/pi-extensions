@@ -443,6 +443,7 @@ export default function (pi) {
     "skill:implementation-review",
     "skill:interface-design",
     "skill:interrogate",
+    "skill:lint-rules",
     "skill:swarm",
     "skill:test-driven-development",
   ]);
