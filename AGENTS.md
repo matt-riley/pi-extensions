@@ -73,6 +73,12 @@ README's extension table, which indexes every package.
   `.pi/garden.md`.
 - `prompts/*.md` may only name skills that exist under `.agents/skills/`; the
   conventions check validates those references against skill frontmatter.
+- Every tool registered via `pi.registerTool(...)` must declare `annotations`
+  and be listed in both `shared/tool-annotations.mjs` (`OWNED_TOOL_NAMES`) and
+  `scripts/tool-annotations.test.mjs` (`EXPECTED`), or `npm test` / CI fails.
+- Tests that create temporary git repositories and run `git commit` should pass
+  `-c commit.gpgsign=false` so they do not fail on machines with global commit
+  signing enabled.
 - `npm run check` must pass before pushing: type-check with `tsc --noEmit`
   (its tsconfig `include` covers every `packages/**/*.ts` entrypoint, so new
   packages are checked with no script edits) and run the test suite.
@@ -121,8 +127,9 @@ development-only).
 
 Fixing beats suppressing: the only rule exceptions are the six in
 `.oxlintrc.json`, each with its reason next to it. An inline `eslint-disable`,
-`oxlint-disable` or `@ts-*` suppression also needs a reason, inline or in the
-comment directly above it, or `npm run lint:comments` fails. `fallow fix` can remove unused
+`oxlint-disable`, `@ts-*` suppression, or TypeScript `as` type assertion also
+needs a reason, inline or in the comment directly above it, or
+`npm run lint:comments` fails. `fallow fix` can remove unused
 exports automatically, but it edited re-exports without their imports once, so run
 the tests after any auto-fix.
 

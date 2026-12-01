@@ -703,6 +703,47 @@ const fileOpsFromMessages = (messages) => {
 };
 
 /**
+ * Project raw session branch entries (from `sessionManager.getBranch()`) into
+ * the `{ sourceEntry, messages }` shape `planBoundary` expects, respecting
+ * the latest compaction's `firstKeptEntryId`.
+ */
+export function projectBranchEntries(branch) {
+  if (!Array.isArray(branch) || branch.length === 0) return [];
+  const lastCompaction = branch.findLastIndex(
+    (entry) => entry && typeof entry === "object" && entry.type === "compaction",
+  );
+  const out = [];
+  let startIndex = 0;
+  if (lastCompaction >= 0) {
+    const compaction = branch[lastCompaction];
+    out.push({
+      sourceEntry: compaction,
+      messages:
+        typeof compaction.summary === "string"
+          ? [{ role: "compactionSummary", summary: compaction.summary }]
+          : [],
+    });
+    const keptIndex =
+      typeof compaction.firstKeptEntryId === "string"
+        ? branch.findIndex((entry) => entry?.id === compaction.firstKeptEntryId)
+        : -1;
+    startIndex = keptIndex >= 0 ? keptIndex : lastCompaction + 1;
+  }
+  for (let i = startIndex; i < branch.length; i++) {
+    if (i === lastCompaction) continue;
+    const entry = branch[i];
+    if (!entry || typeof entry !== "object") continue;
+    const id = typeof entry.id === "string" ? entry.id : `branch-${i}`;
+    if (entry.type === "message" && entry.message) {
+      out.push({ sourceEntry: { ...entry, id }, messages: [entry.message] });
+    } else if (entry.type !== "compaction") {
+      out.push({ sourceEntry: { ...entry, id }, messages: [] });
+    }
+  }
+  return out;
+}
+
+/**
  * Choose the cut for an inline compaction from the live projection: keep the
  * recent span and summarize everything before it. Returns null when there is
  * nothing meaningful to compact, so the caller keeps the native fallback.

@@ -31,7 +31,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { blockedBashCommand } from "../../shared/bash-policy.mjs";
-import { createDialogQueue } from "../../shared/dialog-queue.mjs";
+import { enqueueDialog } from "../../shared/dialog-queue.mjs";
 import { flagOff } from "../../shared/env-flag.mjs";
 import { messageText } from "../../shared/message-text.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
@@ -123,11 +123,6 @@ export default function planMode(pi: ExtensionAPI) {
   // Content we last wrote to planPath, so revisions can overwrite in place
   // while user edits are never clobbered.
   let lastWritten: string | null = null;
-  // pi runs sibling tool calls concurrently, and the TUI dialog manager only
-  // owns one dialog at a time. Serialize every interactive dialog (question
-  // selects, the plan editor) so concurrent calls never open stacked dialogs
-  // that hide each other and hang the tool batch.
-  const enqueueDialog = createDialogQueue();
 
   function syncTaskState() {
     const planPath = state.planPath ?? state.lastApprovedPlanPath;

@@ -5,7 +5,7 @@
 // serialized confirmation dialog (or blocks cleanly in non-UI mode).
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { createDialogQueue } from "../../shared/dialog-queue.mjs";
+import { enqueueDialog } from "../../shared/dialog-queue.mjs";
 import {
   BUDGET_CHOICES,
   BUDGET_USAGE,
@@ -31,7 +31,6 @@ const STATUS_ID = "budget";
 
 export default function piBudgetExtension(pi: ExtensionAPI) {
   const state = createBudgetState(process.env);
-  const enqueueDialog = createDialogQueue();
   let generation = 0;
 
   const notify = (ctx: ExtensionContext, text: string, level = "info") => {

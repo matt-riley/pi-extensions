@@ -16,27 +16,33 @@ const theme = (tag = "") => ({
 
 function load(mode = "tui", ui = { theme: theme() }, cwd = undefined) {
   const handlers = new Map();
+  const commands = new Map();
+  const notices = [];
   let transformer;
   let options;
+  const fullUi = { notify: (title, level) => notices.push({ title, level }), ...ui };
   const pi = {
     on: (name, handler) => handlers.set(name, handler),
+    registerCommand: (name, def) => commands.set(name, def),
     registerMarkdownTransformer: (fn, opts) => {
       transformer = fn;
       options = opts;
     },
   };
   emphasis(pi);
-  const ctx = { mode, ui, cwd };
+  const ctx = { mode, ui: fullUi, cwd };
   return {
     start: () => handlers.get("session_start")({}, ctx),
     sections: async (sections = {}) => {
       await handlers.get("before_agent_start")({ systemPromptOptions: { sections } }, ctx);
       return sections;
     },
+    command: (args = "") => commands.get("emphasis").handler(args, ctx),
     draw: (markdown, messageType = "assistant", extra = {}) =>
       transformer(markdown, { messageType, ...extra }),
     options: () => options,
-    ui,
+    notices,
+    ui: fullUi,
   };
 }
 
@@ -149,4 +155,33 @@ test("a finished reply naming a missing path marks it; a streaming one waits", a
   );
   process.env.PI_EMPHASIS_PATHS = "0";
   assert.doesNotMatch(visible(session.draw("see `src/gone3.ts`")), /missing/);
+});
+
+test("/emphasis toggles rendering and guidance at runtime without restarting", async () => {
+  const session = load();
+  await session.start();
+
+  await session.command("status");
+  assert.match(session.notices.at(-1).title, /rendering on, guidance on/);
+
+  await session.command("guidance");
+  assert.deepEqual(await session.sections({ reply_style: "stale" }), {});
+  assert.equal(session.draw("**x**"), "**<mdLink>x</>**");
+  assert.match(session.notices.at(-1).title, /guidance off/);
+
+  await session.command("guidance on");
+  assert.match((await session.sections()).reply_style, /Pills are required, not optional\./);
+
+  await session.command("off");
+  assert.deepEqual(await session.sections({ reply_style: "stale" }), {});
+  assert.equal(session.draw("**x**"), "**x**");
+  assert.match(session.notices.at(-1).title, /emphasis: off/);
+
+  await session.command("on");
+  assert.match((await session.sections()).reply_style, /Pills are required, not optional\./);
+  assert.equal(session.draw("**x**"), "**<mdLink>x</>**");
+
+  await session.command("bogus");
+  assert.equal(session.notices.at(-1).level, "warning");
+  assert.match(session.notices.at(-1).title, /Usage: \/emphasis/);
 });

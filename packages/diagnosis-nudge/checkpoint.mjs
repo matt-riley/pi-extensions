@@ -7,6 +7,7 @@ import { LOCAL_READ } from "../../shared/tool-annotations.mjs";
 import { revisionSnapshot } from "../../shared/revision.mjs";
 import { isVerifyCommand } from "../../shared/check-command.mjs";
 import { completedJobCheck } from "../../shared/job-evidence.mjs";
+import { isClimbAwaitingRevert } from "../../shared/mode-flags.mjs";
 
 const ENTRY = "diagnosis-checkpoint";
 const REASON =
@@ -70,7 +71,7 @@ export function installCheckpoint(pi, { envFacts } = {}) {
   pi.on("tool_call", async (event, ctx) => {
     if (!state) await restore({}, ctx);
     const command = event.input?.command;
-    if (pending() || diagnosing) {
+    if ((pending() || diagnosing) && !isClimbAwaitingRevert()) {
       const knownCheck =
         ["bash", "terminal_start"].includes(event.toolName) &&
         state.checks.some((check) => check.command === command);

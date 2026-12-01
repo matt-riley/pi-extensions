@@ -29,7 +29,7 @@ import { isAbsolute, resolve, dirname, basename, join } from "node:path";
 
 import { OWNED_TOOL_NAMES } from "../../shared/tool-annotations.mjs";
 import { flagOff, positiveNumber } from "../../shared/env-flag.mjs";
-import { createDialogQueue } from "../../shared/dialog-queue.mjs";
+import { enqueueDialog } from "../../shared/dialog-queue.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { evaluateToolCall } from "./policy.mjs";
 import { maskToolResult } from "./mask.mjs";
@@ -145,7 +145,6 @@ function canonicalPath(path: string, seen = new Set<string>()): string {
 
 export default function piGuardrailExtension(pi: ExtensionAPI) {
   bindSystemOne(pi, "guardrail");
-  const enqueueDialog = createDialogQueue();
   const approvals = new Set<string>();
   let generation = 0;
   const revoke = () => {

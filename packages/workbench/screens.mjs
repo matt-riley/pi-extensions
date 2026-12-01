@@ -144,7 +144,7 @@ export function preview(ctx, item, text, state, { ScrollView, matchesKey, trunca
             theme.fg("dim", "Line " + (view.scrollTop + 1) + "/" + lines.length),
             ...view.render(width).slice(view.scrollTop, view.scrollTop + height),
             theme.fg("dim", "↑↓ scroll · PgUp/PgDn · Home/End"),
-            theme.fg("dim", "←/→ file · e Neovim · i reference · Esc list"),
+            theme.fg("dim", "←/→ file · e editor · i reference · Esc list"),
           ].map((line) => truncateToWidth(line, Math.max(1, width)));
         },
         handleInput(data) {

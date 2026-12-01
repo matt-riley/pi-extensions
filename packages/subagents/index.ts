@@ -449,6 +449,9 @@ export default function piSubagentsExtension(pi: ExtensionAPI) {
           placeLine = worktreeLine(wt, left);
         } else {
           const changed = before ? changedFiles(before, await snapshotChanges(cwd)) : [];
+          if (changed.length > 0) {
+            pi.events.emit("subagents:workspace_changed", { cwd, files: changed });
+          }
           changes = await describeChanges(cwd, changed);
         }
         remember(entry.id, { agent: agent.name, status: result.status, text: result.text ?? "" });
