@@ -67,7 +67,11 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
     continue: true,
   });
 
+  // A session that starts while a loop is in memory (a reload, /new, a resume)
+  // would otherwise drop it unrecorded. It is parked as paused instead; only an
+  // explicit /climb resume ever continues it.
   pi.on("session_start", (_event, ctx) => {
+    apply(step(loop, { type: "session_reset" }), ctx);
     loop = undefined;
     ctx.ui?.setStatus?.(STATUS_ID, undefined);
   });

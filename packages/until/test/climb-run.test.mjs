@@ -250,3 +250,61 @@ test("pause stops the loop at once; resume continues from the saved attempt and 
   assert.match(h.notes.at(-1).title, /after 2 attempt\(s\), 2 kept/);
   assert.equal(h.logRows().length, 6); // header, baseline, attempt, paused, resumed, attempt
 });
+
+test("a new session parks a live loop as paused and never restarts it; resume is explicit", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better, ...[10, 11, 12].map(metric)],
+    trees: ["t0", "t1", "t1", "t2"],
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  await h.settle();
+  await h.handlers.session_start({ reason: "new" }, h.ctx);
+  assert.equal(h.plan().status, "paused");
+  assert.equal(await h.settle(), undefined);
+  assert.equal(h.sent.length, 1, "nothing was sent on its own");
+
+  await h.run("resume");
+  assert.equal(h.sent.length, 2);
+  await h.settle();
+  assert.equal(h.plan().status, "done");
+});
+
+test("after a crash the plan still says running, nothing restarts, and resume picks it up", async (t) => {
+  const first = harness(t, { metrics: [...baseline, ...better], trees: ["t0", "t1"] });
+  await first.start("--target 20 --gate GATE METRIC");
+  await first.settle();
+  assert.equal(first.plan().status, "running"); // the process dies here
+
+  const second = harness(t, {
+    cwd: first.cwd,
+    metrics: [10, 11, 12].map(metric),
+    trees: ["t1", "t2"],
+  });
+  await second.handlers.session_start({ reason: "startup" }, second.ctx);
+  assert.equal(await second.settle(), undefined, "a restarted process runs no loop by itself");
+  assert.equal(second.sent.length, 0);
+
+  await second.run("resume");
+  assert.match(second.sent[0].text, /resumed at attempt 1\/20: best 31 \[30, 32\]/);
+  await second.settle();
+  assert.match(second.notes.at(-1).title, /target 20 reached/);
+  assert.equal(second.plan().status, "done");
+});
+
+test("resume refuses a tree that changed since the run stopped, and a missing or finished plan", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better],
+    trees: ["t0", "t1", "t1", "elsewhere"],
+  });
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /no run plan/);
+
+  await h.start("--target 20 --gate GATE METRIC");
+  await h.settle();
+  await h.run("pause");
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /the working tree changed since the run stopped/);
+  assert.equal(h.notes.at(-1).level, "error");
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.plan().status, "paused");
+});
