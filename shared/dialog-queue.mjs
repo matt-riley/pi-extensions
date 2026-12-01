@@ -26,3 +26,7 @@ export function createDialogQueue() {
     return run;
   };
 }
+
+// Process-wide shared queue so independent extensions (plan-mode, guardrail,
+// etc.) never open concurrent TUI dialogs from sibling tool calls.
+export const enqueueDialog = createDialogQueue();
