@@ -1,0 +1,7 @@
+{
+  "name": "pi-checkpoint",
+  "version": "0.1.0",
+  "description": "Lightweight git-tree turn checkpoints with /checkpoint, /undo, and /diff-turn.",
+  "license": "MIT",
+  "type": "module"
+}
