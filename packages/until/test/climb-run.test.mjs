@@ -19,9 +19,9 @@ import { workingTreeId } from "../tree.mjs";
 
 const metric = (value) => ({ code: 0, stdout: JSON.stringify({ value, completed: 1, cached: 0 }) });
 
-function harness(t, { metrics, gates = [], trees }) {
-  const cwd = mkdtempSync(join(tmpdir(), "climb-run-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+function harness(t, { metrics, gates = [], trees, cwd: given, hold, otherActive = false }) {
+  const cwd = given ?? mkdtempSync(join(tmpdir(), "climb-run-"));
+  if (!given) t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const handlers = {};
   const commands = {};
   const sent = [];
@@ -33,11 +33,13 @@ function harness(t, { metrics, gates = [], trees }) {
     registerCommand: (name, def) => {
       commands[name] = def;
     },
-    exec: async (_sh, [, cmd]) =>
-      cmd === "GATE" ? (gates.shift() ?? { code: 0 }) : metrics.shift(),
+    exec: async (_sh, [, cmd]) => {
+      if (cmd !== "GATE") await hold?.();
+      return cmd === "GATE" ? (gates.shift() ?? { code: 0 }) : metrics.shift();
+    },
     sendUserMessage: async (text, opts) => sent.push({ text, opts }),
   };
-  installClimb(pi, { treeId: async () => trees.shift() });
+  installClimb(pi, { treeId: async () => trees.shift(), isOtherLoopActive: () => otherActive });
   const ctx = {
     cwd,
     ui: { notify: (title, level) => notes.push({ title, level }), setStatus() {} },
@@ -48,10 +50,19 @@ function harness(t, { metrics, gates = [], trees }) {
   const start = (args) => commands.climb.handler(args, ctx);
   const logRows = () => {
     const dir = join(cwd, ".pi", "runs");
-    const file = readdirSync(dir).find((f) => f.startsWith("climb-"));
+    const file = readdirSync(dir).find((f) => f.startsWith("climb-") && f.endsWith(".tsv"));
     return readFileSync(join(dir, file), "utf8").trim().split("\n");
   };
-  return { cwd, sent, notes, settle, say, start, logRows };
+  const run = (args) => commands.climb.handler(args, ctx);
+  const planFile = () => {
+    const dir = join(cwd, ".pi", "runs");
+    return join(
+      dir,
+      readdirSync(dir).find((f) => f.endsWith(".plan.json")),
+    );
+  };
+  const plan = () => JSON.parse(readFileSync(planFile(), "utf8"));
+  return { cwd, sent, notes, settle, say, start, run, logRows, handlers, ctx, plan, planFile };
 }
 
 test("baseline first, then keep, reject, require the revert, and reach the target", async (t) => {
@@ -182,4 +193,204 @@ test("the tree id ignores commits and the run logs, and sees a new file", async 
   assert.notEqual(await workingTreeId(cwd), edited);
   assert.equal(git("status", "--porcelain").toString(), "?? b.txt\n");
   assert.equal(await workingTreeId(tmpdir()), null);
+});
+
+const baseline = [40, 41, 42].map(metric);
+const better = [30, 31, 32].map(metric);
+
+test("the plan file sits beside the log, holds the run, and is updated after each attempt", async (t) => {
+  const h = harness(t, { metrics: [...baseline, ...better], trees: ["t0", "t1"] });
+  await h.start("--target 20 --gate GATE METRIC -- speed up parsing");
+  assert.match(h.planFile(), /climb-.*\.plan\.json$/);
+  assert.deepEqual(h.plan().args, {
+    metric: "METRIC",
+    gate: "GATE",
+    target: 20,
+    direction: "lower",
+    max: 20,
+    min: 1,
+    runs: 3,
+    task: "speed up parsing",
+  });
+  assert.equal(h.plan().status, "running");
+  assert.equal(h.plan().iteration, 0);
+  assert.deepEqual(h.plan().baseline, { median: 41, min: 40, max: 42 });
+  assert.equal(h.plan().treeId, "t0");
+  assert.equal(h.plan().logPath, h.planFile().replace(".plan.json", ".tsv"));
+
+  await h.settle();
+  assert.equal(h.plan().iteration, 1);
+  assert.equal(h.plan().kept, 1);
+  assert.deepEqual(h.plan().best, { median: 31, min: 30, max: 32 });
+  assert.equal(h.plan().treeId, "t1");
+});
+
+test("pause stops the loop at once; resume continues from the saved attempt and best", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better, ...[10, 11, 12].map(metric)],
+    trees: ["t0", "t1", "t1", "t1", "t2"],
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  await h.settle();
+  await h.run("pause");
+  assert.equal(h.plan().status, "paused");
+  assert.match(h.notes.at(-1).title, /paused/);
+  assert.equal(await h.settle(), undefined, "a paused loop does not continue");
+
+  await h.run("resume");
+  assert.equal(h.plan().status, "running");
+  assert.equal(h.sent.length, 2);
+  assert.match(h.sent[1].text, /resumed at attempt 1\/20: best 31 \[30, 32\]/);
+  assert.equal(h.sent[1].opts.deliverAs, "followUp");
+
+  await h.settle();
+  assert.equal(h.plan().status, "done");
+  assert.equal(h.plan().iteration, 2);
+  assert.equal(h.plan().kept, 2);
+  assert.match(h.notes.at(-1).title, /after 2 attempt\(s\), 2 kept/);
+  assert.equal(h.logRows().length, 6); // header, baseline, attempt, paused, resumed, attempt
+});
+
+test("a new session parks a live loop as paused and never restarts it; resume is explicit", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better, ...[10, 11, 12].map(metric)],
+    trees: ["t0", "t1", "t1", "t2"],
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  await h.settle();
+  await h.handlers.session_start({ reason: "new" }, h.ctx);
+  assert.equal(h.plan().status, "paused");
+  assert.equal(await h.settle(), undefined);
+  assert.equal(h.sent.length, 1, "nothing was sent on its own");
+
+  await h.run("resume");
+  assert.equal(h.sent.length, 2);
+  await h.settle();
+  assert.equal(h.plan().status, "done");
+});
+
+test("after a crash the plan still says running, nothing restarts, and resume picks it up", async (t) => {
+  const first = harness(t, { metrics: [...baseline, ...better], trees: ["t0", "t1"] });
+  await first.start("--target 20 --gate GATE METRIC");
+  await first.settle();
+  assert.equal(first.plan().status, "running"); // the process dies here
+
+  const second = harness(t, {
+    cwd: first.cwd,
+    metrics: [10, 11, 12].map(metric),
+    trees: ["t1", "t2"],
+  });
+  await second.handlers.session_start({ reason: "startup" }, second.ctx);
+  assert.equal(await second.settle(), undefined, "a restarted process runs no loop by itself");
+  assert.equal(second.sent.length, 0);
+
+  await second.run("resume");
+  assert.match(second.sent[0].text, /resumed at attempt 1\/20: best 31 \[30, 32\]/);
+  await second.settle();
+  assert.match(second.notes.at(-1).title, /target 20 reached/);
+  assert.equal(second.plan().status, "done");
+});
+
+test("resume refuses a tree that changed since the run stopped, and a missing or finished plan", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better],
+    trees: ["t0", "t1", "t1", "elsewhere"],
+  });
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /no run plan/);
+
+  await h.start("--target 20 --gate GATE METRIC");
+  await h.settle();
+  await h.run("pause");
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /the working tree changed since the run stopped/);
+  assert.equal(h.notes.at(-1).level, "error");
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.plan().status, "paused");
+});
+
+test("after a compaction the next message to the agent points at the plan file, once", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better, ...[39, 41, 43].map(metric)],
+    trees: ["t0", "t1", "t2"],
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  await h.handlers.session_compact({ compactionEntry: {}, fromExtension: true }, h.ctx);
+  const first = await h.settle();
+  const content = first.entries.at(-1).content;
+  assert.ok(content.startsWith("/climb is still running: attempt 0/20"));
+  assert.ok(content.includes(h.planFile()));
+  assert.match(content, /\/climb attempt 1\/20: kept/);
+  const second = await h.settle();
+  assert.doesNotMatch(second.entries.at(-1).content, /is still running/);
+});
+
+test("a compaction with no loop running adds nothing", async (t) => {
+  const h = harness(t, { metrics: [...baseline], trees: ["t0"] });
+  await h.handlers.session_compact({}, h.ctx);
+  await h.start("--target 20 --gate GATE METRIC");
+  assert.doesNotMatch(h.sent[0].text, /is still running/);
+});
+
+test("pausing while a measurement is in flight discards that measurement", async (t) => {
+  let release;
+  let gateOpen = false;
+  const held = new Promise((resolve) => (release = resolve));
+  const h = harness(t, {
+    metrics: [...baseline, ...better],
+    trees: ["t0", "t1", "t1"],
+    hold: () => (gateOpen ? held : undefined),
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  gateOpen = true;
+  const settling = h.settle();
+  await new Promise((resolve) => setImmediate(resolve));
+  await h.run("pause");
+  release();
+  assert.equal(await settling, undefined, "the late result sends nothing");
+  assert.equal(h.plan().status, "paused");
+  assert.equal(h.plan().iteration, 0, "and counts no attempt");
+  assert.equal(h.logRows().length, 3); // header, baseline, paused
+});
+
+test("status shows a run that can be resumed when no loop is running", async (t) => {
+  const h = harness(t, { metrics: [...baseline, ...better], trees: ["t0", "t1", "t1"] });
+  await h.run("");
+  assert.equal(h.notes.at(-1).title, "climb: no loop running");
+  await h.start("--target 20 --gate GATE METRIC");
+  await h.settle();
+  await h.run("pause");
+  await h.run("");
+  assert.match(
+    h.notes.at(-1).title,
+    /^climb: no loop running; a paused run is at attempt 1\/20, best 31 \[30, 32\]/,
+  );
+  assert.match(h.notes.at(-1).title, /\/climb resume continues it/);
+});
+
+test("a plan that cannot be written warns once and does not stop the loop", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better, ...[39, 41, 43].map(metric)],
+    trees: ["t0", "t1", "t2"],
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  const path = h.planFile();
+  rmSync(path);
+  mkdirSync(join(path, "blocked"), { recursive: true });
+  assert.equal((await h.settle()).continue, true);
+  assert.equal((await h.settle()).continue, true);
+  const warnings = h.notes.filter((n) => /cannot update the run plan/.test(n.title));
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].level, "warning");
+});
+
+test("resume is refused while /until is running, leaving the plan untouched", async (t) => {
+  const first = harness(t, { metrics: [...baseline], trees: ["t0", "t0"] });
+  await first.start("--target 20 --gate GATE METRIC");
+  await first.run("pause");
+  const second = harness(t, { cwd: first.cwd, metrics: [], trees: ["t0"], otherActive: true });
+  await second.run("resume");
+  assert.match(second.notes.at(-1).title, /a loop is already running/);
+  assert.equal(second.sent.length, 0);
+  assert.equal(second.plan().status, "paused");
 });

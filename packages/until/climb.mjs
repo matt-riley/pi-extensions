@@ -28,13 +28,13 @@ const VALUE = /^(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+))\s*/;
 /**
  * Parse `/climb` arguments.
  *   ""      → { kind: "status" }
- *   "stop"  → { kind: "stop" }
+ *   "stop" | "pause" | "resume" → { kind: <that word> }
  *   flags, then `<metric-cmd> [-- task]` → { kind: "start", ... }
  */
 export function parseClimbArgs(raw) {
   let text = (raw ?? "").trim();
   if (text === "") return { kind: "status" };
-  if (text === "stop") return { kind: "stop" };
+  if (text === "stop" || text === "pause" || text === "resume") return { kind: text };
 
   const opts = { ...DEFAULTS, target: undefined, gate: undefined };
   for (let flag = FLAG.exec(text); flag; flag = FLAG.exec(text)) {
@@ -183,4 +183,29 @@ export function idleMessage(reason) {
   if (reason === "unreverted")
     return `/climb: the tree does not match the last accepted state, so no attempt was counted. Revert the rejected attempt in full (including new files), then stop.`;
   return `/climb: nothing changed since the last accepted state, so no attempt was counted. ${NEXT}`;
+}
+
+/** The prompt after `/climb resume`: where the run stands, and what to do next. */
+export function resumeMessage(loop) {
+  const goal =
+    loop.task ||
+    `Move \`${loop.metric}\` ${loop.direction === "lower" ? "down" : "up"} to ${loop.target}.`;
+  return [
+    goal,
+    "",
+    `/climb resumed at attempt ${loop.iteration}/${loop.max}: best ${formatRange(loop.best)} · target ${loop.target} (${loop.direction} is better) · gate \`${loop.gate}\` · plan ${loop.planPath}`,
+    "",
+    loop.awaitingRevert
+      ? "The last attempt was rejected and the tree is not back at the last accepted state. Revert this attempt in full, then stop so I can confirm the tree matches."
+      : NEXT,
+    RULE,
+  ].join("\n");
+}
+
+/** A short status for the agent after compaction, pointing at the files that hold the run. */
+export function compactionReminder(loop) {
+  return [
+    `/climb is still running: attempt ${loop.iteration}/${loop.max}, best ${formatRange(loop.best)}, target ${loop.target}.`,
+    `After compaction, the run plan at ${loop.planPath} holds the arguments, baseline, best result and counters, and the log at ${loop.logPath} holds every attempt: read them before the next change. ${NEXT}`,
+  ].join("\n");
 }
