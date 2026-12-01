@@ -18,7 +18,7 @@ const GIT_TIMEOUT_MS = 30_000;
 const GIT_MAX_BUFFER = 8 * 1024 * 1024;
 const MAX_SUMMARY_FILES = 12;
 
-export const MAX_CHECKPOINTS = 15;
+const MAX_CHECKPOINTS = 15;
 
 const MUTATING_TOOLS = new Set(["edit", "write"]);
 
@@ -327,7 +327,7 @@ export function formatCheckpointList(entries) {
 }
 
 /** Concise changed-file list used by `/diff-turn` and `/undo` confirmation. */
-export function formatChangedFiles(files, maxListed = MAX_SUMMARY_FILES) {
+function formatChangedFiles(files, maxListed = MAX_SUMMARY_FILES) {
   const shown = files.slice(0, maxListed).map((entry) => `  ${entry.status} ${entry.path}`);
   const remaining = files.length - shown.length;
   if (remaining > 0) shown.push(`  … and ${remaining} more`);
