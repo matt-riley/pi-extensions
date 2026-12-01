@@ -21,6 +21,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { workingTree } from "../../shared/revision.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { LOCAL_READ, OPEN_READ } from "../../shared/tool-annotations.mjs";
 
@@ -48,7 +49,7 @@ const SCOPE_DESC =
 // as an option (`--output=<file>` writes a file from a read-only tool).
 const RANGE_REF_ERROR = "Rejected: scope=range needs a ref that does not start with '-'.";
 const PREFLIGHT_SCOPE_DESC =
-  "What to inspect: worktree (default, unstaged), staged, or range (a ref through the worktree).";
+  "What to inspect: worktree (default: staged, unstaged and new untracked files, against HEAD), staged (index only), or range (everything since a ref, untracked files included).";
 
 /** git, with a failure returned as null rather than thrown into a tool call. */
 async function git(pi: ExtensionAPI, cwd: string, args: string[]): Promise<string | null> {
@@ -77,13 +78,34 @@ async function safeLoadImportGraph(pi: ExtensionAPI, cwd: string) {
   }
 }
 
+/**
+ * What worktree and range scopes compare: the whole working tree as one tree
+ * object, built in a throwaway index so nothing is staged, and the commit it is
+ * compared with. Null when git cannot say, including before the first commit.
+ */
+async function worktreeSnapshot(pi: ExtensionAPI, cwd: string) {
+  const [tree, head] = await Promise.all([
+    workingTree(cwd),
+    git(pi, cwd, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]),
+  ]);
+  const base = head?.trim();
+  return tree && base ? { head: base, tree } : null;
+}
+
 async function executePreflight(
   pi: ExtensionAPI,
   cwd: string,
   scope: "worktree" | "staged" | "range",
   ref?: string,
 ) {
-  const base = preflightDiffSelector(scope, ref);
+  if (scope === "range" && !usableRef(ref)) {
+    return { error: RANGE_REF_ERROR };
+  }
+  const snapshot = scope === "staged" ? null : await worktreeSnapshot(pi, cwd);
+  if (scope !== "staged" && !snapshot) {
+    return { error: "preflight failed: git could not read the change." };
+  }
+  const base = preflightDiffSelector(scope, ref, snapshot);
   if (!base) {
     return { error: RANGE_REF_ERROR };
   }

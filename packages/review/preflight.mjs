@@ -46,11 +46,22 @@ export function parsePreflightArgs(args) {
   return { error: "Usage: /preflight [worktree|staged|<ref>]" };
 }
 
-/** Git diff selector for a preflight scope (defaults to `worktree`). */
-export function preflightDiffSelector(scope = "worktree", ref) {
+/**
+ * Git diff selector for a preflight scope (defaults to `worktree`).
+ *
+ * `snapshot` is `{ head, tree }`: the tree object of the whole working tree
+ * (staged, unstaged and new untracked files) and what to compare it with. With
+ * it, `worktree` is everything changed since `head` and `range` is everything
+ * changed since `ref`. Without it, the selector falls back to plain `git diff`,
+ * which leaves out staged changes and untracked files.
+ */
+export function preflightDiffSelector(scope = "worktree", ref, snapshot = null) {
   if (scope === "staged") return ["diff", "--cached"];
-  if (scope === "range") return usableRef(ref) ? ["diff", ref] : null;
-  return ["diff"];
+  if (scope === "range") {
+    if (!usableRef(ref)) return null;
+    return snapshot ? ["diff", ref, snapshot.tree] : ["diff", ref];
+  }
+  return snapshot ? ["diff", snapshot.head, snapshot.tree] : ["diff"];
 }
 
 /** A non-empty ref that git cannot mistake for an option. */
