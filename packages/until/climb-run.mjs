@@ -22,6 +22,7 @@ import {
   spread,
 } from "./climb.mjs";
 import { workingTreeId } from "./tree.mjs";
+import { setClimbAwaitingRevert, setLoopActive } from "../../shared/mode-flags.mjs";
 import { messageText } from "../../shared/message-text.mjs";
 
 const COMMAND_TIMEOUT_MS = 10 * 60_000;
@@ -58,6 +59,8 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
   };
   const finish = (ctx, title, level) => {
     loop = undefined;
+    setLoopActive("climb", false);
+    setClimbAwaitingRevert(false);
     ctx.ui?.setStatus?.(STATUS_ID, undefined);
     ctx.ui?.notify?.(title, level);
   };
@@ -82,6 +85,8 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
 
   pi.on("session_start", (_event, ctx) => {
     loop = undefined;
+    setLoopActive("climb", false);
+    setClimbAwaitingRevert(false);
     ctx.ui?.setStatus?.(STATUS_ID, undefined);
   });
 
@@ -104,6 +109,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
     if (loop.awaitingRevert) {
       if (tree !== loop.acceptedTree) return idle(event, ctx, "unreverted");
       loop.awaitingRevert = false;
+      setClimbAwaitingRevert(false);
       loop.idle = 0;
       log([loop.iteration, "", "", "", "", "", "reverted"]);
       return resume(event, idleMessage("reverted"));
@@ -132,6 +138,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
       loop.acceptedTree = tree;
     } else {
       loop.awaitingRevert = true;
+      setClimbAwaitingRevert(true);
     }
 
     if (decision.action === "done")
@@ -240,6 +247,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
         return;
       }
       ctx.ui?.setStatus?.(STATUS_ID, `climb 0/${loop.max} best ${best.median}`);
+      setLoopActive("climb", true);
       await pi.sendUserMessage(climbKickoff(loop), { deliverAs: "followUp" });
     },
   });
