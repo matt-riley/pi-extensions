@@ -8,6 +8,13 @@
 //      (`.skip(`, `.only(`, `@ts-ignore`, `@ts-expect-error`,
 //       bare `eslint-disable` / `oxlint-disable` without reason)
 
+import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+
+import { workingTree } from "../../shared/revision.mjs";
 import { analyzeBlast } from "./blast.mjs";
 import { isTestFile } from "./imports.mjs";
 
@@ -46,11 +53,39 @@ export function parsePreflightArgs(args) {
   return { error: "Usage: /preflight [worktree|staged|<ref>]" };
 }
 
-/** Git diff selector for a preflight scope (defaults to `worktree`). */
-export function preflightDiffSelector(scope = "worktree", ref) {
-  if (scope === "staged") return ["diff", "--cached"];
-  if (scope === "range") return usableRef(ref) ? ["diff", ref] : null;
-  return ["diff"];
+const exec = promisify(execFile);
+
+/** Keep snapshot objects private to this check, including blobs of untracked files. */
+export async function readWorktreeDiff(cwd, ref, diffArgs) {
+  const opts = { cwd, timeout: 30_000, maxBuffer: 64 * 1024 * 1024 };
+  let objects;
+  try {
+    objects = await mkdtemp(path.join(tmpdir(), "pi-preflight-"));
+    const { stdout } = await exec(
+      "git",
+      ["rev-parse", "--path-format=absolute", "--git-path", "objects"],
+      opts,
+    );
+    const env = {
+      ...process.env,
+      GIT_OBJECT_DIRECTORY: objects,
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: [
+        JSON.stringify(stdout.replace(/\n$/, "")),
+        process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES,
+      ]
+        .filter(Boolean)
+        .join(path.delimiter),
+    };
+    const tree = await workingTree(cwd, env);
+    if (!tree) return [null, null];
+    const diff = async (flags) =>
+      (await exec("git", ["diff", ...flags, ref, tree, "--"], { ...opts, env })).stdout;
+    return await Promise.all([diff(diffArgs), diff(["--name-only"])]);
+  } catch {
+    return [null, null];
+  } finally {
+    if (objects) await rm(objects, { recursive: true, force: true });
+  }
 }
 
 /** A non-empty ref that git cannot mistake for an option. */

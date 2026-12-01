@@ -5,6 +5,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { changedFiles, describeChanges, snapshotChanges } from "../diff.mjs";
+import { disableGitSigning } from "../../../shared/test/no-git-signing.mjs";
+
+disableGitSigning();
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, stdio: "ignore" });
 

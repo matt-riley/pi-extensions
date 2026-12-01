@@ -5,6 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { disableGitSigning } from "../../../shared/test/no-git-signing.mjs";
+
+disableGitSigning();
 
 const run = promisify(execFile);
 const exec = async (cmd, args) => {

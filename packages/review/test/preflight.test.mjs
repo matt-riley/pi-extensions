@@ -12,11 +12,13 @@ import {
   findAffectedTests,
   formatPreflight,
   parsePreflightArgs,
-  preflightDiffSelector,
   runPreflight,
   scanDebugMarkers,
   scanLoweredBar,
 } from "../preflight.mjs";
+import { disableGitSigning } from "../../../shared/test/no-git-signing.mjs";
+
+disableGitSigning();
 
 test("parseImports reads static, type-only, multiline, re-export, dynamic, and require edges", () => {
   const src = [
@@ -57,7 +59,7 @@ test("parseImports reads static, type-only, multiline, re-export, dynamic, and r
   );
 });
 
-test("parsePreflightArgs and preflightDiffSelector handle worktree, staged, and refs", () => {
+test("parsePreflightArgs handles worktree, staged, and refs", () => {
   assert.deepEqual(parsePreflightArgs(""), { scope: "worktree", ref: undefined });
   assert.deepEqual(parsePreflightArgs("worktree"), { scope: "worktree", ref: undefined });
   assert.deepEqual(parsePreflightArgs("staged"), { scope: "staged", ref: undefined });
@@ -65,14 +67,6 @@ test("parsePreflightArgs and preflightDiffSelector handle worktree, staged, and 
   assert.deepEqual(parsePreflightArgs("range HEAD~1"), { scope: "range", ref: "HEAD~1" });
   assert.ok("error" in parsePreflightArgs("range"));
   assert.ok("error" in parsePreflightArgs("staged extra"));
-
-  assert.deepEqual(preflightDiffSelector("worktree"), ["diff"]);
-  assert.deepEqual(preflightDiffSelector("staged"), ["diff", "--cached"]);
-  assert.deepEqual(preflightDiffSelector("range", "main"), ["diff", "main"]);
-  assert.equal(preflightDiffSelector("range"), null);
-  // An option-like ref would reach git diff as a flag (--output writes a file).
-  assert.equal(preflightDiffSelector("range", "--output=/tmp/x"), null);
-  assert.equal(preflightDiffSelector("range", "-p"), null);
 });
 
 test("extractAddedLines tracks line numbers and deleted files", () => {
@@ -322,4 +316,118 @@ test("change_health tool and /preflight command work end-to-end on a real git re
   assert.equal(notifications.length, 1);
   assert.equal(notifications[0].level, "warning");
   assert.match(notifications[0].msg, /Preflight \(worktree\): ATTENTION/);
+});
+
+test("the default scope sees staged edits and new untracked files, not only unstaged ones", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "preflight-default-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const gitSync = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+  gitSync("init", "-q");
+  gitSync("config", "user.email", "t@t");
+  gitSync("config", "user.name", "t");
+  mkdirSync(path.join(dir, "src"), { recursive: true });
+  mkdirSync(path.join(dir, "test"), { recursive: true });
+  writeFileSync(path.join(dir, "src/lib.mjs"), "export const lib = 1;\n");
+  gitSync("add", ".");
+  gitSync("commit", "-qm", "init");
+
+  // A staged edit to a tracked file, and a brand-new test file nobody has added.
+  writeFileSync(path.join(dir, "src/lib.mjs"), "export const lib = 2;\n");
+  gitSync("add", "src/lib.mjs");
+  writeFileSync(
+    path.join(dir, "test/new.test.mjs"),
+    'import { test } from "node:test";\ntest.only("focused", () => {}); // [DEBUG-new]\n',
+  );
+
+  const tools = [];
+  const commands = [];
+  const exec = (cmd, args, opts = {}) =>
+    new Promise((resolve) => {
+      execFile(cmd, args, { encoding: "utf8", timeout: opts.timeout }, (err, stdout, stderr) => {
+        resolve({
+          code: err ? 1 : 0,
+          stdout: stdout ?? "",
+          stderr: stderr ?? "",
+        });
+      });
+    });
+  extension({
+    registerTool: (def) => tools.push(def),
+    registerCommand: (name, def) => commands.push({ name, ...def }),
+    exec,
+    on: () => {},
+  });
+
+  const changeHealth = tools.find((tool) => tool.name === "change_health");
+  const res = await changeHealth.execute("call-1", {}, undefined, undefined, { cwd: dir });
+  const text = res.content[0].text;
+  assert.match(text, /^Preflight \(worktree\): ATTENTION/m);
+  assert.match(text, /src\/lib\.mjs/);
+  assert.match(text, /test\/new\.test\.mjs/);
+  assert.match(text, /Debug markers: 1/);
+  assert.match(text, /\.only\(/);
+
+  const blob = gitSync("hash-object", "test/new.test.mjs").trim();
+  assert.throws(() => gitSync("cat-file", "-e", blob), { status: 1 });
+
+  // The check reads the repository; it must not stage the new file for its own purposes.
+  assert.match(gitSync("status", "--porcelain", "-uall"), /^\?\? test\/new\.test\.mjs$/m);
+
+  const notifications = [];
+  await commands
+    .find((c) => c.name === "preflight")
+    .handler("", { cwd: dir, ui: { notify: (msg, level) => notifications.push({ msg, level }) } });
+  assert.equal(notifications[0].level, "warning");
+  assert.match(notifications[0].msg, /test\/new\.test\.mjs/);
+
+  const range = async (ref) =>
+    (
+      await changeHealth.execute("range", { scope: "range", ref }, undefined, undefined, {
+        cwd: dir,
+      })
+    ).content[0].text;
+  assert.match(await range("HEAD"), /test\/new\.test\.mjs:2/);
+  assert.match(await range("-p"), /Rejected/);
+
+  // Staged scope still means only what is staged.
+  const staged = await changeHealth.execute("call-2", { scope: "staged" }, undefined, undefined, {
+    cwd: dir,
+  });
+  assert.match(staged.content[0].text, /src\/lib\.mjs/);
+  assert.doesNotMatch(staged.content[0].text, /test\/new\.test\.mjs/);
+});
+
+test("the default scope leaves gitignored files out", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "preflight-fresh-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const gitSync = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+  gitSync("init", "-q");
+  gitSync("config", "user.email", "t@t");
+  gitSync("config", "user.name", "t");
+  writeFileSync(path.join(dir, ".gitignore"), "ignored.test.mjs\n");
+  gitSync("add", ".");
+  gitSync("commit", "-qm", "init");
+  writeFileSync(path.join(dir, "a.test.mjs"), 'test.only("x", () => {});\n');
+  writeFileSync(path.join(dir, "ignored.test.mjs"), 'test.only("y", () => {});\n');
+
+  const tools = [];
+  const exec = (cmd, args) =>
+    new Promise((resolve) => {
+      execFile(cmd, args, { encoding: "utf8" }, (err, stdout, stderr) => {
+        resolve({ code: err ? 1 : 0, stdout: stdout ?? "", stderr: stderr ?? "" });
+      });
+    });
+  extension({
+    registerTool: (def) => tools.push(def),
+    registerCommand: () => {},
+    exec,
+    on: () => {},
+  });
+
+  const changeHealth = tools.find((tool) => tool.name === "change_health");
+  const res = await changeHealth.execute("call-1", {}, undefined, undefined, { cwd: dir });
+  const text = res.content[0].text;
+  assert.match(text, /^Preflight \(worktree\): ATTENTION/m);
+  assert.match(text, /a\.test\.mjs:1/);
+  assert.doesNotMatch(text, /ignored\.test\.mjs/);
 });

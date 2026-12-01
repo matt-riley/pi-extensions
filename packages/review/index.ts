@@ -32,7 +32,7 @@ import { formatLint, lintChange } from "./lint.mjs";
 import {
   formatPreflight,
   parsePreflightArgs,
-  preflightDiffSelector,
+  readWorktreeDiff,
   runPreflight,
   usableRef,
 } from "./preflight.mjs";
@@ -48,7 +48,7 @@ const SCOPE_DESC =
 // as an option (`--output=<file>` writes a file from a read-only tool).
 const RANGE_REF_ERROR = "Rejected: scope=range needs a ref that does not start with '-'.";
 const PREFLIGHT_SCOPE_DESC =
-  "What to inspect: worktree (default, unstaged), staged, or range (a ref through the worktree).";
+  "What to inspect: worktree (default: staged, unstaged and new untracked files, against HEAD), staged (index only), or range (everything since a ref, untracked files included).";
 
 /** git, with a failure returned as null rather than thrown into a tool call. */
 async function git(pi: ExtensionAPI, cwd: string, args: string[]): Promise<string | null> {
@@ -83,14 +83,16 @@ async function executePreflight(
   scope: "worktree" | "staged" | "range",
   ref?: string,
 ) {
-  const base = preflightDiffSelector(scope, ref);
-  if (!base) {
+  if (scope === "range" && !usableRef(ref)) {
     return { error: RANGE_REF_ERROR };
   }
-  const [diff, files] = await Promise.all([
-    git(pi, cwd, [...base, ...BLAST_DIFF_ARGS]),
-    git(pi, cwd, [...base, "--name-only"]),
-  ]);
+  const [diff, files] =
+    scope === "staged"
+      ? await Promise.all([
+          git(pi, cwd, ["diff", "--cached", ...BLAST_DIFF_ARGS]),
+          git(pi, cwd, ["diff", "--cached", "--name-only"]),
+        ])
+      : await readWorktreeDiff(cwd, scope === "range" ? ref : "HEAD", BLAST_DIFF_ARGS);
   if (diff === null || files === null) {
     return { error: "preflight failed: git could not read the change." };
   }

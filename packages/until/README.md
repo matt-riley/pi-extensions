@@ -139,12 +139,17 @@ does not stop the loop, like the TSV log.
 
 ### After a compaction
 
-Compaction can fold the kickoff message away. When pi fires `session_compact`
-while a loop is running, `/climb` adds a short reminder to the next message it
-sends the agent: the attempt count, best and target, and the paths of the plan
-file and the log to read before the next change. It is sent once per
-compaction. Nothing in pi-safe-compact changes: it has no hook for another
-extension's state, and packages do not import each other. If a compaction
+Compaction can fold the kickoff message away. While a loop is running, `/climb`
+adds a short reminder to the next message it sends the agent: the attempt count,
+best and target, and the paths of the plan file and the log to read before the
+next change. It learns of a compaction two ways. pi's `session_compact` event
+covers manual and native compactions. pi-safe-compact's turn-boundary
+compaction appends its entry to the session and fires no such event, so before
+each attempt `/climb` also looks for compaction entries on the session branch
+(`ctx.sessionManager.getBranch()`) that it has not seen. Entries are tracked by
+id, so a compaction both ways report is reminded once. Compactions already in
+the session when a run starts or resumes are not reminded about. Nothing in
+pi-safe-compact changes: packages do not import each other. If a compaction
 lands mid-run, the reminder arrives at the next settle, not before.
 
 `.pi/runs/` gets a `.gitignore` of `*` when either loop creates it, so the logs

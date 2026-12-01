@@ -55,16 +55,21 @@ export async function revisionSnapshot(cwd) {
  * index is never touched; only loose objects are added to the object store.
  * Two calls return the same id exactly when the trees match. Null outside git.
  */
-export async function workingTree(cwd) {
+export async function workingTree(cwd, env = process.env) {
   const index = path.join(tmpdir(), `pi-tree-${process.pid}-${Date.now()}-${Math.random()}`);
-  const git = async (env, ...args) =>
+  const git = async (gitEnv, ...args) =>
     (
-      await run("git", args, { cwd, env, timeout: 30000, maxBuffer: 8 * 1024 * 1024 })
+      await run("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+        cwd,
+        env: gitEnv,
+        timeout: 30000,
+        maxBuffer: 8 * 1024 * 1024,
+      })
     ).stdout.trim();
-  const scratch = { ...process.env, GIT_INDEX_FILE: index };
+  const scratch = { ...env, GIT_INDEX_FILE: index };
   try {
     // Asked without the override: --git-path answers with GIT_INDEX_FILE when it is set.
-    const real = path.resolve(cwd, await git(process.env, "rev-parse", "--git-path", "index"));
+    const real = path.resolve(cwd, await git(env, "rev-parse", "--git-path", "index"));
     // Starting from the real index keeps its stat cache, so unchanged files are not rehashed.
     try {
       await copyFile(real, index);

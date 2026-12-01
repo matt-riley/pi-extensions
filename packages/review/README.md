@@ -131,8 +131,9 @@ first 25 definitions.
 ## `/preflight` and `change_health`
 
 Read-only pre-flight health check in a single local pass (no edits, no model
-calls). Defaults to `worktree` (unstaged changes) and also accepts `staged` or
-a git ref (`range`):
+calls). Defaults to `worktree`: everything changed since `HEAD`, staged and
+unstaged edits and new untracked files alike (read through a temporary index and object store). `staged` checks only the index, and a git ref (`range`)
+checks everything since that ref, untracked files included:
 
 ```text
 /preflight [worktree|staged|<ref>]
