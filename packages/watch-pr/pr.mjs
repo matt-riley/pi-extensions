@@ -6,6 +6,12 @@
 // deliberately blunt — "ready" means nothing is outstanding on the head SHA
 // named, not that merging is authorised.
 
+import { execFile } from "node:child_process";
+import { promisify, stripVTControlCharacters } from "node:util";
+import { failureLine } from "../../shared/failure-line.mjs";
+import { redactSecrets } from "../../shared/redact.mjs";
+
+const run = promisify(execFile);
 const FAILED_CONCLUSIONS = new Set([
   "FAILURE",
   "TIMED_OUT",
@@ -92,6 +98,76 @@ export function assess({ pr, threads, note }) {
   }
   lines.push("nothing outstanding on this head. This is not authority to merge.");
   return { verdict: "ready", lines };
+}
+
+/** Optional evidence only; never enters assess(). No credential-bearing external URL is fetched. */
+export async function explainFailure({ pr, note }, exec) {
+  const check = pr.statusCheckRollup?.find((c) => checkOutcome(c).outcome === "failed");
+  if (!check) return null;
+  const prefix = `diagnostic for ${checkOutcome(check).name}: `;
+  const missing = prefix + "no usable diagnostic";
+  try {
+    if (note || !pr.headRefOid) return missing;
+    const pull = new URL(pr.url);
+    const repo = pull.pathname.match(/^\/([\w.-]+\/[\w.-]+)\/pull\/\d+\/?$/)?.[1];
+    const link = new URL(check.detailsUrl);
+    if (
+      !repo ||
+      link.origin !== pull.origin ||
+      link.protocol !== "https:" ||
+      link.username ||
+      link.password ||
+      link.search ||
+      link.hash ||
+      !link.pathname.startsWith("/" + repo + "/")
+    )
+      return missing;
+    const path = link.pathname.slice(repo.length + 2);
+    const job = /^actions\/runs\/\d+\/job\/(\d+)$/.exec(path);
+    const id = job?.[1] ?? /^runs\/(\d+)$/.exec(path)?.[1];
+    if (!id) return missing;
+    const api = (endpoint) => exec(["api", "--hostname", pull.host, `repos/${repo}/${endpoint}`]);
+    const info = JSON.parse(await api(`check-runs/${id}`));
+    if (info?.head_sha !== pr.headRefOid) return missing;
+    const annotations = JSON.parse(await api(`check-runs/${id}/annotations?per_page=100`));
+    const a =
+      Array.isArray(annotations) &&
+      annotations.find(
+        (item) =>
+          item?.annotation_level === "failure" &&
+          typeof item.message === "string" &&
+          item.message.trim() &&
+          !/process completed with exit code/i.test(item.message),
+      );
+    let diagnostic;
+    if (a)
+      diagnostic = [[a.path, a.start_line].filter(Boolean).join(":"), a.message]
+        .filter(Boolean)
+        .join(": ");
+    else if (job) diagnostic = failureLine((await api(`actions/jobs/${id}/logs`)) ?? "")?.text;
+    if (!diagnostic) return missing + " (" + link.href + ")";
+    const clean = redactSecrets(stripVTControlCharacters(diagnostic), { maskEmails: true }).value;
+    return (
+      prefix +
+      JSON.stringify(clean.replace(/\s+/g, " ").trim().slice(0, 500)) +
+      " (" +
+      link.href +
+      ")"
+    );
+  } catch {
+    return missing;
+  }
+}
+
+export function diagnosticReader(cwd, signal) {
+  return async (args) => {
+    try {
+      return (await run("gh", args, { cwd, signal, timeout: 10_000, maxBuffer: 1024 * 1024 }))
+        .stdout;
+    } catch {
+      return null;
+    }
+  };
 }
 
 /** exec(args) resolves to gh's stdout, or null on a non-zero exit. */
