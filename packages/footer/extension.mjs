@@ -2,7 +2,14 @@
 // `piTui` is pi-tui's `{ visibleWidth, truncateToWidth }`, injected by index.ts.
 import { basename } from "node:path";
 import { summarizeUsage } from "./usage.mjs";
-import { fmtCost, fmtTokens, workLabel, workspaceLine } from "./workspace.mjs";
+import {
+  activeStatuses,
+  cappedContextPercent,
+  fmtCost,
+  fmtTokens,
+  workLabel,
+  workspaceLine,
+} from "./workspace.mjs";
 
 export function installFooter(pi, piTui) {
   let enabled = true;
@@ -27,7 +34,8 @@ export function installFooter(pi, piTui) {
   pi.registerCommand("footer", {
     description: "Toggle the personal footer, or /footer details for usage and extension status",
     handler: async (args, ctx) => {
-      if (args.trim() === "details") {
+      const subcommand = (args ?? "").trim();
+      if (subcommand === "details") {
         // One definition of "usage" for /usage and /footer details: these are
         // the per-model rows summarizeUsage already validated and grouped.
         const report = summarizeUsage(ctx.sessionManager?.getBranch?.() ?? []);
@@ -47,6 +55,10 @@ export function installFooter(pi, piTui) {
             "\n/session for native session details.",
           "info",
         );
+        return;
+      }
+      if (subcommand) {
+        ctx.ui?.notify?.("Usage: /footer [details]", "warning");
         return;
       }
       enabled = !enabled;
@@ -81,15 +93,18 @@ export function installFooter(pi, piTui) {
         render(width) {
           const statuses = footerData.getExtensionStatuses?.() ?? new Map();
           const model = ctx.model;
+          const contextUsage = ctx.getContextUsage?.();
           return [
             workspaceLine(
               {
                 project: basename(ctx.cwd || process.cwd()),
                 branch: footerData.getGitBranch?.(),
                 state: workLabel(ctx.isIdle ? !ctx.isIdle() : false, statuses),
+                statuses: activeStatuses(statuses),
                 model: model?.id ? (model.provider ? model.provider + "/" : "") + model.id : "",
                 level: ctx.thinkingLevel,
-                percent: ctx.getContextUsage?.()?.percent,
+                percent: contextUsage?.percent,
+                cappedPercent: cappedContextPercent(contextUsage),
                 savedDraft: statuses.has("workbench"),
               },
               width,
