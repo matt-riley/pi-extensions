@@ -168,10 +168,13 @@ test("optional failure evidence prefers a head-matched annotation and otherwise 
     });
     assert.ok(result.includes(expected), result);
     assert.equal(calls.length, count);
-    assert.ok(
-      calls.every((args) => args.includes("github.com") && args.at(-1).startsWith("repos/o/r/")),
+    assert.deepEqual(
+      calls,
+      ["check-runs/34", "check-runs/34/annotations?per_page=100", "actions/jobs/34/logs"]
+        .slice(0, count)
+        .map((path) => ["api", "--hostname", "github.com", "repos/o/r/" + path]),
     );
-    if (count > 1) assert.ok(result.includes(link));
+    if (count > 1) assert.equal(result.split(" (").at(-1), link + ")");
     assert.deepEqual(assess(snapshot), before);
   }
 });
