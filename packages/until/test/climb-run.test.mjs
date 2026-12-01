@@ -326,6 +326,63 @@ test("after a compaction the next message to the agent points at the plan file, 
   assert.doesNotMatch(second.entries.at(-1).content, /is still running/);
 });
 
+/** A session whose branch the test can add compaction entries to, as Pi's own turn-boundary compaction does. */
+function withBranch(h) {
+  const branch = [{ type: "message", id: "m1" }];
+  h.ctx.sessionManager = { getBranch: () => [...branch] };
+  return (id) => branch.push({ type: "compaction", id, summary: "s" });
+}
+
+const reminders = (message) =>
+  (message.entries.at(-1).content.match(/is still running/g) ?? []).length;
+
+test("a compaction that never fires session_compact is still noticed before the next attempt", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better, ...[39, 41, 43].map(metric)],
+    trees: ["t0", "t1", "t2"],
+  });
+  const compact = withBranch(h);
+  await h.start("--target 20 --gate GATE METRIC");
+  compact("c1"); // safe-compact's turn-boundary route appends the entry and emits no session_compact
+  const first = await h.settle();
+  const content = first.entries.at(-1).content;
+  assert.ok(content.startsWith("/climb is still running: attempt 0/20"));
+  assert.ok(content.includes(h.planFile()));
+  assert.match(content, /\/climb attempt 1\/20: kept/);
+  assert.equal(reminders(await h.settle()), 0);
+});
+
+test("a compaction both routes report is reminded once, whichever route is first", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better, ...[39, 41, 43].map(metric), ...[38, 40, 42].map(metric)],
+    trees: ["t0", "t1", "t2", "t3"],
+  });
+  const compact = withBranch(h);
+  await h.start("--target 20 --gate GATE METRIC");
+
+  compact("c1");
+  await h.handlers.session_compact({ compactionEntry: { id: "c1" } }, h.ctx);
+  assert.equal(reminders(await h.settle()), 1); // event first, then the branch scan: same entry
+
+  compact("c2");
+  assert.equal(reminders(await h.settle()), 1); // the scan first...
+  await h.handlers.session_compact({ compactionEntry: { id: "c2" } }, h.ctx); // ...then the event
+  assert.equal(reminders(await h.settle()), 0);
+});
+
+test("a compaction already in the session when the loop starts is not reminded", async (t) => {
+  const h = harness(t, {
+    metrics: [...baseline, ...better, ...[39, 41, 43].map(metric)],
+    trees: ["t0", "t1", "t2"],
+  });
+  const compact = withBranch(h);
+  compact("old");
+  await h.start("--target 20 --gate GATE METRIC");
+  assert.equal(reminders(await h.settle()), 0);
+  compact("new");
+  assert.equal(reminders(await h.settle()), 1);
+});
+
 test("a compaction with no loop running adds nothing", async (t) => {
   const h = harness(t, { metrics: [...baseline], trees: ["t0"] });
   await h.handlers.session_compact({}, h.ctx);

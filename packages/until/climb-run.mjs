@@ -46,6 +46,9 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
   let lastText = "";
   let reminder;
   let planWarned = false;
+  // Compaction entries already accounted for, by id, so one compaction is
+  // reminded about once however many routes report it.
+  const seenCompactions = new Set();
   const exec = (cmd, args, opts) => pi.exec(cmd, args, opts);
 
   /** The plan is a record for resuming, like the log: a failed write warns once and never stops the loop. */
@@ -76,6 +79,27 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
   const syncFlags = () => {
     setLoopActive("climb", Boolean(loop));
     setClimbAwaitingRevert(Boolean(loop?.awaitingRevert));
+  };
+
+  /** The ids of the compaction entries on the session's active branch; none when it cannot be read. */
+  const branchCompactions = (ctx) => {
+    try {
+      const branch = ctx?.sessionManager?.getBranch?.() ?? [];
+      return branch.filter((entry) => entry?.type === "compaction").map((entry) => entry.id);
+    } catch {
+      return [];
+    }
+  };
+
+  /** Count the compactions not seen before, and remember them. `reported` is an id an event named. */
+  const takeNewCompactions = (ctx, reported) => {
+    let fresh = 0;
+    for (const id of [...branchCompactions(ctx), ...(reported === undefined ? [] : [reported])]) {
+      if (seenCompactions.has(id)) continue;
+      seenCompactions.add(id);
+      fresh += 1;
+    }
+    return fresh;
   };
 
   /** Carry out a transition's effects. Returns the message to send, if it has one. */
@@ -113,14 +137,21 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
   pi.on("session_start", (_event, ctx) => {
     apply(step(loop, { type: "session_reset" }), ctx);
     loop = undefined;
+    seenCompactions.clear();
     syncFlags();
     ctx.ui?.setStatus?.(STATUS_ID, undefined);
   });
 
-  // Compaction can fold the kickoff away. pi-safe-compact has no hook for another
-  // extension's state, so the run's plan file is named again in the next message
-  // the loop sends the agent.
-  pi.on("session_compact", (_event, ctx) => {
+  // Compaction can fold the kickoff away. The run's plan file is named again in
+  // the next message the loop sends the agent. Two routes report a compaction:
+  // pi's session_compact event (a manual or native one, which names its entry),
+  // and the entry itself on the session branch, found before each attempt.
+  // pi-safe-compact's turn-boundary route appends the entry and emits no event,
+  // so the branch is the only place it shows. An entry is reminded about once.
+  pi.on("session_compact", (event, ctx) => {
+    const id = event?.compactionEntry?.id;
+    if (id !== undefined && seenCompactions.has(id)) return;
+    takeNewCompactions(ctx, id);
     apply(step(loop, { type: "compacted" }), ctx);
   });
 
@@ -132,6 +163,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
 
   pi.on("agent_before_settle", async (event, ctx) => {
     if (!loop) return;
+    if (takeNewCompactions(ctx) > 0) apply(step(loop, { type: "compacted" }), ctx);
     const current = loop;
     const cwd = ctx.cwd ?? process.cwd();
     const tree = event?.outcome === "completed" ? await treeId(cwd) : undefined;
@@ -190,6 +222,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
           return;
         }
         const tree = await treeId(cwd);
+        takeNewCompactions(ctx); // earlier compactions are not this run's to be reminded about
         const out = apply(
           step(loop, {
             type: "resume",
@@ -232,6 +265,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
         ctx.ui?.notify?.(`climb: cannot write the log: ${String(error)}`, "error");
         return;
       }
+      takeNewCompactions(ctx);
       const out = apply(
         step(undefined, {
           type: "start",
