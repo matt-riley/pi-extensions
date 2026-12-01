@@ -7,6 +7,7 @@ import {
   fmtBytes,
   formatDefinitions,
   formatOutline,
+  formatReferences,
   formatRepoMap,
   formatSearchHits,
   frameHit,
@@ -303,4 +304,24 @@ test("hits whose context was cut for length are counted at the end", () => {
     contextOmitted: 3,
   });
   assert.match(text, /context left out for 3 hits/);
+});
+
+test("formatReferences renders importers, aliases, call sites, and truncation", () => {
+  const text = formatReferences({
+    symbol: "compute",
+    file: "src/core.ts",
+    importers: [
+      { rel: "src/app.ts", kind: "import", line: 1, via: "src/barrel.ts", aliases: ["calc"] },
+    ],
+    references: [{ rel: "src/app.ts", line: 4, text: "return calc(1);", alias: "calc" }],
+    truncated: true,
+    note: null,
+  });
+  assert.match(text, /# find_references "compute" in src\/core\.ts/);
+  assert.match(text, /## Importers \(1\)/);
+  assert.match(text, /src\/app\.ts:1  \(import, via src\/barrel\.ts, as calc\)/);
+  assert.match(text, /## References \(1\)/);
+  assert.match(text, /src\/app\.ts:4  \(as calc\)/);
+  assert.match(text, /  return calc\(1\);/);
+  assert.match(text, /results capped/);
 });
