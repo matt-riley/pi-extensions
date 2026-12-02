@@ -1,0 +1,274 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import test from "node:test";
+import { saveResponse } from "../response.mjs";
+import { installReviewView, reviewRows, reviewPage } from "../view.mjs";
+
+test("report groups matched evidence by file and escapes finding text", () => {
+  const rows = reviewRows(
+    { kept: [{ index: 0, text: "<script>", quote: { quotes: ["load(key)"] } }], dropped: [] },
+    "diff --git a/cache.ts b/cache.ts\n+++ b/cache.ts\n+load(key)",
+  );
+  assert.equal(rows[0].file, "cache.ts");
+  const html = reviewPage(rows, false);
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /<pre>load\(key\)<\/pre>/);
+});
+
+async function openView(mode, branch = [], commandName = "view") {
+  let handle, serve, url;
+  let draft = "Existing note";
+  const sent = [];
+  const pi = {
+    sendUserMessage(text, options) {
+      sent.push({ text, options });
+    },
+    on() {},
+    registerCommand(name, command) {
+      if (name === commandName) handle = command.handler;
+    },
+    exec(bin, args) {
+      assert.equal(bin, "terminal-browser");
+      assert.deepEqual(args.slice(2), ["--split", "right", "--no-merge"]);
+      url = new URL(args[1]);
+      return { code: 0 };
+    },
+  };
+  installReviewView(pi, (callback) => {
+    serve = callback;
+    return {
+      once() {},
+      listen(_port, host, ready) {
+        assert.equal(host, "127.0.0.1");
+        ready();
+      },
+      address: () => ({ port: 4000 }),
+    };
+  });
+  await handle(mode, {
+    sessionManager: { getBranch: () => branch },
+    hasUI: true,
+    ui: {
+      getEditorText: () => draft,
+      setEditorText: (text) => {
+        draft = text;
+      },
+    },
+  });
+  async function request(method, origin, body, suffix = "") {
+    const req = Object.assign(Readable.from([body]), {
+      url: url.pathname + suffix,
+      method,
+      headers: { host: url.host, origin },
+    });
+    const res = {
+      code: 200,
+      setHeader() {},
+      writeHead(code) {
+        this.code = code;
+        return this;
+      },
+      end(content) {
+        this.body = content;
+      },
+    };
+    await serve(req, res);
+    return res;
+  }
+  return {
+    draft: () => draft,
+    sent,
+    get: (suffix) => request("GET", url.origin, "", suffix),
+    submit: async (body, origin = url.origin) => (await request("POST", origin, body)).code,
+  };
+}
+
+test("two selections return to the editor once, preserving the current draft", async () => {
+  const view = await openView("demo");
+  const submit = (origin) => view.submit("id=2&id=1", origin);
+  assert.equal(await submit("http://other.example"), 403);
+  assert.equal(await submit(), 200);
+  assert.match(view.draft(), /^Existing note\n\nDiscuss these sample findings:/);
+  assert.match(view.draft(), /#1 \[src\/cache.ts\].*\n- #2 \[src\/cache.ts\]/);
+  assert.equal(await submit(), 409);
+});
+
+for (const layout of ["table", "cards"]) {
+  test(`design comparison renders ${layout} and drafts the chosen option`, async () => {
+    const data = {
+      question: "How to deliver events?",
+      layout,
+      options: [
+        { name: "Polling", benefit: "Easy to deploy", cost: "Idle requests" },
+        { name: "SSE", benefit: "Low latency", cost: "Long connections" },
+      ],
+    };
+    const branch = [{ id: "a", type: "custom", customType: "design-comparison", data }];
+    const view = await openView("compare", branch);
+    const { body } = await view.get();
+    assert.match(body, layout === "table" ? /Table\(/ : /Card\(/);
+    assert.match(body, /openui-bundle.min.js/);
+    assert.equal(await view.submit("id=1&id=2"), 400);
+    assert.equal(await view.submit("id=2"), 200);
+    assert.match(view.draft(), /Existing note\n\nPlan the first implementation slice for “SSE”/);
+    assert.doesNotMatch(view.draft(), /Polling/);
+    const stale = await openView("compare", branch);
+    branch.push({ ...branch[0], id: "new" });
+    assert.equal(await stale.submit("id=1"), 409);
+  });
+}
+
+test("latest and explicit commands route independently on a mixed branch", async () => {
+  const review = {
+    type: "custom",
+    id: "r",
+    customType: "review-view",
+    data: { rows: [{ id: 1, file: "jobs.ts", text: "Old review", evidence: [] }] },
+  };
+  const design = {
+    type: "custom",
+    id: "d",
+    customType: "design-comparison",
+    data: {
+      question: "Polling or SSE?",
+      layout: "table",
+      options: [{ name: "SSE", benefit: "Push", cost: "Connection" }],
+    },
+  };
+  const branch = [review, design];
+  const latest = await openView("", branch);
+  assert.match((await latest.get()).body, /<title>Polling or SSE[?]<\/title>/);
+  branch.push({ ...review, id: "new" });
+  for (const [mode, command, title] of [
+    ["", "view", "Review findings"],
+    ["compare", "view", "Polling or SSE?"],
+    ["", "view-design", "Polling or SSE?"],
+    ["review", "view", "Review findings"],
+  ]) {
+    const pane = await openView(mode, branch, command);
+    assert.ok((await pane.get()).body.includes("<title>" + title + "</title>"));
+  }
+});
+
+test("a composed response survives resume, renders offline, and drafts a chosen follow-up", async () => {
+  const entries = [];
+  const pi = {
+    appendEntry(customType, data) {
+      entries.push({ id: "answer", type: "custom", customType, data });
+    },
+  };
+  const data = {
+    title: "Recover a task",
+    blocks: [
+      { kind: "text", heading: "Ownership", items: ["One worker owns the lease."] },
+      { kind: "steps", heading: "Recovery", items: ["Read the checkpoint.", "Acquire the lease."] },
+      {
+        kind: "table",
+        heading: "States",
+        columns: ["State", "Action"],
+        rows: [["<ready>", "Resume"]],
+      },
+    ],
+    followups: ["Show the restart test."],
+  };
+  const result = saveResponse(pi, data);
+  assert.match(result.content[0].text, /Read the checkpoint/);
+  const view = await openView("", JSON.parse(JSON.stringify(entries)));
+  const html = (await view.get()).body;
+  assert.match(html, /<td>&lt;ready&gt;<\/td>/);
+  assert.match(html, /<p>2\. Acquire the lease\.<\/p>/);
+  assert.match(html, /Draft follow-up in Pi/);
+  assert.equal(await view.submit("id=1"), 200);
+  assert.match(
+    view.draft(),
+    /Existing note\n\nRegarding “Recover a task”: Show the restart test\./,
+  );
+  const readOnly = await openView("response", [
+    { ...entries[0], data: { ...data, followups: [] } },
+  ]);
+  assert.doesNotMatch((await readOnly.get()).body, /<button>/);
+  const malformed = saveResponse(pi, {
+    ...data,
+    blocks: [{ ...data.blocks[2], rows: [["short"]] }],
+  });
+  assert.equal(malformed.isError, true);
+  assert.equal(entries.length, 1);
+});
+
+test("five prototypes keep their exact previews across resume and send one choice with its note", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pi-prototype-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const entries = [];
+  const prototypes = Array.from({ length: 5 }, (_, i) => ({
+    file: `site-${i + 1}.html`,
+    name: `Design ${i + 1}`,
+  }));
+  for (const p of prototypes)
+    writeFileSync(
+      join(root, p.file),
+      `<button onclick="this.textContent='Added'">${p.name}</button>`,
+    );
+  const pi = {
+    appendEntry(customType, data) {
+      entries.push({ id: "gallery", type: "custom", customType, data });
+    },
+  };
+  const data = { title: "Shop", blocks: [], prototypes };
+  assert.equal(saveResponse(pi, data, root).isError, undefined);
+  writeFileSync(join(root, "site-3.html"), "later edit");
+  const view = await openView("response", JSON.parse(JSON.stringify(entries)));
+  const html = (await view.get()).body;
+  assert.equal((html.match(/<iframe /g) ?? []).length, 5);
+  assert.match(html, /sandbox="allow-scripts"/);
+  assert.match((await view.get("/prototype/3")).body, /onclick=.*Design 3/);
+  assert.equal((await view.get("/prototype/6")).code, 404);
+  assert.equal(await view.submit("id=1&id=2"), 400);
+  assert.equal(await view.submit("id=3&note=Use+the+header+from+1"), 200);
+  assert.equal(await view.submit("id=2"), 409);
+  assert.equal(view.sent.length, 1);
+  assert.equal(view.sent[0].options.deliverAs, "followUp");
+  assert.match(view.sent[0].text, /prototype 3.*Design 3/s);
+  assert.match(view.sent[0].text, /site-3\.html \(SHA-256 [a-f0-9]{64}/);
+  assert.match(view.sent[0].text, /Use the header from 1/);
+  assert.equal(view.draft(), "Existing note");
+  assert.equal(
+    saveResponse(pi, { ...data, prototypes: [{ file: "missing.html", name: "Missing" }] }, root)
+      .isError,
+    true,
+  );
+  assert.equal(entries.length, 1);
+});
+
+test("research charts preserve units and source alongside directed architecture diagrams", async () => {
+  const data = {
+    title: "Research",
+    blocks: [
+      {
+        kind: "diagram",
+        heading: "Dispatch",
+        edges: [{ from: "Queue", to: "Worker", label: "delivers task" }],
+      },
+      {
+        kind: "chart",
+        heading: "Latency",
+        unit: "ms",
+        source: "Benchmark A",
+        points: [
+          { label: "Warm", value: 8 },
+          { label: "Cold", value: 23 },
+        ],
+      },
+    ],
+  };
+  const view = await openView("response", [
+    { id: "research", type: "custom", customType: "interactive-response", data },
+  ]);
+  const html = (await view.get()).body;
+  assert.ok(html.indexOf("<svg") < html.indexOf("BarChart("));
+  assert.match(html, /Queue → Worker · delivers task/);
+  assert.match(html, /Warm: 8 ms/);
+  assert.match(html, /Benchmark A/);
+});

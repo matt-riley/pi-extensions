@@ -32,6 +32,8 @@ export const OWNED_TOOL_NAMES = new Set([
   "web_answer",
   "batch_web_fetch",
   "lint_change",
+  "present_response",
+  "compare_designs",
   "verify_findings",
   "blast_radius",
   "watch_pr",

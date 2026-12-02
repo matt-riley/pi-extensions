@@ -32,6 +32,14 @@ const EXPECTED = new Map([
   ["web_answer", { annotations: OPEN_READ, deferred: true }],
   ["batch_web_fetch", { annotations: OPEN_READ, deferred: true }],
   ["lint_change", { annotations: OPEN_READ, deferred: true }],
+  [
+    "present_response",
+    {
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      deferred: false,
+    },
+  ],
+  ["compare_designs", { annotations: LOCAL_READ, deferred: true }],
   ["verify_findings", { annotations: OPEN_READ, deferred: true }],
   ["blast_radius", { annotations: LOCAL_READ, deferred: true }],
   ["watch_pr", { annotations: OPEN_READ, deferred: true }],

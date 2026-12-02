@@ -4,11 +4,10 @@ Get a second look at a change: check it against the repository's preferences,
 find callers it might affect, and filter review findings that the diff does not
 support.
 
-There are five on-demand tools and two commands. `lint_change` and
+There are seven on-demand tools and five commands. `lint_change` and
 `verify_findings` use TypeSafe judgments; `blast_radius` and `change_health`
 search locally without a model call; `rerun_findings` reruns an adversary's
-repro commands. All five tools are deferred until tool search loads them, and
-none blocks a tool call. `/rules add` checks a new rule against built-in and
+repro commands. `compare_designs` saves a comparison for `/view-design`. Pi offers `present_response` directly to the model. Tool search loads the six review and comparison tools on demand. `/rules add` checks a new rule against built-in and
 user rules before writing `.agents/rules/<name>.md`; `/preflight` runs the
 same read-only checklist as `change_health`.
 
@@ -214,3 +213,44 @@ duplicate checks (stubbed Jev), and the rerun's keep/drop rules with a real
 shell behind a stubbed bash tool. The network is stubbed;
 `scripts/jev-questions.test.mjs` drives the question sets through the
 production validators.
+
+## Interactive review pane
+
+Run `/view demo` to try two sample findings without a provider call. After a
+`verify_findings` run, `/view review` opens the latest findings saved on the current
+branch. Select findings and use **Discuss selected in Pi** to append them to
+the current editor draft. Tab moves between controls and Space selects a box.
+
+This fixed HTML prototype requires `terminal-browser` on PATH and a terminal
+that supports its right-hand split. Pi serves the page on loopback until you
+reopen the view or leave the session. Run the viewer and Pi on the same host.
+
+For a design comparison, ask Pi to use `compare_designs` with two to four
+approaches. The model chooses a table or cards and supplies the benefits and
+trade-offs. Plain `/view` opens whichever was saved last, a comparison or a review.
+Open `/view-design` (or `/view compare`), choose one approach, and press **Plan the
+first slice** to draft a follow-up. Each branch remembers its latest comparison.
+This pane loads the OpenUI 0.2.4 browser bundle and stylesheet from jsDelivr.
+If offline, expand each option’s trade-offs and use the same selection form.
+
+### Interactive responses
+
+The model can open an interactive answer during an ordinary conversation when a comparison or choice warrants it. With the router enabled, Jev can recommend a pane or a conversation reply for this turn. It shares the task-type request when one is already due. On other eligible turns it makes one presentation judgment. An uncertain or unavailable judge leaves the choice to the model. Use `/present <question>` to request one explicitly. For example, try
+`/present Explain how a durable task resumes after a crash. Include the recovery steps and two follow-up questions.`
+In the Pi TUI, the response opens automatically in a terminal-browser split once
+saved. Choose a follow-up to draft it in Pi. Use `/view response` to reopen it. Plain `/view` opens the latest saved pane of any kind.
+The model can combine paragraphs, numbered steps and tables. The page also
+contains a local HTML rendering for use when OpenUI’s CDN is unavailable.
+
+Ask for website prototypes in ordinary language. Pi can write up to eight distinct
+self-contained HTML files, then present the actual pages in one gallery. Each
+preview supports inline styles, inline scripts and embedded images. **Full size**
+expands that preview in the pane. Select a design, optionally add a note, and
+press **Use selected prototype** to send the choice to Pi. The message identifies
+the workspace-relative filename and SHA-256 of the previewed bytes. The session
+keeps a snapshot so a resumed gallery shows what you originally compared.
+Selection records a preference. Pi continues building when the original task
+already called for implementation.
+
+Research answers can mix sourced bar charts, directed architecture diagrams,
+text, tables and steps. Each chart carries its unit, values and source.
