@@ -59,6 +59,7 @@ import {
   NO_PLAYBOOK,
   taskTypeFromAnswer,
 } from "./playbook.mjs";
+import { presentationGuidance, presentationQuestion } from "./presentation.mjs";
 import { createPlaybookPin } from "./playbook-pin.mjs";
 import {
   buildDifficultyState,
@@ -188,6 +189,7 @@ export default function piRouterExtension(
       .trim()
       .toLowerCase() !== "prompt";
 
+  const presentationEnabled = !flagOff(process.env?.PI_ROUTER_PRESENTATION);
   const playbooksEnabled = !flagOff(process.env?.PI_ROUTER_PLAYBOOKS);
 
   const config = {
@@ -641,7 +643,15 @@ export default function piRouterExtension(
     // skips the judgment, and never applies in a subagent child.
     const pin: string | undefined = isSubagentChild ? undefined : playbookPin.pinned;
 
-    if (pin !== undefined || (config.enabled && playbooksEnabled && !isSubagentChild)) {
+    const judgePresentation =
+      config.enabled &&
+      presentationEnabled &&
+      !isSubagentChild &&
+      ctx.mode === "tui" &&
+      pi.getActiveTools?.().includes("present_response");
+    const usePlaybook =
+      pin !== undefined || (config.enabled && playbooksEnabled && !isSubagentChild);
+    if (usePlaybook || judgePresentation) {
       const epoch = generation;
       const prompt = String(event?.prompt ?? "")
         .trim()
@@ -666,31 +676,37 @@ export default function piRouterExtension(
         baseline: stuckBaseline(ctx),
       });
 
-      if (boundary.route || playbook === undefined) {
-        const routing = config.enabled && modelKey(ctx?.model ?? null) === VIRTUAL_KEY;
-        let type = pin ?? NO_PLAYBOOK;
-        if (pin === undefined)
-          try {
-            const result = await judge({
-              state: buildDifficultyState({
-                prompt,
-                window: shareWindow ? history : [],
-                cwd: ctx?.cwd,
-              }),
-              questions: {
-                task_type: buildTaskTypeQuestion(),
-                ...(routing && !forcedPending ? buildDifficultyQuestions() : {}),
-              },
-              signal: AbortSignal.timeout(Math.min(config.timeoutMs, PLAYBOOK_TIMEOUT_MS)),
-            });
-            if (!config.enabled || epoch !== generation) return;
-            type = taskTypeFromAnswer(result?.answers?.task_type);
-            if (routing && result?.answers && !forcedPending)
-              pending = { prompt, answers: result.answers };
-          } catch {
-            // Judge unavailable: no playbook for this task, and no retry until the next one.
-          }
-        if (pin === undefined && (!config.enabled || epoch !== generation)) return;
+      const refresh = usePlaybook && (boundary.route || playbook === undefined);
+      const judgeTask = refresh && pin === undefined;
+      const judgeDifficulty =
+        judgeTask && !forcedPending && modelKey(ctx?.model ?? null) === VIRTUAL_KEY;
+      let type = pin ?? NO_PLAYBOOK;
+      if (judgeTask || judgePresentation) {
+        try {
+          const result = await judge({
+            state: buildDifficultyState({
+              prompt,
+              window: shareWindow ? history : [],
+              cwd: ctx?.cwd,
+            }),
+            questions: {
+              ...(judgeTask ? { task_type: buildTaskTypeQuestion() } : {}),
+              ...(judgeDifficulty ? buildDifficultyQuestions() : {}),
+              ...(judgePresentation ? { presentation: presentationQuestion } : {}),
+            },
+            signal: AbortSignal.timeout(Math.min(config.timeoutMs, PLAYBOOK_TIMEOUT_MS)),
+          });
+          if (!config.enabled || epoch !== generation) return;
+          if (judgeTask) type = taskTypeFromAnswer(result?.answers?.task_type);
+          if (judgeDifficulty && result?.answers) pending = { prompt, answers: result.answers };
+          const guidance = judgePresentation && presentationGuidance(result?.answers?.presentation);
+          if (guidance) event.systemPromptOptions.sections.router_presentation = guidance;
+        } catch {
+          // Missing judgments leave presentation to the model and task type at its default.
+        }
+        if (!config.enabled || epoch !== generation) return;
+      }
+      if (refresh) {
         playbook = { type, text: loadPlaybook(type) };
         try {
           const how = pin === undefined ? {} : { pinned: true };
@@ -707,7 +723,8 @@ export default function piRouterExtension(
       }
 
       // Pi 1.2+: a prompt section, not a full `systemPrompt` replacement.
-      if (playbook?.text) event.systemPromptOptions.sections.router_playbook = playbook.text;
+      if (usePlaybook && playbook?.text)
+        event.systemPromptOptions.sections.router_playbook = playbook.text;
     }
 
     runShadowLog(event, ctx);

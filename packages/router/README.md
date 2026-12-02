@@ -176,6 +176,7 @@ pattern that names its provider is taken literally, and non-GPT patterns
 | `PI_ROUTER_FRONTIER_THRESHOLD` | `2.5` | rating at or above which the target is the frontier tier rather than mid (the two thresholds are ordered, so the lower starts mid and the higher starts frontier) |
 | `PI_ROUTER_TIMEOUT_MS` | `4000` | judgement deadline, after which the model is left alone |
 | `PI_ROUTER_SHARE` | `window` | `prompt` sends only the prompt to the judge, no conversation |
+| `PI_ROUTER_PRESENTATION` | unset (on) | In the TUI, judge whether this user prompt benefits from a pane when `present_response` is active. Set to `off` to leave the choice entirely to the model. |
 | `PI_ROUTER_PLAYBOOKS` | unset (on) | `off` stops the task-type judgement and judged playbook injection; a `/playbook` pin still applies |
 | `PI_ROUTER_STUCK_BASELINE` | unset (on) | `off` / `0` / `false` / `no` keeps the fixed two-failure stuck rule and stops updating `router-turn-baseline.json` |
 
