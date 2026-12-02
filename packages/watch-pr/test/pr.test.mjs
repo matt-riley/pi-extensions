@@ -20,7 +20,7 @@ const pr = (over = {}) => ({
 const run = (name, status, conclusion) => ({ __typename: "CheckRun", name, status, conclusion });
 
 test("checkOutcome reads check runs and commit statuses", () => {
-  assert.equal(checkOutcome(run("a", "COMPLETED", "SKIPPED")).outcome, "passed");
+  assert.equal(checkOutcome(run("a", "COMPLETED", "SKIPPED")).outcome, "skipped");
   assert.equal(checkOutcome(run("a", "IN_PROGRESS")).outcome, "pending");
   assert.equal(checkOutcome(run("a", "COMPLETED", "TIMED_OUT")).outcome, "failed");
   assert.equal(
@@ -31,6 +31,24 @@ test("checkOutcome reads check runs and commit statuses", () => {
     checkOutcome({ __typename: "StatusContext", context: "s", state: "PENDING" }).outcome,
     "pending",
   );
+});
+
+test("skipped and neutral checks are nonblocking but never counted as passes", () => {
+  for (const [conclusions, summary] of [
+    [["SKIPPED"], "0 passed, 1 skipped, 0 neutral"],
+    [["NEUTRAL"], "0 passed, 0 skipped, 1 neutral"],
+    [["SUCCESS", "SKIPPED", "NEUTRAL"], "1 passed, 1 skipped, 1 neutral"],
+  ]) {
+    const out = assess({
+      pr: pr({ statusCheckRollup: conclusions.map((c) => run(c, "COMPLETED", c)) }),
+      threads: [],
+    });
+    assert.equal(out.verdict, "ready");
+    assert.ok(
+      out.lines.some((line) => line.startsWith("checks: " + summary)),
+      out.lines.join("\n"),
+    );
+  }
 });
 
 test("a clean PR is ready and says it is not a merge grant", () => {

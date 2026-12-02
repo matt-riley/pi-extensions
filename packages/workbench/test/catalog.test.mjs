@@ -19,6 +19,30 @@ test("command search matches intent, requires every word, and discovers loaded p
   );
 });
 
+test("intent searches offer safe inspection first and distinguish three ways to return", async () => {
+  const { commandCatalog, searchItems } = await import("../catalog.mjs");
+  const items = commandCatalog([
+    { name: "undo", source: "extension" },
+    { name: "diff-turn", source: "extension" },
+    { name: "handoff", source: "prompt" },
+    { name: "catchup", source: "prompt" },
+  ]);
+  assert.deepEqual(
+    searchItems(items, "undo last turn").map((i) => i.command),
+    ["/diff-turn", "/undo"],
+  );
+  assert.deepEqual(
+    searchItems(items, "where did I leave off").map((i) => [i.label, i.command]),
+    [
+      ["Reopen a conversation", "/resume"],
+      ["Catch me up in this session", "/catchup"],
+      ["Resume from a saved handoff", "/handoff resume"],
+    ],
+  );
+  assert.ok(items.some((i) => i.command === "/handoff"));
+  assert.deepEqual(searchItems(commandCatalog([]), "undo last turn"), []);
+});
+
 test("references are plain quoted paths, never auto-expanded attachments or shell commands", async () => {
   const { referenceText } = await import("../catalog.mjs");
   assert.equal(referenceText("/repo", "src/a b.ts", "/repo"), '"src/a b.ts"');

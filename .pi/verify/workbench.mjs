@@ -182,6 +182,10 @@ try {
     "--no-context-files",
     "--no-skills",
     "--no-prompt-templates",
+    "--prompt-template",
+    path.join(root, "prompts/catchup.md"),
+    "--prompt-template",
+    path.join(root, "prompts/handoff.md"),
     "--no-themes",
     "--no-approve",
     "--provider",
@@ -196,6 +200,8 @@ try {
     path.join(root, "packages/workbench/index.ts"),
     "-e",
     footerPath,
+    "-e",
+    path.join(root, "packages/checkpoint/index.ts"),
     "-e",
     path.join(root, "packages/exit/index.ts"),
   );
@@ -221,8 +227,10 @@ try {
   assert.match(screen(), /draft KEEP_ME/);
   shortcut("k");
   await waitFor(/Command centre/);
-  send("previous conversation");
-  await waitFor(/Resume a session/);
+  send("where did I leave off");
+  await waitFor(/Reopen a conversat/);
+  await waitFor(/Catch me up/);
+  await waitFor(/Resume from a saved/);
   key("Enter");
   await waitFor(/Prepared \/resume/);
   assert.match(screen(), /draft saved/);
@@ -277,6 +285,13 @@ try {
   send(":q!");
   key("Enter");
   await waitFor(/Line 25\//);
+  // Neovim can restore the old screen before Pi has reattached input.
+  // An idempotent Home proves the preview is interactive before Escape.
+  for (let i = 0; i < 100 && !/Line 1\//.test(screen()); i++) {
+    key("Home");
+    await delay();
+  }
+  await waitFor(/Line 1\//);
   key("Escape");
   await waitFor(/Changes — read-only/);
   key("Escape");
@@ -291,9 +306,13 @@ try {
   await waitFor(/Did you mean \/exit/);
   assert.match(screen(), /\/eixt/);
   assert.equal(requests, 0, "A mistyped command must not reach a model or execute /exit");
-  await command("/ui previous conversation");
-  await waitFor(/Resume a session/);
-  key("Escape");
+  await command("/ui undo last turn");
+  await waitFor(/Inspect what changed/);
+  await waitFor(/Restore checkpoint/);
+  key("Down");
+  key("Enter");
+  await waitFor(/Prepared \/undo — press Enter to run/);
+  assert.equal(requests, 0);
   console.log("ok: /eixt restored with /exit suggestion; no execution or model request; valid commands still dispatch");
 
   await command("/files");
