@@ -38,6 +38,10 @@ import {
 } from "./preflight.mjs";
 import { installRerun } from "./rerun.mjs";
 
+import { installReviewView, reviewRows } from "./view.mjs";
+
+import { saveResponse } from "./response.mjs";
+
 const GIT_TIMEOUT_MS = 5_000;
 const DIFF_ARGS = ["--no-color", "-U3"];
 const BLAST_DIFF_ARGS = ["--no-color", "-U0", "--src-prefix=a/", "--dst-prefix=b/"];
@@ -112,6 +116,137 @@ async function executePreflight(
 export default function piReviewExtension(pi: ExtensionAPI) {
   bindSystemOne(pi, "review");
   installRerun(pi);
+  const openView = installReviewView(pi);
+  pi.registerCommand("present", {
+    description: "Compose and open an interactive answer (/present <question>)",
+    handler: (args, ctx) => {
+      const question = args.trim();
+      if (!question) {
+        ctx.ui?.notify?.("Usage: /present <question>", "info");
+        return;
+      }
+      pi.sendUserMessage(
+        "Answer this request using the present_response tool. Compose the answer from text, steps or tables. Include follow-up choices when useful. Summarise the result briefly in the conversation.\n\n" +
+          question,
+        { deliverAs: "followUp" },
+      );
+    },
+  });
+  const heading = Type.String({ minLength: 1, maxLength: 180 });
+  const body = Type.String({ minLength: 1, maxLength: 1200 });
+  pi.registerTool({
+    name: "present_response",
+    label: "Present response",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    exposure: "direct",
+    promptSnippet:
+      "Present structured findings or a choice of alternatives in an interactive pane.",
+    promptGuidelines: [
+      "When asked for website prototypes, write a distinct self-contained HTML file per option in the workspace. Include inline CSS and any inline JavaScript needed for requested interactions. Present all options together using prototypes. Wait for selection before implementing a winner.",
+      "For research, use sourced measurements for charts and directed relationships for architecture diagrams when they clarify the answer.",
+      "Use present_response when seeing alternatives together helps the user choose, or when comparing research measurements in a table makes the answer easier to understand. The user can ask in ordinary language.",
+      "For routine implementation requests such as writing a test or fixing a bug, perform the work and report the result in the conversation. Open a pane only when the task calls for a visual comparison or a meaningful choice.",
+    ],
+    description:
+      "Compose an interactive response and open it in a terminal-browser pane in interactive Pi. Mix paragraphs, numbered steps and tables in reading order. Offer optional follow-up prompts the reader can put in the Pi editor.",
+    parameters: Type.Object({
+      title: heading,
+      prototypes: Type.Optional(
+        Type.Array(
+          Type.Object({
+            name: heading,
+            file: Type.String({
+              description: "Workspace-relative path to a self-contained HTML prototype.",
+              minLength: 1,
+              maxLength: 512,
+            }),
+          }),
+          { minItems: 1, maxItems: 8 },
+        ),
+      ),
+      blocks: Type.Array(
+        Type.Union([
+          Type.Object({
+            kind: Type.Union([Type.Literal("text"), Type.Literal("steps")]),
+            heading,
+            items: Type.Array(body, { minItems: 1, maxItems: 12 }),
+          }),
+          Type.Object({
+            kind: Type.Literal("chart"),
+            heading,
+            unit: heading,
+            source: body,
+            points: Type.Array(Type.Object({ label: heading, value: Type.Number() }), {
+              minItems: 1,
+              maxItems: 30,
+            }),
+          }),
+          Type.Object({
+            kind: Type.Literal("diagram"),
+            heading,
+            edges: Type.Array(Type.Object({ from: heading, to: heading, label: heading }), {
+              minItems: 1,
+              maxItems: 12,
+            }),
+          }),
+          Type.Object({
+            kind: Type.Literal("table"),
+            heading,
+            columns: Type.Array(heading, { minItems: 1, maxItems: 6 }),
+            rows: Type.Array(Type.Array(body, { minItems: 1, maxItems: 6 }), {
+              minItems: 1,
+              maxItems: 16,
+            }),
+          }),
+        ]),
+        { maxItems: 8 },
+      ),
+      followups: Type.Optional(Type.Array(heading, { maxItems: 5 })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const result = saveResponse(pi, params, ctx.cwd ?? process.cwd());
+      if (!result.isError && ctx.mode === "tui") await openView("response", ctx);
+      return result;
+    },
+  });
+  pi.registerTool({
+    name: "compare_designs",
+    label: "Compare designs",
+    exposure: "deferred",
+    annotations: LOCAL_READ,
+    description:
+      "Present two to four implementation approaches for an interactive design comparison. Choose a table for short parallel trade-offs or cards for longer explanations. Saves the options for /view-design.",
+    parameters: Type.Object({
+      question: Type.String({ minLength: 1, maxLength: 300 }),
+      layout: Type.Union([Type.Literal("table"), Type.Literal("cards")]),
+      options: Type.Array(
+        Type.Object({
+          name: Type.String({ minLength: 1, maxLength: 120 }),
+          benefit: Type.String({ minLength: 1, maxLength: 800 }),
+          cost: Type.String({ minLength: 1, maxLength: 800 }),
+        }),
+        { minItems: 2, maxItems: 4 },
+      ),
+    }),
+    async execute(_id, params) {
+      pi.appendEntry("design-comparison", params);
+      return {
+        content: [
+          {
+            type: "text",
+            text: [
+              params.question,
+              ...params.options.map(
+                (option: { name: string; benefit: string; cost: string }) =>
+                  `${option.name}: ${option.benefit} Trade-off: ${option.cost}`,
+              ),
+              "Open /view-design to choose an approach.",
+            ].join("\n"),
+          },
+        ],
+      };
+    },
+  });
   pi.registerCommand("rules", {
     description:
       "Add judgement rules under .agents/rules (/rules add compares against existing rules before saving; --scaffold adds a native lint check); /rules scaffold writes a lint-rule scaffold",
@@ -273,6 +408,7 @@ export default function piReviewExtension(pi: ExtensionAPI) {
         };
       }
       const result = await verifyFindings({ findings, diff, signal });
+      pi.appendEntry("review-view", { rows: reviewRows(result, diff) });
       return { content: [{ type: "text", text: formatVerified(result) }] };
     },
   });

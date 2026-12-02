@@ -118,7 +118,7 @@ project-specific skills in that project's `.agents/skills/`.
 | [`pi-router`](./packages/router/README.md) | Route tasks to models, with optional escalation for harder work, and pin a task playbook with `/playbook`. |
 | [`pi-prompt-coach`](./packages/prompt-coach/README.md) | Rewrite a rough request with a hosted model, then check that it still asks for the same thing. |
 | [`pi-subagents`](./packages/subagents/README.md) | Delegate separate tasks to child agents, with live progress and controls; writers can run in parallel, each in its own worktree. Off by default. |
-| [`pi-review`](./packages/review/README.md) | Review a diff, find affected callers, and check whether review findings are supported. |
+| [`pi-review`](./packages/review/README.md) | Review a diff, find affected callers, and open interactive answers, design comparisons or findings in a terminal-browser pane. |
 | [`pi-watch-pr`](./packages/watch-pr/README.md) | Check a pull request's CI, merge state and unresolved reviews in one report. |
 | [`pi-jobs`](./packages/jobs/README.md) | Run background commands, follow their logs, and take over an interactive terminal. |
 | [`pi-workbench`](./packages/workbench/README.md) | Find commands and files, browse changes, and recover a saved prompt draft. |

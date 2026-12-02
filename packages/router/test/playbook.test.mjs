@@ -90,7 +90,7 @@ const user = (text) => ({ role: "user", content: [{ type: "text", text }] });
 const assistant = (text = "done") => ({ role: "assistant", content: [{ type: "text", text }] });
 const LUNA = { provider: "openai-codex", id: "gpt-5.6-luna" };
 
-function harness({ answers, fail = false, selected = null } = {}) {
+function harness({ answers, fail = false, selected = null, mode, tools = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-playbook-"));
   tempDirs.push(dir);
   const handlers = {};
@@ -99,9 +99,11 @@ function harness({ answers, fail = false, selected = null } = {}) {
   const statuses = [];
   const asks = [];
   const notes = [];
+  let sections;
   let virtualModel = null;
   let branch = [];
   const pi = {
+    getActiveTools: () => tools,
     on: (name, fn) => {
       handlers[name] = fn;
     },
@@ -114,6 +116,7 @@ function harness({ answers, fail = false, selected = null } = {}) {
     },
   };
   const ctx = {
+    mode,
     cwd: dir,
     get model() {
       return selected;
@@ -135,6 +138,7 @@ function harness({ answers, fail = false, selected = null } = {}) {
   });
   return {
     asks,
+    presentation: () => sections?.router_presentation,
     command: (args) => commands.route.handler(args, ctx),
     playbook: (args) => commands.playbook.handler(args, ctx),
     sessionStart: () => handlers.session_start({}, ctx),
@@ -153,7 +157,8 @@ function harness({ answers, fail = false, selected = null } = {}) {
         systemPromptOptions: { sections: {} },
       };
       assert.equal(await handlers.before_agent_start(event, ctx), undefined);
-      return event.systemPromptOptions.sections.router_playbook;
+      sections = event.systemPromptOptions.sections;
+      return sections.router_playbook;
     },
     route: (prompt, messages) =>
       virtualModel.route({ reason: "user", thinkingLevel: "medium", messages }, ctx),
@@ -356,4 +361,34 @@ test("/playbook status says how the playbook was chosen, and session start unpin
   h.sessionStart();
   await h.playbook("");
   assert.match(h.notes.at(-1).text, /^playbook: not judged yet \(auto\)/);
+});
+
+test("presentation is batched on a new task and judged afresh on a continuation", async () => {
+  const first = "produce five distinct interactive website prototypes so I can pick one";
+  const h = harness({
+    mode: "tui",
+    tools: ["present_response"],
+    answers: ({ state }) => ({
+      task_type: choice("feature", 0.9),
+      presentation: { type: "noul", noul: state.prompt === first ? 0.96 : 0.04 },
+    }),
+  });
+  await h.start(first);
+  assert.deepEqual(Object.keys(h.asks[0].questions), ["task_type", "presentation"]);
+  assert.match(h.presentation(), /use present_response/);
+  h.setBranch([user(first), assistant("Choose a prototype")]);
+  await h.start("also write its tests");
+  assert.deepEqual(Object.keys(h.asks[1].questions), ["presentation"]);
+  assert.match(h.presentation(), /reply in the conversation/);
+  assert.equal(h.asks.length, 2);
+});
+
+test("an uncertain presentation judgment injects no instruction", async () => {
+  const h = harness({
+    mode: "tui",
+    tools: ["present_response"],
+    answers: () => ({ presentation: { type: "noul", noul: 0.55 } }),
+  });
+  await h.start("compare these");
+  assert.equal(h.presentation(), undefined);
 });

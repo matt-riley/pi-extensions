@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import http from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 
 import {
   createToolRegistry,
@@ -91,4 +93,84 @@ test("/rules scaffold routes to the scaffolder", async () => {
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test("present_response automatically launches the saved answer only in a TUI", async (t) => {
+  const entries = [];
+  const launches = [];
+  const notices = [];
+  const tools = new Map();
+  let serve;
+  const stub = t.mock.method(http, "createServer", (callback) => {
+    serve = callback;
+    return {
+      once() {},
+      listen(_port, _host, ready) {
+        ready();
+      },
+      address: () => ({ port: 4567 }),
+      close() {},
+      closeAllConnections() {},
+    };
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    stub.mock.restore();
+    syncBuiltinESMExports();
+  });
+  extension({
+    on() {},
+    registerCommand() {},
+    registerTool(tool) {
+      tools.set(tool.name, tool);
+    },
+    appendEntry(customType, data) {
+      entries.push({ id: String(entries.length), type: "custom", customType, data });
+    },
+    async exec(bin, args) {
+      assert.equal(entries.at(-1).customType, "interactive-response");
+      launches.push({ bin, args });
+      return { code: 0 };
+    },
+  });
+  const data = {
+    title: "How recovery works",
+    blocks: [{ kind: "text", heading: "Lease", items: ["Read the checkpoint."] }],
+  };
+  const run = (mode, params = data) =>
+    tools.get("present_response").execute("call", params, undefined, undefined, {
+      mode,
+      hasUI: mode !== "print",
+      sessionManager: { getBranch: () => entries },
+      ui: { notify: (msg) => notices.push(msg) },
+    });
+  await run("rpc");
+  await run("print");
+  const invalid = await run("tui", {
+    ...data,
+    blocks: [{ kind: "table", columns: ["a", "b"], rows: [["short"]] }],
+  });
+  assert.equal(invalid.isError, true);
+  assert.equal(launches.length, 0);
+  const result = await run("tui");
+  assert.doesNotMatch(result.content[0].text, /Open \/view response/);
+  assert.equal(launches.length, 1);
+  const { bin, args } = launches[0];
+  assert.equal(bin, "terminal-browser");
+  const url = new URL(args[1]);
+  let page;
+  await serve(
+    { method: "GET", url: url.pathname, headers: { host: url.host } },
+    {
+      setHeader() {},
+      writeHead() {
+        return this;
+      },
+      end(html) {
+        page = html;
+      },
+    },
+  );
+  assert.match(page, /<title>How recovery works<\/title>/);
+  assert.deepEqual(notices, []);
 });
