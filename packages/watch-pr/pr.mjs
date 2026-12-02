@@ -20,7 +20,6 @@ const FAILED_CONCLUSIONS = new Set([
   "STARTUP_FAILURE",
 ]);
 const FAILED_STATES = new Set(["FAILURE", "ERROR"]);
-const PASSED_CONCLUSIONS = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 const PENDING_STATUSES = new Set(["QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "PENDING"]);
 
 const THREADS_QUERY = `query($o:String!,$r:String!,$n:Int!,$endCursor:String) {
@@ -46,7 +45,10 @@ export function checkOutcome(check) {
   if (check?.status !== "COMPLETED")
     return { name, outcome: PENDING_STATUSES.has(check?.status) ? "pending" : "unknown" };
   if (FAILED_CONCLUSIONS.has(check.conclusion)) return { name, outcome: "failed" };
-  return { name, outcome: PASSED_CONCLUSIONS.has(check.conclusion) ? "passed" : "unknown" };
+  if (check.conclusion === "SUCCESS") return { name, outcome: "passed" };
+  if (check.conclusion === "SKIPPED" || check.conclusion === "NEUTRAL")
+    return { name, outcome: check.conclusion.toLowerCase() };
+  return { name, outcome: "unknown" };
 }
 
 /**
@@ -86,9 +88,10 @@ export function assess({ pr, threads, note }) {
     action.push(`unresolved thread on ${t.path}: ${body}`);
   }
   if (pr.isDraft) action.push("still a draft");
-  lines.push(
-    `checks: ${checks.length - failed.length - pending.length - unknown.length} passed, ${failed.length} failed, ${pending.length} pending, ${unknown.length} unknown`,
+  const summary = ["passed", "skipped", "neutral", "failed", "pending", "unknown"].map(
+    (outcome) => `${checks.filter((check) => check.outcome === outcome).length} ${outcome}`,
   );
+  lines.push(`checks: ${summary.join(", ")}`);
   lines.push(...action.map((a) => `- ${a}`), ...gaps.map((gap) => `- ${gap}`));
   if (action.length) return { verdict: "needs-action", lines };
   if (gaps.length) return { verdict: "unknown", lines };
