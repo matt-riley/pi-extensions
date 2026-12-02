@@ -3,6 +3,7 @@ import path from "node:path";
 // Built-in and collection commands. Commands are prepared in the editor, not
 // sent to the model: sendUserMessage does not dispatch built-ins.
 // Tuple shape: [id, group, label, description, aliases, command, readOnly]
+const RETURN_INTENT = "where did I leave off";
 const ACTIONS = [
   [
     "files",
@@ -21,9 +22,9 @@ const ACTIONS = [
   [
     "resume",
     "Sessions",
-    "Resume a session",
+    "Reopen a conversation",
     "Return to a previous conversation",
-    "history",
+    `history ${RETURN_INTENT}`,
     "/resume",
   ],
   [
@@ -49,6 +50,39 @@ const ACTIONS = [
     "Explore an alternative in a separate conversation",
     "branch",
     "/fork",
+  ],
+  [
+    "catchup",
+    "Session",
+    "Catch me up in this session",
+    "Summarize changes and pending decisions",
+    RETURN_INTENT,
+    "/catchup",
+  ],
+  [
+    "handoff-resume",
+    "Session",
+    "Resume from a saved handoff",
+    "Read the saved task and identify the next action",
+    RETURN_INTENT,
+    "/handoff resume",
+  ],
+  [
+    "diff-turn",
+    "Changes",
+    "Inspect what changed",
+    "Preview the diff since the latest checkpoint",
+    "undo last turn",
+    "/diff-turn",
+    true,
+  ],
+  [
+    "undo",
+    "Changes",
+    "Restore checkpoint",
+    "Restore the working tree to a checkpoint",
+    "undo last turn",
+    "/undo",
   ],
   ["new", "Sessions", "New session", "Start a fresh conversation", "", "/new"],
   [
@@ -151,6 +185,8 @@ const ACTIONS = [
 ];
 
 const LOADED_ONLY = new Set([
+  "diff-turn",
+  "undo",
   "plan",
   "subagents",
   "improve",
@@ -181,17 +217,21 @@ for (const [stageIndex, [stage, names]] of WORKFLOW_STAGES.entries()) {
 
 export function commandCatalog(commands = []) {
   const loaded = new Set(commands.map((command) => command.name));
-  const items = ACTIONS.filter(([id]) => !LOADED_ONLY.has(id) || loaded.has(id)).map(
-    ([id, group, label, description, aliases, command, readOnly = false]) => ({
-      id,
-      group,
-      label,
-      description,
-      aliases,
-      command,
-      readOnly,
-    }),
-  );
+  const items = ACTIONS.filter(([id]) => {
+    if (id === "catchup" || id === "handoff-resume") {
+      const name = id === "catchup" ? id : "handoff";
+      return commands.some((c) => c.name === name && c.source === "prompt");
+    }
+    return !LOADED_ONLY.has(id) || loaded.has(id);
+  }).map(([id, group, label, description, aliases, command, readOnly = false]) => ({
+    id,
+    group,
+    label,
+    description,
+    aliases,
+    command,
+    readOnly,
+  }));
   const known = new Set(items.map((item) => item.command));
   const prompts = [];
   const other = [];
