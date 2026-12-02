@@ -194,7 +194,9 @@ export async function verifyFindings({
   );
   const state = {
     diff: capped.text,
-    findings: prepared.map((entry) => ({ text: entry.text })),
+    // Indexed by the finding's original position: the questions ask about findings.<index>,
+    // so a finding dropped above would otherwise shift every later question onto the wrong text.
+    findings: list.map((text) => ({ text })),
   };
   try {
     const result = await ask({

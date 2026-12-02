@@ -213,6 +213,37 @@ test("a finding quoting code absent from the diff is dropped without a request",
   assert.match(result.dropped[0].reason, /not in the diff/);
 });
 
+test("a dropped finding does not shift the survivors' questions", async () => {
+  const calls = [];
+  const ask = async (request) => {
+    calls.push(request);
+    return { model: "test", usage: null, answers: { support_1: noul(0.9), severity_1: score(2) } };
+  };
+  const result = await verifyFindings({
+    findings: [
+      'The "missingHelper(process.env.CONFIG_PATH)" call ignores the default.',
+      'The "readConfig(process.env.CONFIG_PATH)" call ignores the default.',
+    ],
+    diff: DIFF,
+    ask,
+    env: {},
+  });
+  assert.equal(calls.length, 1);
+  const { state, questions } = calls[0];
+  for (const id of Object.keys(questions)) {
+    const index = Number(questions[id].instructions.match(/findings\.(\d+)\.text/)[1]);
+    assert.ok(state.findings[index], id + " names a finding the state does not have");
+  }
+  assert.match(state.findings[1].text, /readConfig\(process\.env\.CONFIG_PATH\)/);
+  // judged false is how a request the provider rejects comes back: nothing verified.
+  assert.equal(result.judged, true);
+  assert.deepEqual(
+    result.kept.map((entry) => entry.index),
+    [1],
+  );
+  assert.equal(result.kept[0].support, 0.9);
+});
+
 test("surviving findings are asked in one request, strongest first", async () => {
   const calls = [];
   const ask = async (request) => {
