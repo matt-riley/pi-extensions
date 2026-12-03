@@ -224,12 +224,13 @@ the current editor draft. Tab moves between controls and Space selects a box.
 This fixed HTML prototype requires `terminal-browser` on PATH and a terminal
 that supports its right-hand split. The kilaaks Brewfile installs it with the
 Homebrew cask `terminal-browser` (`brew install --cask terminal-browser`). It
-opens with `terminal-browser open <url> --split right --no-merge`. Current
-terminal-browser (stable 0.16.6 and `main`) rejects `--app-mode`, because app
-mode was removed, so the viewer does not pass it. The page uses the full pane
-width, and prototype previews sit in a responsive grid. Pi serves the page on
-loopback until you reopen the view or leave the session. Run the viewer and Pi
-on the same host.
+opens with `terminal-browser open <url> --split right --no-merge`. On a release
+that no longer accepts `--no-merge`, the same command is tried again without
+the flag. Current terminal-browser (stable 0.16.6 and `main`) rejects
+`--app-mode`, because app mode was removed, so the viewer does not pass it.
+The page uses the full pane width, and prototype previews sit in a responsive
+grid. Pi serves the page on loopback until you reopen the view or leave the
+session. Run the viewer and Pi on the same host.
 
 If `terminal-browser` is missing or the split cannot open, Pi keeps the usual
 warning and adds `Open <url>`, an OSC 8 hyperlink whose visible text is the

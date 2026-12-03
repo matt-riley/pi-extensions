@@ -18,10 +18,11 @@ test("report groups matched evidence by file and escapes finding text", () => {
   assert.match(html, /<pre>load\(key\)<\/pre>/);
 });
 
-async function openView(mode, branch = [], commandName = "view") {
+async function openView(mode, branch = [], commandName = "view", exec) {
   let handle, serve, url;
   let draft = "Existing note";
   const sent = [];
+  const launches = [];
   const pi = {
     sendUserMessage(text, options) {
       sent.push({ text, options });
@@ -32,9 +33,12 @@ async function openView(mode, branch = [], commandName = "view") {
     },
     exec(bin, args) {
       assert.equal(bin, "terminal-browser");
-      assert.deepEqual(args.slice(2), ["--split", "right", "--no-merge"]);
-      url = new URL(args[1]);
-      return { code: 0 };
+      launches.push(args.slice());
+      const result = exec
+        ? exec(bin, args)
+        : (assert.deepEqual(args.slice(2), ["--split", "right", "--no-merge"]), { code: 0 });
+      if ((result.code ?? 0) === 0) url = new URL(args[1]);
+      return result;
     },
   };
   installReviewView(pi, (callback) => {
@@ -46,12 +50,15 @@ async function openView(mode, branch = [], commandName = "view") {
         ready();
       },
       address: () => ({ port: 4000 }),
+      close() {},
+      closeAllConnections() {},
     };
   });
   await handle(mode, {
     sessionManager: { getBranch: () => branch },
     hasUI: true,
     ui: {
+      notify() {},
       getEditorText: () => draft,
       setEditorText: (text) => {
         draft = text;
@@ -81,6 +88,7 @@ async function openView(mode, branch = [], commandName = "view") {
   return {
     draft: () => draft,
     sent,
+    launches,
     get: (suffix) => request("GET", url.origin, "", suffix),
     submit: async (body, origin = url.origin) => (await request("POST", origin, body)).code,
   };
@@ -273,6 +281,28 @@ test("research charts preserve units and source alongside directed architecture 
   assert.match(html, /Benchmark A/);
 });
 
+const UNKNOWN_NO_MERGE =
+  "terminal-browser: unknown option --no-merge (terminal-browser open --help)\n";
+
+test("opens a split with --no-merge on a current terminal-browser release", async () => {
+  const view = await openView("demo");
+  assert.equal(view.launches.length, 1);
+  assert.deepEqual(view.launches[0].slice(2), ["--split", "right", "--no-merge"]);
+  assert.match((await view.get()).body, /<title>Sample review<\/title>/);
+});
+
+test("retries without --no-merge when a newer terminal-browser rejects the flag", async () => {
+  const view = await openView("demo", [], "view", (_bin, args) => {
+    if (args.includes("--no-merge")) return { code: 1, stderr: UNKNOWN_NO_MERGE };
+    return { code: 0 };
+  });
+  assert.equal(view.launches.length, 2);
+  assert.deepEqual(view.launches[0].slice(2), ["--split", "right", "--no-merge"]);
+  assert.deepEqual(view.launches[1].slice(2), ["--split", "right"]);
+  assert.equal(view.launches[0][1], view.launches[1][1]);
+  assert.match((await view.get()).body, /<title>Sample review<\/title>/);
+});
+
 test("the viewer page uses the full pane width and lays prototypes out in a responsive grid", async () => {
   const view = await openView("demo");
   const html = (await view.get()).body;
@@ -289,19 +319,23 @@ test("the viewer page uses the full pane width and lays prototypes out in a resp
 async function failingOpen(exec) {
   let handle,
     serve,
-    server,
     closed = 0;
   const notices = [];
+  const launches = [];
   const pi = {
     on() {},
     registerCommand(name, command) {
       if (name === "view") handle = command.handler;
     },
-    exec,
+    async exec(bin, args) {
+      assert.equal(bin, "terminal-browser");
+      launches.push(args.slice());
+      return exec(bin, args);
+    },
   };
   installReviewView(pi, (callback) => {
     serve = callback;
-    server = {
+    return {
       once() {},
       listen(_port, _host, ready) {
         ready();
@@ -312,7 +346,6 @@ async function failingOpen(exec) {
       },
       closeAllConnections() {},
     };
-    return server;
   });
   await handle("demo", {
     sessionManager: { getBranch: () => [] },
@@ -334,7 +367,7 @@ async function failingOpen(exec) {
     await serve({ url: path, method: "GET", headers: { host: "127.0.0.1:4100" } }, res);
     return res;
   }
-  return { notices, closed: () => closed, get };
+  return { notices, launches, closed: () => closed, get };
 }
 
 const ESC = String.fromCharCode(27);
@@ -358,6 +391,8 @@ for (const [label, exec, reason] of [
 ]) {
   test(`when ${label}, the warning stays and adds a clickable link that still serves the page`, async () => {
     const run = await failingOpen(exec);
+    assert.equal(run.launches.length, 1, "other failures must not retry");
+    assert.deepEqual(run.launches[0].slice(2), ["--split", "right", "--no-merge"]);
     assert.equal(run.notices.length, 1);
     const { message, level } = run.notices[0];
     assert.equal(level, "warning");
