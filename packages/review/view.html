@@ -11,9 +11,16 @@
       background: #171a19;
     }
     body {
-      max-width: 48rem;
-      margin: auto;
+      margin: 0;
       padding: 1.5rem;
+    }
+    form {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+      gap: 1rem;
+    }
+    form > :not(.prototype) {
+      grid-column: 1 / -1;
     }
     h1 {
       font-size: 1.7rem;
