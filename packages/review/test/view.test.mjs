@@ -272,3 +272,105 @@ test("research charts preserve units and source alongside directed architecture 
   assert.match(html, /Warm: 8 ms/);
   assert.match(html, /Benchmark A/);
 });
+
+test("the viewer page uses the full pane width and lays prototypes out in a responsive grid", async () => {
+  const view = await openView("demo");
+  const html = (await view.get()).body;
+  const style = /<style>([\s\S]*?)<\/style>/.exec(html)[1];
+  assert.doesNotMatch(style, /max-width:\s*48rem/);
+  assert.match(style, /form\s*\{[^}]*display:\s*grid/);
+  assert.match(
+    style,
+    /grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*\d+rem\),\s*1fr\)\)/,
+  );
+  assert.match(style, /form\s*>\s*:not\(\.prototype\)\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+});
+
+async function failingOpen(exec) {
+  let handle,
+    serve,
+    server,
+    closed = 0;
+  const notices = [];
+  const pi = {
+    on() {},
+    registerCommand(name, command) {
+      if (name === "view") handle = command.handler;
+    },
+    exec,
+  };
+  installReviewView(pi, (callback) => {
+    serve = callback;
+    server = {
+      once() {},
+      listen(_port, _host, ready) {
+        ready();
+      },
+      address: () => ({ port: 4100 }),
+      close() {
+        closed += 1;
+      },
+      closeAllConnections() {},
+    };
+    return server;
+  });
+  await handle("demo", {
+    sessionManager: { getBranch: () => [] },
+    hasUI: true,
+    ui: { notify: (message, level) => notices.push({ message, level }) },
+  });
+  async function get(path) {
+    const res = {
+      code: 200,
+      setHeader() {},
+      writeHead(code) {
+        this.code = code;
+        return this;
+      },
+      end(content) {
+        this.body = content;
+      },
+    };
+    await serve({ url: path, method: "GET", headers: { host: "127.0.0.1:4100" } }, res);
+    return res;
+  }
+  return { notices, closed: () => closed, get };
+}
+
+const ESC = String.fromCharCode(27);
+const OSC8_LINK = new RegExp(
+  `${ESC}\\]8;;(http://127\\.0\\.0\\.1:4100/[0-9a-f-]{36})${ESC}\\\\(http://127\\.0\\.0\\.1:4100/[0-9a-f-]{36})${ESC}\\]8;;${ESC}\\\\`,
+);
+
+for (const [label, exec, reason] of [
+  [
+    "terminal-browser is missing",
+    async () => {
+      throw Object.assign(new Error("spawn terminal-browser ENOENT"), { code: "ENOENT" });
+    },
+    "spawn terminal-browser ENOENT",
+  ],
+  [
+    "the open fails",
+    async () => ({ code: 1, stderr: "terminal-browser: no pane\n" }),
+    "terminal-browser: no pane",
+  ],
+]) {
+  test(`when ${label}, the warning stays and adds a clickable link that still serves the page`, async () => {
+    const run = await failingOpen(exec);
+    assert.equal(run.notices.length, 1);
+    const { message, level } = run.notices[0];
+    assert.equal(level, "warning");
+    assert.match(
+      message,
+      new RegExp("Review pane: " + reason.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+    );
+    const link = OSC8_LINK.exec(message);
+    assert.ok(link, "warning contains an OSC 8 hyperlink");
+    assert.equal(link[1], link[2], "visible link text is the plain URL");
+    assert.equal(run.closed(), 0, "the loopback server stays up for the link");
+    const page = await run.get(new URL(link[1]).pathname);
+    assert.equal(page.code, 200);
+    assert.match(page.body, /<title>Sample review<\/title>/);
+  });
+}

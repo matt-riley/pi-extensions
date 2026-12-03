@@ -174,3 +174,66 @@ test("present_response automatically launches the saved answer only in a TUI", a
   assert.match(page, /<title>How recovery works<\/title>/);
   assert.deepEqual(notices, []);
 });
+
+test("present_response in the TUI warns with a clickable link to the saved answer when the pane cannot open", async (t) => {
+  const entries = [];
+  const notices = [];
+  const tools = new Map();
+  let closed = 0;
+  const stub = t.mock.method(http, "createServer", () => ({
+    once() {},
+    listen(_port, _host, ready) {
+      ready();
+    },
+    address: () => ({ port: 4567 }),
+    close() {
+      closed += 1;
+    },
+    closeAllConnections() {},
+  }));
+  syncBuiltinESMExports();
+  t.after(() => {
+    stub.mock.restore();
+    syncBuiltinESMExports();
+  });
+  extension({
+    on() {},
+    registerCommand() {},
+    registerTool(tool) {
+      tools.set(tool.name, tool);
+    },
+    appendEntry(customType, data) {
+      entries.push({ id: String(entries.length), type: "custom", customType, data });
+    },
+    async exec() {
+      throw Object.assign(new Error("spawn terminal-browser ENOENT"), { code: "ENOENT" });
+    },
+  });
+  const result = await tools.get("present_response").execute(
+    "call",
+    {
+      title: "How recovery works",
+      blocks: [{ kind: "text", heading: "Lease", items: ["Read it."] }],
+    },
+    undefined,
+    undefined,
+    {
+      mode: "tui",
+      hasUI: true,
+      sessionManager: { getBranch: () => entries },
+      ui: { notify: (msg, level) => notices.push({ msg, level }) },
+    },
+  );
+  assert.equal(result.isError, undefined);
+  assert.equal(entries.at(-1).customType, "interactive-response");
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].level, "warning");
+  const esc = String.fromCharCode(27);
+  assert.match(
+    notices[0].msg,
+    new RegExp(
+      `^Response saved\\. Could not open the pane: spawn terminal-browser ENOENT\\. Retry with /view response\\.\\nOpen ${esc}\\]8;;(http://127\\.0\\.0\\.1:4567/[0-9a-f-]{36})${esc}\\\\\\1${esc}\\]8;;${esc}\\\\$`,
+    ),
+  );
+  assert.equal(closed, 0);
+});

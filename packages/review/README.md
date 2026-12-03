@@ -222,8 +222,19 @@ branch. Select findings and use **Discuss selected in Pi** to append them to
 the current editor draft. Tab moves between controls and Space selects a box.
 
 This fixed HTML prototype requires `terminal-browser` on PATH and a terminal
-that supports its right-hand split. Pi serves the page on loopback until you
-reopen the view or leave the session. Run the viewer and Pi on the same host.
+that supports its right-hand split. The kilaaks Brewfile installs it with the
+Homebrew cask `terminal-browser` (`brew install --cask terminal-browser`). It
+opens with `terminal-browser open <url> --split right --no-merge`. Current
+terminal-browser (stable 0.16.6 and `main`) rejects `--app-mode`, because app
+mode was removed, so the viewer does not pass it. The page uses the full pane
+width, and prototype previews sit in a responsive grid. Pi serves the page on
+loopback until you reopen the view or leave the session. Run the viewer and Pi
+on the same host.
+
+If `terminal-browser` is missing or the split cannot open, Pi keeps the usual
+warning and adds `Open <url>`, an OSC 8 hyperlink whose visible text is the
+loopback URL. The loopback server stays up so that link still loads the page;
+it closes when the view is reopened or the session ends.
 
 For a design comparison, ask Pi to use `compare_designs` with two to four
 approaches. The model chooses a table or cards and supplies the benefits and
