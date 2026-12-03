@@ -222,8 +222,11 @@ branch. Select findings and use **Discuss selected in Pi** to append them to
 the current editor draft. Tab moves between controls and Space selects a box.
 
 This fixed HTML prototype requires `terminal-browser` on PATH and a terminal
-that supports its right-hand split. Pi serves the page on loopback until you
-reopen the view or leave the session. Run the viewer and Pi on the same host.
+that supports its right-hand split. It opens with
+`terminal-browser open <url> --split right --no-merge`. On a release that no
+longer accepts `--no-merge`, the same command is tried again without the flag.
+Pi serves the page on loopback until you reopen the view or leave the session.
+Run the viewer and Pi on the same host.
 
 For a design comparison, ask Pi to use `compare_designs` with two to four
 approaches. The model chooses a table or cards and supplies the benefits and

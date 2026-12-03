@@ -89,6 +89,30 @@ function page(title, sections, action) {
   );
 }
 
+const OPEN_TIMEOUT_MS = 15000;
+
+// v0.16.6 treats --no-merge as "don't adopt a neighbouring browser" (cli/src/main.ts
+// takeBoolFlag / tryAdopt). After 68828db, merging is gone and the same flag is an
+// unknown option: fail() prints to stderr and exits 1 before any pane is opened.
+function noMergeUnsupported(result) {
+  return result.code !== 0 && /\bunknown option --no-merge\b/.test(result.stderr ?? "");
+}
+
+async function openTerminalBrowser(pi, url) {
+  const args = ["open", url, "--split", "right"];
+  const first = await pi.exec("terminal-browser", [...args, "--no-merge"], {
+    timeout: OPEN_TIMEOUT_MS,
+  });
+  if (first.code === 0) return;
+  if (!noMergeUnsupported(first)) {
+    throw new Error(first.stderr?.trim() || "terminal-browser could not open the split");
+  }
+  const retry = await pi.exec("terminal-browser", args, { timeout: OPEN_TIMEOUT_MS });
+  if (retry.code !== 0) {
+    throw new Error(retry.stderr?.trim() || "terminal-browser could not open the split");
+  }
+}
+
 export function installReviewView(pi, makeServer = createServer) {
   let active;
   function close() {
@@ -240,13 +264,7 @@ export function installReviewView(pi, makeServer = createServer) {
       });
       if (active !== server) return;
       origin = "http://127.0.0.1:" + server.address().port;
-      const result = await pi.exec(
-        "terminal-browser",
-        ["open", origin + path, "--split", "right", "--no-merge"],
-        { timeout: 15000 },
-      );
-      if (result.code !== 0)
-        throw new Error(result.stderr?.trim() || "terminal-browser could not open the split");
+      await openTerminalBrowser(pi, origin + path);
     } catch (error) {
       if (active === server) {
         close();
