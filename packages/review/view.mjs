@@ -52,6 +52,11 @@ export function reviewRows(result, diff) {
   });
 }
 
+// OSC 8 hyperlink whose visible text is the URL itself, for terminals that make links clickable.
+function osc8Link(url) {
+  return `\x1b]8;;${url}\x1b\\${url}\x1b]8;;\x1b\\`;
+}
+
 function escape(value) {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -267,15 +272,15 @@ export function installReviewView(pi, makeServer = createServer) {
       await openTerminalBrowser(pi, origin + path);
     } catch (error) {
       if (active === server) {
-        close();
-        ctx.ui.notify(
-          response
-            ? "Response saved. Could not open the pane: " +
-                error.message +
-                ". Retry with /view response."
-            : "Review pane: " + error.message,
-          "warning",
-        );
+        const warning = response
+          ? "Response saved. Could not open the pane: " +
+            error.message +
+            ". Retry with /view response."
+          : "Review pane: " + error.message;
+        // Keep serving so the link in the warning still opens the page.
+        const link = origin ? "\nOpen " + osc8Link(origin + path) : "";
+        if (!origin) close();
+        ctx.ui.notify(warning + link, "warning");
       }
     }
   }

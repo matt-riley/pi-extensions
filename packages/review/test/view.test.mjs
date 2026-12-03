@@ -303,10 +303,25 @@ test("retries without --no-merge when a newer terminal-browser rejects the flag"
   assert.match((await view.get()).body, /<title>Sample review<\/title>/);
 });
 
-async function openWithExec(exec) {
-  let handle;
-  const launches = [];
+test("the viewer page uses the full pane width and lays prototypes out in a responsive grid", async () => {
+  const view = await openView("demo");
+  const html = (await view.get()).body;
+  const style = /<style>([\s\S]*?)<\/style>/.exec(html)[1];
+  assert.doesNotMatch(style, /max-width:\s*48rem/);
+  assert.match(style, /form\s*\{[^}]*display:\s*grid/);
+  assert.match(
+    style,
+    /grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*\d+rem\),\s*1fr\)\)/,
+  );
+  assert.match(style, /form\s*>\s*:not\(\.prototype\)\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+});
+
+async function failingOpen(exec) {
+  let handle,
+    serve,
+    closed = 0;
   const notices = [];
+  const launches = [];
   const pi = {
     on() {},
     registerCommand(name, command) {
@@ -318,41 +333,79 @@ async function openWithExec(exec) {
       return exec(bin, args);
     },
   };
-  installReviewView(pi, () => ({
-    once() {},
-    listen(_port, _host, ready) {
-      ready();
-    },
-    address: () => ({ port: 4100 }),
-    close() {},
-    closeAllConnections() {},
-  }));
+  installReviewView(pi, (callback) => {
+    serve = callback;
+    return {
+      once() {},
+      listen(_port, _host, ready) {
+        ready();
+      },
+      address: () => ({ port: 4100 }),
+      close() {
+        closed += 1;
+      },
+      closeAllConnections() {},
+    };
+  });
   await handle("demo", {
     sessionManager: { getBranch: () => [] },
     hasUI: true,
     ui: { notify: (message, level) => notices.push({ message, level }) },
   });
-  return { launches, notices };
+  async function get(path) {
+    const res = {
+      code: 200,
+      setHeader() {},
+      writeHead(code) {
+        this.code = code;
+        return this;
+      },
+      end(content) {
+        this.body = content;
+      },
+    };
+    await serve({ url: path, method: "GET", headers: { host: "127.0.0.1:4100" } }, res);
+    return res;
+  }
+  return { notices, launches, closed: () => closed, get };
 }
 
-test("keeps the fallback warning and does not retry when the open fails for another reason", async () => {
-  const run = await openWithExec(async () => ({
-    code: 1,
-    stderr: "terminal-browser: no pane\n",
-  }));
-  assert.equal(run.launches.length, 1);
-  assert.deepEqual(run.launches[0].slice(2), ["--split", "right", "--no-merge"]);
-  assert.equal(run.notices.length, 1);
-  assert.equal(run.notices[0].level, "warning");
-  assert.match(run.notices[0].message, /Review pane: terminal-browser: no pane/);
-});
+const ESC = String.fromCharCode(27);
+const OSC8_LINK = new RegExp(
+  `${ESC}\\]8;;(http://127\\.0\\.0\\.1:4100/[0-9a-f-]{36})${ESC}\\\\(http://127\\.0\\.0\\.1:4100/[0-9a-f-]{36})${ESC}\\]8;;${ESC}\\\\`,
+);
 
-test("keeps the fallback warning and does not retry when terminal-browser is missing", async () => {
-  const run = await openWithExec(async () => {
-    throw Object.assign(new Error("spawn terminal-browser ENOENT"), { code: "ENOENT" });
+for (const [label, exec, reason] of [
+  [
+    "terminal-browser is missing",
+    async () => {
+      throw Object.assign(new Error("spawn terminal-browser ENOENT"), { code: "ENOENT" });
+    },
+    "spawn terminal-browser ENOENT",
+  ],
+  [
+    "the open fails",
+    async () => ({ code: 1, stderr: "terminal-browser: no pane\n" }),
+    "terminal-browser: no pane",
+  ],
+]) {
+  test(`when ${label}, the warning stays and adds a clickable link that still serves the page`, async () => {
+    const run = await failingOpen(exec);
+    assert.equal(run.launches.length, 1, "other failures must not retry");
+    assert.deepEqual(run.launches[0].slice(2), ["--split", "right", "--no-merge"]);
+    assert.equal(run.notices.length, 1);
+    const { message, level } = run.notices[0];
+    assert.equal(level, "warning");
+    assert.match(
+      message,
+      new RegExp("Review pane: " + reason.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+    );
+    const link = OSC8_LINK.exec(message);
+    assert.ok(link, "warning contains an OSC 8 hyperlink");
+    assert.equal(link[1], link[2], "visible link text is the plain URL");
+    assert.equal(run.closed(), 0, "the loopback server stays up for the link");
+    const page = await run.get(new URL(link[1]).pathname);
+    assert.equal(page.code, 200);
+    assert.match(page.body, /<title>Sample review<\/title>/);
   });
-  assert.equal(run.launches.length, 1);
-  assert.equal(run.notices.length, 1);
-  assert.equal(run.notices[0].level, "warning");
-  assert.match(run.notices[0].message, /Review pane: spawn terminal-browser ENOENT/);
-});
+}
