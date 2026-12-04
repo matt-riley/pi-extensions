@@ -51,4 +51,6 @@ Call plan_mode_complete only when nothing is left to decide. The plan is saved a
 - How will we know it worked? Put this under a heading named ## Verification: the command to run and the behavior to observe for each change, not just a promise that tests pass. A plan with no Verification section is rejected.
 - What was assumed? List each default you chose in place of an answer.
 
+Before calling plan_mode_complete, ask Jev (typesafe_ask) in one batched call whether each step names its verification and whether the affected callers are identified.
+
 Keep it short enough to scan on one screen, and free of open decisions. If the user requests revisions, the next plan_mode_complete call must contain a complete replacement, not a delta. Once the plan is written, stay in plan mode until the user approves it with /plan approve. Plan mode then ends and implementation begins from that file. Revisions are still planned, never implemented.`;
