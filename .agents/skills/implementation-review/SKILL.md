@@ -5,7 +5,7 @@ description: Review a PR, staged diff, commit or implementation for actionable b
 
 # Implementation review
 
-Review the requested change, not an imagined rewrite. A review is read-only unless the user explicitly asks for fixes.
+Review only the requested change. Do not edit files unless the user explicitly asks for fixes.
 
 1. Establish the target: PR/base/head, commit, or staged diff (fall back to unstaged changes). Inspect status and untracked files so omissions are explicit. If there is no change, say so; do not silently audit the whole repository.
 2. Read the diff and surrounding code. Trace affected callers, validation, error paths and tests before deciding an issue is real. A shared helper change can break callers outside the diff.

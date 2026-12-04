@@ -115,8 +115,8 @@ For UI or native terminal changes, use the real-terminal drives in the recipe
 below. For an explicitly authorized live check, start pi in a disposable directory
 with a separate `PI_CODING_AGENT_DIR` and only the intended provider credential.
 Exercise the affected actions and record raw tool results and child completion,
-not just a model's summary. A provider response alone does not prove that a
-blocked write was blocked or a child actually ran.
+not just a model's summary. A provider response alone cannot establish whether
+a write was denied or a child ran.
 
 ## Project recipe
 

@@ -2,8 +2,8 @@
 
 Ask a model a specific question and get a structured judgment back: yes/no
 probabilities, a choice, or a score. The answers come from
-[TypeSafe](https://docs.typesafe.ai)'s Jev model. They are useful signals for
-routing and review, not proof that a claim is true.
+[TypeSafe](https://docs.typesafe.ai)'s Jev model. Use the answers to inform
+routing and review; they do not establish that a claim is true.
 
 The package provides three tools:
 

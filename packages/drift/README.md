@@ -1,10 +1,10 @@
 # pi-drift: notice edits made behind the agent's back
 
-Files change under a session between its runs: an editor, another terminal, a
-`git checkout`. The agent's earlier reads are then stale, and it can overwrite
-your change from memory. This extension tells it.
+Reports changes from outside the session, such as editor saves or a
+`git checkout` in another terminal, so the agent can re-read files
+before relying on stale contents or overwriting your changes.
 
-There is nothing to configure after you [install the collection](../../README.md#install).
+[Install the collection](../../README.md#install); no configuration is required.
 
 ## What it does
 

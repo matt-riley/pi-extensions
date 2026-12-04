@@ -1,7 +1,7 @@
 # pi-doctor: is my Pi set up the way I think it is?
 
-A read-only health report, for when a tool is missing or doubled, or routing or a
-subagent misbehaves.
+A read-only report for diagnosing missing or duplicate tools and problems with
+routing or subagents.
 
 ```
 /doctor

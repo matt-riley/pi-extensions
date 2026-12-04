@@ -1,8 +1,7 @@
 # pi-extensions
 
 A personal collection of extensions for the [Pi coding agent](https://pi.dev).
-Plan changes before editing, find your way around code, run background jobs, and
-keep track of what the agent is doing.
+The extensions cover planning, code search, background jobs and agent activity.
 
 ## Requirements
 
@@ -186,8 +185,8 @@ session APIs at runtime.
 
 ### Classifiers
 
-These scripts return advice rather than applying changes. Tests inject a fake
-judge; a failed real request reports that it could not judge.
+These scripts return advice without applying changes. Tests inject a fake judge;
+if a real request fails, the script reports that it could not judge.
 
 | Script | What it decides |
 | --- | --- |

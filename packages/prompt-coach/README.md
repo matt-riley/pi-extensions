@@ -1,7 +1,7 @@
 # pi-prompt-coach: on-demand prompt improvement
 
-Turn a rough request into a clearer one before sending it to the agent. A cheap
-hosted model writes the rewrite and TypeSafe checks whether the intent survived.
+A low-cost hosted model rewrites the request before it goes to the agent.
+TypeSafe checks whether the rewrite preserves the user's intent.
 
 For example:
 

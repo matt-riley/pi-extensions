@@ -56,8 +56,8 @@ last edit. It forbids lowering thresholds, blanket exclusions or suppressions,
 and requires approval before installing dependencies/tools, removing public
 APIs, publishing or changing global Pi configuration.
 
-This is **agent-driven**, not a standalone universal rewriting engine. Dispatch
-is not completion: inspect the resulting changes and raw verification output.
+The coding agent makes the edits. Inspect the resulting changes and raw
+verification output before treating the task as complete.
 A missing tool or unsupported analyzer may leave an explicitly reported gap.
 No model, including the active coding agent, can guarantee complete removal of
 all possible code smells.

@@ -6,7 +6,7 @@ This extension reads the prose each `edit` or `write` added and, when it finds
 those patterns, appends a note to that tool's result. The agent sees the note
 while the file is still in front of it and rewrites the sentences.
 
-There is nothing to configure after you [install the collection](../../README.md#install).
+[Install the collection](../../README.md#install); no configuration is required.
 TypeSafe verification needs a key; see [Configuration](#configuration).
 
 ## Deslop existing files or a directory
@@ -19,13 +19,12 @@ skipping dependency, generated and version-control directories and symlinks that
 lead outside the selected directory. Empty directories should be reported without
 creating files. Single-file requests still target only that file.
 
-The rest of the argument is one path, so
-spaces are supported without shell quoting. The command starts a normal agent
-turn (or queues a follow-up if busy); it needs your current model, not a
-TypeSafe key. It asks the agent to preserve facts, steps, caveats, links and code,
+The command treats the entire argument as one path. Spaces need no shell
+quoting. The command starts a normal agent turn (or queues a follow-up if busy)
+using your current model. It does not need a TypeSafe key. It asks the agent to preserve facts, steps, caveats, links and code,
 leave clear wording alone, and review the diff. Missing files should be reported,
-not created. This is an editing request: it does not run an automatic regex replacement and
-it cannot guarantee that a model preserves meaning. The usual post-edit checks still run
+not created. The model edits the prose without automatic regex replacement. Meaning
+preservation is not guaranteed. The usual post-edit checks still run
 for supported prose files inside the session directory.
 
 ## What it does

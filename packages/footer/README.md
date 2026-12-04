@@ -1,7 +1,7 @@
 # pi-footer
 
-Keep the basics in view: **project · branch · work state**, with model, thinking
-level and context usage when there is room. It uses your current pi theme and
+Shows the project, branch and work state, plus the model, thinking level and
+context usage when there is room. It uses your current pi theme and
 needs no special font.
 
 The states are `ready`, `planning` (read-only mode), and `working`.

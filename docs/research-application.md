@@ -3,8 +3,7 @@
 This is a design record for three additions: `/skill-search` for finding local
 skills, `/usage` for inspecting session costs, and `/workflow` for guiding a
 coding task through investigation, implementation, verification and review.
-Most of the supporting tools already existed; the work connected them rather
-than adding another orchestration framework.
+The work connected mostly existing tools without adding an orchestration framework.
 
 For everyday setup, start with [Getting started](../README.md). For the new
 commands, see [Using the additions](#using-the-additions) below.
@@ -39,8 +38,8 @@ register its prompts explicitly as shown in [Getting started](../README.md#promp
 Installing the extensions alone does not load those prompts.
 Restart Pi if an already-loaded sibling module remains cached after `/reload`.
 
-`/workflow` is guidance for the existing agent, not a persisted DAG executor.
-It does not promise crash recovery, step replay, scheduling or deterministic
+`/workflow` guides the existing agent. It provides no persisted execution DAG
+and does not guarantee crash recovery, step replay, scheduling or deterministic
 compliance. The current plan mode and tool gates remain the enforcement points.
 The workflow prompt requires authorization from the actual task for publishing
 or repository writes such as commits and pushes; it grants none itself.

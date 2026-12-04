@@ -5,9 +5,9 @@ another reviews the tests. The main session assigns the tasks and brings their
 results together.
 
 **Off by default.** Until you opt in, the `subagent` tool stays inactive and its
-instructions stay out of the model's prompt. Each child starts with fresh context,
-not a copy of your conversation, and cannot spawn more children. Returned text
-is capped; full transcripts are saved for later inspection.
+instructions stay out of the model's prompt. Children start with fresh context
+and do not inherit the parent conversation or spawn children of their own.
+Returned text is capped; full transcripts are saved for later inspection.
 
 ## Use it
 

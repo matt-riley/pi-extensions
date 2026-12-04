@@ -9,9 +9,9 @@ preview a handoff without applying it. Jev needs a `TYPESAFE_API_KEY`; without
 one, compaction stays native. A preview still makes judgment requests when a key
 is available.
 
-This reduces context, not the need to check it. The retention limits measured in
-[Does the handoff hold up?](#does-the-handoff-hold-up) matter, especially in long
-sessions. The design was inspired by
+Check what the handoff kept, especially in long sessions. See the retention
+limits measured in [Does the handoff hold up?](#does-the-handoff-hold-up).
+The design was inspired by
 [self-compact-pi-agent](https://github.com/disler/self-compact-pi-agent).
 
 ## Surface
@@ -168,7 +168,7 @@ Every judgment is one request, so a 58-segment span is 58 scoring requests plus 
 item. Scoring and verification always run to completion; the selections that turn a big tool result
 into a pointer instead of a copy are an enrichment, and stop being asked for 20 seconds in. If the
 handoff has still not finished at 90 seconds, or a phase would start after the clock is up, it is
-refused and pi's native summary runs, so a half-judged handoff is never shipped. The compaction
+discarded and pi's native summary runs. The compaction
 details carry `judging.requests` and `judging.failed`, so a handoff missing a lost judgment does not
 read as a clean one.
 

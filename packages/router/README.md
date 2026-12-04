@@ -2,7 +2,7 @@
 
 Let pi choose a model and thinking level for a task from three configured tiers:
 base, mid and frontier. Harder tasks can move up; a new task can return to base.
-Tool continuations keep the current pair rather than switching on every request.
+Tool continuations keep the current pair.
 
 ## Use it
 
@@ -277,7 +277,7 @@ because a prompt alone does not tell them apart: `hillclimb`, `prototype`,
   another call. The next task boundary judges again and can drop it.
 - **Nothing when unsure.** `none`, a chosen type below 0.5 probability, a
   missing key or a failed call all inject nothing. A wrong playbook costs more
-  than a missing one. The 0.5 line is a dial, not a measurement.
+  than a missing one. The 0.5 threshold is a policy choice.
 - **No second call when routing.** With `router/auto` selected, the same batched
   call also rates difficulty, and `route()` uses that answer for the same prompt
   instead of asking again.
@@ -332,8 +332,8 @@ caught it is summarised at the bottom of this file.
 
 ## Knowing the threshold is set right
 
-The judgement is a rating, not a verdict, so the threshold is a dial between
-precision and recall. Two scripts measure it against this machine's own history:
+Changing the rating threshold trades off precision and recall. Two scripts
+measure it against this machine's own history:
 
 ```
 node scripts/model-report.mjs       # what the deterministic rules would have done
@@ -431,7 +431,7 @@ mid-flight is just a held continuation. What replaced the state machine is
 router state on the session branch, which also follows forks and survives
 compaction, which the module-level version could not do.
 
-Still open, and written down rather than fixed: `difficulty` is a
+Remaining limitations: `difficulty` is a
 probability-weighted mean, so two very different distributions can share a 1.5;
 uncertainty and confidence are discarded; the difficulty scale mixes reasoning
 complexity with the cost of being wrong; a 2,000-character prompt truncation can

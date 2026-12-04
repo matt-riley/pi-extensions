@@ -13,9 +13,8 @@ The example replaces built-in `bash` using `createBashTool` and custom
 `SandboxManager.wrapWithSandbox` applies filesystem and network restrictions
 through macOS `sandbox-exec` or Linux `bubblewrap`.
 
-That is a starting point, not a drop-in sandbox for the whole collection.
-In particular, the example falls back to unsandboxed bash when initialization
-fails, and it does not cover the file tools, background jobs or child sessions.
+The example falls back to unsandboxed bash when initialization fails. It does
+not cover the file tools, background jobs or child sessions.
 
 ## What needs adapting
 
@@ -26,7 +25,7 @@ fails, and it does not cover the file tools, background jobs or child sessions.
   contract. Package an optional integration separately, or explicitly revise
   that contract; do not add a checker exception just to copy the example.
 - **Startup failure:** requested sandboxing must fail closed and report why.
-  Running without a sandbox must be an explicit choice, not a quiet fallback.
+  Require an explicit choice to run without a sandbox.
 - **Policy ownership:** the example lets project settings override global/default
   filesystem and network arrays, including `enabled`. A project must not silently
   weaken operator-owned restrictions. Keep those limits separate from project

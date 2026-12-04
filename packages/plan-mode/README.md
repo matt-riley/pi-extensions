@@ -79,8 +79,8 @@ to delegate while planning, which is why it carries its own, narrower toolset.
 verification, testing, a test plan or acceptance, with at least a sentence under it. Subsections
 count as part of the section, and a `#` line inside a fenced code block is not a heading. The rejection
 says what to add (the command to run and the behavior to observe), and the agent calls the tool
-again. This is a heading check, not a judgment of the content; the [plan check](#the-plan-check)
-below reads each step for that.
+again. This checks the section's structure. The [plan check](#the-plan-check) below
+reviews the content of each step.
 
 ### One route to approval
 
@@ -112,8 +112,8 @@ Tool access is enforced by `tool-policy.mjs`, not just instructions to the model
 Bash uses the shared **fail-closed read-only allowlist**. Unknown commands,
 redirects, command substitution and mutating flags are rejected, including
 `sed -i`, `find -exec/-delete`, `tar -x`, `git push` and `npm install`.
-This is a guardrail, not a sandbox: a deliberately file-writing `awk` program,
-for example, is outside its protection.
+The allowlist does not sandbox execution. For example, it does not prevent a
+deliberately file-writing `awk` program.
 
 `plan_fetch_url` returns readable HTTP(S) content with title/URL metadata,
 capped at 40,000 characters by default. It has a 20-second timeout and supports

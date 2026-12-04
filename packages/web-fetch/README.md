@@ -51,11 +51,11 @@ source: https://example.com/docs
 The uploader retries three times, with exponential backoff starting at 200 ms.
 ```
 
-Three outcomes, and the tool says which one it is rather than guessing:
+The tool reports one of three outcomes:
 
 - **answered**: the page answers the question; the strongest passages are returned.
 - **closest**: nothing cleared the threshold, but the nearest passages are
-  returned with a warning, because reading them beats re-fetching blind.
+  returned with a warning.
 - **not_found**: the page does not appear to answer; try another source
   rather than reading this one.
 

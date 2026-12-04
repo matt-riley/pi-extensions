@@ -4,7 +4,7 @@ When a Pi session is cut off mid-turn and later resumed, the agent cannot tell
 which tool calls finished and which may have only partly run. This extension
 records that, then adds one note. It never continues the turn on its own.
 
-There is nothing to configure after you [install the collection](../../README.md#install).
+[Install the collection](../../README.md#install); no configuration is required.
 
 ## What it does
 

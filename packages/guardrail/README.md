@@ -1,8 +1,7 @@
 # pi-guardrail: stop destructive tool use before it runs
 
-Checks tool calls before they run. Routine work can pass; risky actions may need
-your approval, and catastrophic operations are refused outright. It is a
-second line of defence.
+Checks tool calls before they run. Routine work can pass, risky actions may
+need approval, and catastrophic operations are refused.
 
 After installing the collection, use `/guardrail` to see status and counters.
 The checks run in four layers:
@@ -20,8 +19,8 @@ there is no interactive UI.
 
 The catastrophic set is refused with no dialog at all: home and filesystem
 roots, `.git` internals, private keys, disk wipes, credentials piped to a
-network command, and persistence (below), because a tired `Enter` should not
-be able to wipe `~`.
+network command, and persistence (below). Pressing `Enter` cannot approve
+an operation such as wiping `~`.
 
 ## Persistence is refused
 
@@ -86,8 +85,8 @@ you named the file or page it came from ("follow the steps in RELEASING.md"),
 because you then chose to trust that source. A failed tool call and commands
 shorter than ten characters are ignored.
 
-This is a text match, not a taint tracker. A paraphrase gets past it, and a
-routine call that needs no decision is never slowed down by it.
+The check matches text and does not track data flow. It misses paraphrases
+and skips routine calls that need no decision.
 
 **One yes covers one step.** The judge compares a call with the last thing you
 asked for, and a bare "yes" or "go ahead" is not that: it approves what was
@@ -234,8 +233,8 @@ is **refused**, never assumed: there is nobody to ask, so the safe answer is no.
 
 ## What it does not cover
 
-This is a guardrail, not a sandbox. It reads what the model wrote, not what a
-binary or an obfuscated payload does.
+The guardrail does not sandbox execution. It inspects what the model wrote;
+it cannot determine what a binary or an obfuscated payload does.
 
 - One level of indirection is followed: heredoc bodies are treated as data,
   `sh -c "…"` and `node -e "…"` payloads are classified as shell first and as

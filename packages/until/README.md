@@ -1,8 +1,9 @@
 # pi-until: keep going until the predicate passes
 
-Give the agent a finish line it can check: a shell command that exits 0. If the
-check fails when the agent tries to stop, its output sends the agent back to
-work. The loop still ends at its check limit, on error, or when you cancel it.
+Set a shell command as the completion check. If it exits nonzero when the
+agent tries to stop, the agent gets its output and continues. The loop ends
+when the command exits 0, the check limit is reached, an error occurs, or you
+cancel it.
 
 ```
 /until [--max N] <command> [-- task]

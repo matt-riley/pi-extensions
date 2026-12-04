@@ -25,8 +25,8 @@ instructions, guided by the [AGENTS.md examples](https://agents.md/#examples):
 - Testing instructions, code conventions, and supported commit/PR guidance.
 - Project overview, important structure and security gotchas where relevant.
 
-These are topics to investigate, not mandatory headings or policies to invent.
-Non-JavaScript projects work too.
+Investigate these topics without imposing headings or inventing policies. This
+also works with non-JavaScript projects.
 The reference topics are included in the request, so fetching the site is not
 required at runtime.
 
@@ -38,7 +38,7 @@ improvement. It should correct guidance only with repository evidence, avoid
 duplicating inherited instructions, and leave an already useful file unchanged
 when there is nothing useful to add. It must re-read before editing and review
 the diff for lost guidance. Editorial quality and preservation depend on the
-active model following these instructions; this is not a byte-preserving append.
+active model. The task can revise existing text, not just append to it.
 
 Case-insensitive matching targets `AGENTS.MD` in place. A symlink is resolved and
 the request names its target as the only editable file, keeping the link intact.

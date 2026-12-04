@@ -4,7 +4,7 @@ argument-hint: "[create|maintain]"
 ---
 ${1:-create} the repo's verification recipe at `.pi/verify/SKILL.md`: how a future agent proves a change works in the real app, not just in tests.
 
-It pays off where setup or acceptance is easy to miss: servers, UIs, external state, non-obvious launch steps. For a trivial CLI or library, say so and write a five-line recipe (check command, one real invocation, expected output, cleanup) instead of the full shape below.
+Use the full recipe when setup or acceptance is easy to miss, such as servers, UIs, external state or non-obvious launch steps. For a trivial CLI or library, say so and write a five-line recipe (check command, one real invocation, expected output, cleanup) instead of the full shape below.
 
 The recipe has these sections: **Target** (what revision is being verified and how to record it), **Launch** (exact commands, env, ports; isolated config so user settings are never touched), **Doctor** (one health check to run before the first drive and after anything surprising), **Features** (a map of every user-facing feature: how to drive it, what to observe, and its prerequisites such as auth or OS), **Cleanup** (everything a run starts is stopped; evidence survives). `docs/verification.md` in pi-extensions is a real example.
 

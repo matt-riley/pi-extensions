@@ -7,9 +7,8 @@ description: Prove a change to this pi extension collection in the real host —
 
 `npm run check` proves tests, types, lint and conventions. It does not prove pi
 loads the extension, offers the tool, blocks the command or draws the screen.
-This recipe is the run that does. [`docs/verification.md`](../../docs/verification.md)
-explains what each harness covers and where its evidence stops; this file is the
-order to run it in.
+Follow this recipe for those checks. [`docs/verification.md`](../../docs/verification.md)
+explains what each harness covers and what it leaves unverified.
 
 ## Target
 
@@ -195,7 +194,7 @@ its `~/.local/state` back into a fixture that was already deleted. A successful
 run can leave its tmux server visible for a second after it exits; check again
 before calling it a leak.
 
-Keep the evidence, not the fixtures: redirect each run to
+To retain the evidence, redirect each run to
 `"${TMPDIR:-/tmp}/pi-verify-$(git rev-parse --short HEAD).log"` and paste the
 lines that prove each feature into the report. Fixtures live outside the repo, so
 `git status --porcelain` must still match the Target snapshot when the run is

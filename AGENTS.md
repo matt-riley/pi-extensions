@@ -43,7 +43,7 @@ README's extension table, which indexes every package.
   adding an entry.
 - The real `@earendil-works/pi-coding-agent` npm types are not used for
   `tsc`. See `types/pi-coding-agent.d.ts` for why (its published types are
-  stricter than what pi's runtime actually enforces), and keep that stub's
+  stricter than what pi's runtime enforces), and keep that stub's
   exports in sync with what `packages/*/index.ts` import. `types/mjs-modules.d.ts`
   types every sibling `.mjs` import as `any`; those modules keep their own
   correctness contract via `node --test`, not `tsc`.

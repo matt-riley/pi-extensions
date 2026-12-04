@@ -13,7 +13,7 @@ them deep in the renderer, uses the collection's `PI_*=0` flag reading, checks
 the terminal mode instead of `hasUI`, and adds the evidence words this
 collection asks for (see [Vocabulary](#vocabulary)).
 
-There is nothing to configure after you [install the collection](../../README.md#install).
+[Install the collection](../../README.md#install); no configuration is required.
 
 ## Requirements
 
@@ -73,8 +73,8 @@ color, `✗` the error color, `→` the accent color, and `├──`/`└──
 
 ## Tied to the collection
 
-Three things the original cannot do, because they read what the rest of this
-collection already knows. None changes what is stored or sent to the model.
+These additions to the original extension use data from the collection. They
+do not change what is stored or sent to the model.
 
 - **Claims checked against done-gate.** [pi-done-gate](../done-gate/README.md)
   publishes when the run has code edits no passing check covered. A `[[Done]]`,

@@ -1,10 +1,10 @@
-# pi-done-gate: no "done" on faith
+# pi-done-gate: verification reminders
 
 Reminds the agent to run checks when it tries to finish with unverified code
 changes. It gives the model one more turn to check its work or explain what it
 could not verify. It does not block tools or guarantee the code is correct.
 
-There is nothing to configure after you [install the collection](../../README.md#install).
+[Install the collection](../../README.md#install); no configuration is required.
 The reminder goes to the model, not into your visible transcript. For example:
 
 ```
@@ -28,7 +28,7 @@ evidence stops. For repeated local benchmarks, see [Controlled measurements](#co
 ## What arms the gate
 
 Only successful code edits in the current workspace can trigger the reminder.
-Documentation-only changes do not. More precisely:
+Documentation-only changes do not.
 
 - **Inside the session cwd.** A write to `/tmp`, a home dotfile, or another
   repository never arms it. In a sample of 32 real nudges, 15 flagged only such
@@ -37,9 +37,9 @@ Documentation-only changes do not. More precisely:
   with `git diff --name-only --relative HEAD` plus untracked files. An edit
   reverted during the run, already merged, or written to an ignored/generated
   path is not a finding. If git cannot answer (no repo, no HEAD, git missing)
-  the gate keeps its paths rather than going silent.
+  the gate keeps its paths.
 - **Non-doc, successful, after the last verification.** Prose edits, failed
-  edits, and edits followed by a successful final-revision check do not arm it.
+  edits, and edits followed by a successful check of the final revision do not arm it.
   Failed, unknown, skipped/masked or stale checks leave code unverified.
 
 ## Which commands

@@ -5,7 +5,7 @@ description: Write behavior-focused tests, regression tests for bugs, or impleme
 
 # Behavior-driven testing
 
-Use the repository's framework, conventions and existing test seams. Test the contract that callers rely on, not the current arrangement of private functions.
+Use the repository's framework, conventions and existing test seams. Test the contract that callers rely on independently of private functions.
 
 1. Read the requirement, affected callers and existing tests. Choose a small observable behavior.
 2. For a bug or new behavior, write one focused test before changing production code. Run it and confirm it fails for the intended missing behavior, not a syntax error, bad fixture or missing dependency. If the reported bug cannot be reproduced at this seam, find the real seam before fixing it.
@@ -14,7 +14,7 @@ Use the repository's framework, conventions and existing test seams. Test the co
 5. Cover relevant boundaries and failure paths: empty input, invalid input, exact limits, cancellation, timeouts, retries, partial failures and cleanup. Pick cases justified by this code, not a universal checklist.
 6. Run the focused tests and the repository's required checks on the final diff. Report commands, observed results and anything unverified.
 
-When adding tests for behavior that already works, start from the passing baseline. Demonstrate sensitivity to a plausible defect with an isolated fixture or a safe reversible mutation when practical; do not manufacture an irrelevant failure just to perform a red/green ritual.
+When adding tests for behavior that already works, start from the passing baseline. Demonstrate sensitivity to a plausible defect with an isolated fixture or a safe reversible mutation when practical; do not introduce unrelated failures.
 
 ## Test quality
 

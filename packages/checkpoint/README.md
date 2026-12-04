@@ -3,7 +3,7 @@
 Snapshot the working tree before the agent's first mutating tool call in a turn,
 inspect what changed with `/diff-turn`, and revert cleanly with `/undo`.
 
-There is nothing to configure after you [install the collection](../../README.md#install).
+[Install the collection](../../README.md#install); no configuration is required.
 
 ## How it works
 

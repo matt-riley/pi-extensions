@@ -2,7 +2,7 @@
 description: Build a red feedback loop, then reproduce and root-cause a bug
 argument-hint: "[symptom]"
 ---
-Debug $@. Find the root cause, not the symptom, and do it from a feedback loop rather than from reading code.
+Debug $@. Reproduce the symptom with a repeatable check and use it to establish the root cause. Reading code alone is insufficient.
 
 1. **Build the loop first.** No hypotheses until you have run one command that is:
    - **red-capable**: it drives the real code path and asserts the user's exact symptom, not "didn't crash";

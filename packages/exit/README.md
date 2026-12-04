@@ -1,7 +1,7 @@
 # pi-exit
 
-`/exit` does exactly what pi's built-in `/quit` does: emit `session_shutdown`,
-then exit gracefully.
+`/exit` matches pi's built-in `/quit`: it emits `session_shutdown`,
+then exits gracefully.
 
 ## Install
 

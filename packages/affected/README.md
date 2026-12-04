@@ -22,8 +22,7 @@ counts, including type-only imports and literal `import("./x")`, so it errs towa
 selecting more.
 
 When the runner is recognisable from the root `scripts.test` (`node --test`, vitest
-or jest), the text ends with a command line for the selection. It is a suggestion;
-nothing is executed.
+or jest), the text ends with a suggested command for the selection.
 
 ## Gaps
 
@@ -35,8 +34,8 @@ nothing is executed.
 
 ## Fallback to the package-level command
 
-If the graph cannot be trusted, any test might reach any change, so selecting is
-guessing. The result is then `mode: "fallback"`: it names the package-level test
+When gaps make test selection unreliable, the result is `mode: "fallback"`.
+It names the package-level test
 command (`npm test`, or `npm test --workspace <dir>` for the nearest package with a
 `scripts.test`) to run instead, says why, and still lists the tests it did find as a
 floor ("at least N"). The graph is incomplete when, somewhere a test can reach, there
