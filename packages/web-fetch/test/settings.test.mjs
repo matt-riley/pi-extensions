@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, loadSettings, sanitizeSettings } from "../settings.mjs";
+import { DEFAULT_SETTINGS, loadSettings, resolveSettings, sanitizeSettings } from "../settings.mjs";
 
 function tmpSettings(files) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-settings-"));
@@ -40,6 +40,7 @@ test("project overrides global, nested and flat keys both work", async () => {
       cwd: dir,
       globalPath: path.join(dir, "global.json"),
       projectPath: path.join(dir, "project.json"),
+      projectTrusted: true,
     });
     assert.equal(s.defaultMaxChars, 1000); // from global
     assert.equal(s.defaultFormat, "json"); // project flat key wins
@@ -99,4 +100,143 @@ test("defaults survive sanitize", () => {
   assert.deepEqual(s, {});
   const merged = { ...DEFAULT_SETTINGS, ...s };
   assert.equal(merged.defaultFormat, "markdown");
+});
+
+function writeProjectLayout(dir, { user, project }) {
+  writeFileSync(path.join(dir, "user.json"), JSON.stringify(user));
+  mkdirSync(path.join(dir, ".pi"), { recursive: true });
+  writeFileSync(path.join(dir, ".pi", "settings.json"), JSON.stringify(project));
+  return {
+    cwd: dir,
+    globalPath: path.join(dir, "user.json"),
+    projectPath: path.join(dir, ".pi", "settings.json"),
+  };
+}
+
+test("untrusted project settings are ignored; user settings still apply", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-untrusted-"));
+  try {
+    const paths = writeProjectLayout(dir, {
+      user: { webFetch: { defaultFormat: "text", defaultMaxChars: 2000 } },
+      project: { webFetch: { defaultFormat: "json", defaultMaxChars: 9999, useGh: false } },
+    });
+    const s = await loadSettings({ ...paths, projectTrusted: false });
+    assert.equal(s.defaultFormat, "text");
+    assert.equal(s.defaultMaxChars, 2000);
+    assert.equal(s.useGh, true); // default; the project value is ignored
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("omitted projectTrusted fails closed and ignores project settings", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-fail-closed-"));
+  try {
+    const paths = writeProjectLayout(dir, {
+      user: { webFetch: { defaultFormat: "text" } },
+      project: { webFetch: { defaultFormat: "json" } },
+    });
+    const s = await loadSettings(paths);
+    assert.equal(s.defaultFormat, "text");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("trusted project settings override user settings", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-trusted-"));
+  try {
+    const paths = writeProjectLayout(dir, {
+      user: { webFetch: { defaultFormat: "text", defaultMaxChars: 2000 } },
+      project: { webFetch: { defaultFormat: "json", useGh: false } },
+    });
+    const s = await loadSettings({ ...paths, projectTrusted: true });
+    assert.equal(s.defaultFormat, "json");
+    assert.equal(s.defaultMaxChars, 2000); // user value kept when the project omits it
+    assert.equal(s.useGh, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("missing or broken settings files do not throw", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-broken-"));
+  try {
+    mkdirSync(path.join(dir, ".pi"), { recursive: true });
+    writeFileSync(path.join(dir, "user.json"), "{ not json");
+    writeFileSync(path.join(dir, ".pi", "settings.json"), "[[[");
+    const s = await loadSettings({
+      cwd: dir,
+      globalPath: path.join(dir, "user.json"),
+      projectPath: path.join(dir, ".pi", "settings.json"),
+      projectTrusted: true,
+    });
+    assert.equal(s.defaultFormat, "markdown");
+    assert.equal(s.defaultMaxChars, 60000);
+    assert.equal(s.useGh, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolveSettings prefers Pi's merged getSettings over files", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-pi-settings-"));
+  try {
+    const paths = writeProjectLayout(dir, {
+      user: { webFetch: { defaultFormat: "text" } },
+      project: { webFetch: { defaultFormat: "json" } },
+    });
+    const s = await resolveSettings(
+      { getSettings: () => ({ webFetch: { defaultFormat: "html", defaultMaxChars: 4000 } }) },
+      { cwd: dir, isProjectTrusted: () => false },
+      paths,
+    );
+    assert.equal(s.defaultFormat, "html");
+    assert.equal(s.defaultMaxChars, 4000);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolveSettings honours ctx.isProjectTrusted when getSettings is unavailable", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-ctx-trust-"));
+  try {
+    const paths = writeProjectLayout(dir, {
+      user: { webFetch: { defaultFormat: "text", defaultMaxChars: 2000 } },
+      project: { webFetch: { defaultFormat: "json" } },
+    });
+    const trusted = await resolveSettings({}, { cwd: dir, isProjectTrusted: () => true }, paths);
+    assert.equal(trusted.defaultFormat, "json");
+    assert.equal(trusted.defaultMaxChars, 2000);
+
+    const untrusted = await resolveSettings({}, { cwd: dir, isProjectTrusted: () => false }, paths);
+    assert.equal(untrusted.defaultFormat, "text");
+
+    const unknown = await resolveSettings({}, { cwd: dir }, paths);
+    assert.equal(unknown.defaultFormat, "text");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolveSettings falls back to ctx trust when getSettings throws", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-pi-throw-"));
+  try {
+    const paths = writeProjectLayout(dir, {
+      user: { webFetch: { defaultFormat: "text" } },
+      project: { webFetch: { defaultFormat: "json" } },
+    });
+    const s = await resolveSettings(
+      {
+        getSettings: () => {
+          throw new Error("settings unavailable");
+        },
+      },
+      { cwd: dir, isProjectTrusted: () => false },
+      paths,
+    );
+    assert.equal(s.defaultFormat, "text");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

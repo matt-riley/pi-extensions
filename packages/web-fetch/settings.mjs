@@ -1,8 +1,12 @@
 // settings.mjs — webFetch* defaults from settings files.
 //
 // Sources, in increasing precedence: built-in defaults <
-// ~/.pi/agent/settings.json < <cwd>/.pi/settings.json. Supports both flat
-// `webFetchDefaultFormat` keys and a nested `webFetch: { ... }` object.
+// ~/.pi/agent/settings.json < <cwd>/.pi/settings.json. The project file is
+// applied only when the folder is trusted (Pi 1.8.0's ctx.isProjectTrusted()).
+// When trust cannot be determined, the project file is ignored. Prefer Pi's
+// already-merged getSettings() when it is available, so this module does not
+// open the project file itself. Supports both flat `webFetchDefaultFormat`
+// keys and a nested `webFetch: { ... }` object.
 
 import { readFile } from "node:fs/promises";
 import os from "node:os";
@@ -104,13 +108,51 @@ async function readJson(filePath) {
   }
 }
 
-export async function loadSettings({ cwd, globalPath, projectPath } = {}) {
+export async function loadSettings({
+  cwd,
+  globalPath,
+  projectPath,
+  projectTrusted = false,
+  piSettings,
+} = {}) {
+  if (piSettings && typeof piSettings === "object") {
+    return {
+      ...DEFAULT_SETTINGS,
+      ...sanitizeSettings(piSettings),
+    };
+  }
+
   const globalFile = globalPath ?? path.join(os.homedir(), ".pi", "agent", "settings.json");
-  const projectFile = projectPath ?? path.join(cwd ?? process.cwd(), ".pi", "settings.json");
-  const [globalRaw, projectRaw] = await Promise.all([readJson(globalFile), readJson(projectFile)]);
+  const globalRaw = await readJson(globalFile);
+  // Untrusted and unknown-trust folders must not load a cloned repo's settings.
+  let projectRaw = {};
+  if (projectTrusted) {
+    const projectFile = projectPath ?? path.join(cwd ?? process.cwd(), ".pi", "settings.json");
+    projectRaw = await readJson(projectFile);
+  }
   return {
     ...DEFAULT_SETTINGS,
     ...sanitizeSettings(globalRaw),
     ...sanitizeSettings(projectRaw),
   };
+}
+
+// Prefer Pi's trust-aware merge; otherwise honour ctx.isProjectTrusted() and
+// fail closed when that API is missing (older Pi, tests, or a bare execute).
+export async function resolveSettings(pi, ctx, paths = {}) {
+  if (typeof pi?.getSettings === "function") {
+    try {
+      const piSettings = pi.getSettings();
+      if (piSettings && typeof piSettings === "object") {
+        return loadSettings({ ...paths, piSettings });
+      }
+    } catch {
+      // Fall through: trust is still taken from ctx, not assumed.
+    }
+  }
+  return loadSettings({
+    cwd: ctx?.cwd,
+    projectTrusted: typeof ctx?.isProjectTrusted === "function" ? ctx.isProjectTrusted() : false,
+    ...paths,
+  });
 }
