@@ -18,7 +18,7 @@ test("report groups matched evidence by file and escapes finding text", () => {
   assert.match(html, /<pre>load\(key\)<\/pre>/);
 });
 
-async function openView(mode, branch = [], commandName = "view", exec) {
+async function openView(mode, branch = [], commandName = "view", exec, rexBlock = "") {
   let handle, serve, url;
   let draft = "Existing note";
   const sent = [];
@@ -32,7 +32,7 @@ async function openView(mode, branch = [], commandName = "view", exec) {
       if (name === commandName) handle = command.handler;
     },
     exec(bin, args) {
-      assert.equal(bin, "terminal-browser");
+      if (bin !== "terminal-browser" || args[0] !== "open") return exec(bin, args, url);
       launches.push(args.slice());
       const result = exec
         ? exec(bin, args)
@@ -41,19 +41,23 @@ async function openView(mode, branch = [], commandName = "view", exec) {
       return result;
     },
   };
-  installReviewView(pi, (callback) => {
-    serve = callback;
-    return {
-      once() {},
-      listen(_port, host, ready) {
-        assert.equal(host, "127.0.0.1");
-        ready();
-      },
-      address: () => ({ port: 4000 }),
-      close() {},
-      closeAllConnections() {},
-    };
-  });
+  installReviewView(
+    pi,
+    (callback) => {
+      serve = callback;
+      return {
+        once() {},
+        listen(_port, host, ready) {
+          assert.equal(host, "127.0.0.1");
+          ready();
+        },
+        address: () => ({ port: 4000 }),
+        close() {},
+        closeAllConnections() {},
+      };
+    },
+    rexBlock,
+  );
   await handle(mode, {
     sessionManager: { getBranch: () => branch },
     hasUI: true,
@@ -103,6 +107,63 @@ test("two selections return to the editor once, preserving the current draft", a
   assert.match(view.draft(), /#1 \[src\/cache.ts\].*\n- #2 \[src\/cache.ts\]/);
   assert.equal(await submit(), 409);
 });
+
+for (const shared of [false, true]) {
+  test(
+    shared
+      ? "a viewer with another tab is left open"
+      : "a successful draft closes only its Rex split; an invalid submission leaves it open",
+    async () => {
+      let listings = 0;
+      const closed = [];
+      const self = { tab: "window:pi", pane: "block:editor" };
+      const view = await openView(
+        "response",
+        [
+          {
+            id: "reply",
+            type: "custom",
+            customType: "interactive-response",
+            data: { title: "Benchmark", blocks: [], followups: ["Rerun the benchmark."] },
+          },
+        ],
+        "view",
+        (bin, args, url) => {
+          if (bin === "rex") {
+            assert.deepEqual(args.slice(0, 2), ["block", "close"]);
+            closed.push(args[2]);
+          }
+          if (args[0] !== "ls") return { code: 0 };
+          assert.deepEqual(args, ["ls", "--json"]);
+          const tabs = [{ url: url.href }];
+          if (shared && ++listings === 2) tabs.push({ url: "https://example.org" });
+          return {
+            code: 0,
+            stdout: JSON.stringify({
+              self,
+              browsers: [
+                { key: "viewer", pane: { ...self, pane: "block:viewer" }, splitDir: "right", tabs },
+                {
+                  key: "other",
+                  pane: { ...self, pane: "block:other" },
+                  splitDir: "right",
+                  tabs: [{ url: "https://example.com" }],
+                },
+              ],
+            }),
+          };
+        },
+        self.pane,
+      );
+      assert.equal(await view.submit("id=2"), 400);
+      assert.deepEqual(closed, []);
+      assert.equal(await view.submit("id=1"), 200);
+      assert.match(view.draft(), /^Existing note\n\nRegarding “Benchmark”: Rerun the benchmark\.$/);
+      assert.deepEqual(view.sent, []);
+      assert.deepEqual(closed, shared ? [] : ["block:viewer"]);
+    },
+  );
+}
 
 for (const layout of ["table", "cards"]) {
   test(`design comparison renders ${layout} and drafts the chosen option`, async () => {

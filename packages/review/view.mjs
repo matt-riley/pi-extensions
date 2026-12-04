@@ -118,7 +118,31 @@ async function openTerminalBrowser(pi, url) {
   }
 }
 
-export function installReviewView(pi, makeServer = createServer) {
+async function rexViewPane(pi, url, rexBlock) {
+  if (!rexBlock) return;
+  try {
+    const result = await pi.exec("terminal-browser", ["ls", "--json"], { timeout: 3000 });
+    if (result.code !== 0) return;
+    const { self, browsers } = JSON.parse(result.stdout);
+    if (self?.pane !== rexBlock) return;
+    const matches = browsers.filter(
+      ({ key, pane, splitDir, tabs }) =>
+        typeof key === "string" &&
+        pane?.tab === self.tab &&
+        typeof pane?.pane === "string" &&
+        /^block:[a-z0-9-]+$/i.test(pane.pane) &&
+        pane.pane !== rexBlock &&
+        splitDir === "right" &&
+        tabs?.length === 1 &&
+        tabs[0]?.url === url,
+    );
+    if (matches.length === 1) return { key: matches[0].key, id: matches[0].pane.pane };
+  } catch {
+    // A missing or older browser CLI leaves the view open.
+  }
+}
+
+export function installReviewView(pi, makeServer = createServer, rexBlock = process.env.REX_BLOCK) {
   let active;
   function close() {
     active?.close();
@@ -183,7 +207,19 @@ export function installReviewView(pi, makeServer = createServer) {
       return reviewPage(rows, demo);
     }
     let origin;
+    let ownedPane;
     let used = false;
+    async function dismissPane() {
+      const owned = await ownedPane;
+      if (!owned || active !== server) return;
+      const current = await rexViewPane(pi, origin + path, rexBlock);
+      if (active !== server || current?.id !== owned.id || current.key !== owned.key) return;
+      try {
+        await pi.exec("rex", ["block", "close", owned.id], { timeout: 3000 });
+      } catch {
+        // The selection already succeeded. The confirmation stays available.
+      }
+    }
     const server = makeServer(async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       if (active !== server || "http://" + req.headers.host !== origin)
@@ -243,7 +279,8 @@ export function installReviewView(pi, makeServer = createServer) {
             used = false;
             return res.writeHead(503).end("Could not send the choice. Go back to retry.");
           }
-          return res.end("Selection sent to Pi.");
+          res.end("Selection sent to Pi.");
+          return dismissPane();
         }
         const draft = ctx.ui.getEditorText();
         let followup;
@@ -257,6 +294,7 @@ export function installReviewView(pi, makeServer = createServer) {
         ctx.ui.setEditorText(draft ? draft + "\n\n" + followup : followup);
         used = true;
         res.end("Added to the Pi editor. Return to Pi to continue.");
+        await dismissPane();
       } catch {
         res.writeHead(500).end("Could not add the selection to Pi.");
       }
@@ -270,6 +308,7 @@ export function installReviewView(pi, makeServer = createServer) {
       if (active !== server) return;
       origin = "http://127.0.0.1:" + server.address().port;
       await openTerminalBrowser(pi, origin + path);
+      if (active === server && rows?.length) ownedPane = rexViewPane(pi, origin + path, rexBlock);
     } catch (error) {
       if (active === server) {
         const warning = response
