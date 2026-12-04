@@ -237,6 +237,10 @@ warning and adds `Open <url>`, an OSC 8 hyperlink whose visible text is the
 loopback URL. The loopback server stays up so that link still loads the page;
 it closes when the view is reopened or the session ends.
 
+On Rex, a successful selection closes the dedicated viewer split if it still
+contains only that view. Draft actions only update the Pi editor; they do not
+send the message. Failed selections and shared browser panes stay open.
+
 For a design comparison, ask Pi to use `compare_designs` with two to four
 approaches. The model chooses a table or cards and supplies the benefits and
 trade-offs. Plain `/view` opens whichever was saved last, a comparison or a review.
