@@ -122,7 +122,7 @@ project-specific skills in that project's `.agents/skills/`.
 | [`pi-watch-pr`](./packages/watch-pr/README.md) | Check a pull request's CI, merge state and unresolved reviews in one report. |
 | [`pi-jobs`](./packages/jobs/README.md) | Run background commands, follow their logs, and take over an interactive terminal. |
 | [`pi-workbench`](./packages/workbench/README.md) | Find commands and files, browse changes, and recover a saved prompt draft. |
-| [`pi-footer`](./packages/footer/README.md) | See your project, branch and work state; inspect usage and costs on demand. |
+| [`pi-footer`](./packages/footer/README.md) | See your project, branch and work state; inspect usage and costs on demand. Optional model-visible cost/context meter, off by default (`PI_FOOTER_METER=1`). |
 | [`pi-toasts`](./packages/toasts/README.md) | Show extension notifications as temporary cards instead of permanent chat rows. |
 | [`pi-decision-rows`](./packages/decision-rows/README.md) | Show the router, Jev, verifier and prompt-coach decisions this collection saves as compact transcript rows. |
 | [`pi-emphasis`](./packages/emphasis/README.md) | Draw `[[Done]]`-style status pills, label icons and colored bold in replies, mark claims made over unchecked edits and paths that do not exist, and teach the agent to write them. Display only. |

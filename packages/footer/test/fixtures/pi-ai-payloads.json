@@ -1,0 +1,1741 @@
+{
+  "piAiVersion": "1.8.0",
+  "payloads": {
+    "anthropic-messages | cache short | tool turn": {
+      "model": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "c1",
+              "name": "bash",
+              "input": {
+                "command": "ls"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "c1",
+              "content": "a.txt",
+              "is_error": false,
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      ],
+      "max_tokens": 1000,
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are helpful.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    },
+    "anthropic-messages | cache short | user turn": {
+      "model": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "list files",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      ],
+      "max_tokens": 1000,
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are helpful.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    },
+    "anthropic-messages | cache short | tool then user": {
+      "model": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "c1",
+              "name": "bash",
+              "input": {
+                "command": "ls"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "c1",
+              "content": "a.txt",
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "and dirs",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      ],
+      "max_tokens": 1000,
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are helpful.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    },
+    "anthropic-messages | cache short | ends with assistant": {
+      "model": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Done."
+            }
+          ]
+        }
+      ],
+      "max_tokens": 1000,
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are helpful.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    },
+    "anthropic-messages | cache none | tool turn": {
+      "model": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "c1",
+              "name": "bash",
+              "input": {
+                "command": "ls"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "c1",
+              "content": "a.txt",
+              "is_error": false
+            }
+          ]
+        }
+      ],
+      "max_tokens": 1000,
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are helpful."
+        }
+      ]
+    },
+    "anthropic-messages | cache none | user turn": {
+      "model": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "list files"
+        }
+      ],
+      "max_tokens": 1000,
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are helpful."
+        }
+      ]
+    },
+    "anthropic-messages | cache none | tool then user": {
+      "model": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "c1",
+              "name": "bash",
+              "input": {
+                "command": "ls"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "c1",
+              "content": "a.txt",
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "and dirs"
+        }
+      ],
+      "max_tokens": 1000,
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are helpful."
+        }
+      ]
+    },
+    "anthropic-messages | cache none | ends with assistant": {
+      "model": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Done."
+            }
+          ]
+        }
+      ],
+      "max_tokens": 1000,
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are helpful."
+        }
+      ]
+    },
+    "bedrock-converse-stream | cache short | tool turn": {
+      "modelId": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "toolUse": {
+                "toolUseId": "c1",
+                "name": "bash",
+                "input": {
+                  "command": "ls"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "toolResult": {
+                "toolUseId": "c1",
+                "content": [
+                  {
+                    "text": "a.txt"
+                  }
+                ],
+                "status": "success"
+              }
+            },
+            {
+              "cachePoint": {
+                "type": "default"
+              }
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "text": "You are helpful."
+        },
+        {
+          "cachePoint": {
+            "type": "default"
+          }
+        }
+      ],
+      "inferenceConfig": {
+        "maxTokens": 1000
+      }
+    },
+    "bedrock-converse-stream | cache short | user turn": {
+      "modelId": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "list files"
+            },
+            {
+              "cachePoint": {
+                "type": "default"
+              }
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "text": "You are helpful."
+        },
+        {
+          "cachePoint": {
+            "type": "default"
+          }
+        }
+      ],
+      "inferenceConfig": {
+        "maxTokens": 1000
+      }
+    },
+    "bedrock-converse-stream | cache short | tool then user": {
+      "modelId": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "toolUse": {
+                "toolUseId": "c1",
+                "name": "bash",
+                "input": {
+                  "command": "ls"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "toolResult": {
+                "toolUseId": "c1",
+                "content": [
+                  {
+                    "text": "a.txt"
+                  }
+                ],
+                "status": "success"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "and dirs"
+            },
+            {
+              "cachePoint": {
+                "type": "default"
+              }
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "text": "You are helpful."
+        },
+        {
+          "cachePoint": {
+            "type": "default"
+          }
+        }
+      ],
+      "inferenceConfig": {
+        "maxTokens": 1000
+      }
+    },
+    "bedrock-converse-stream | cache short | ends with assistant": {
+      "modelId": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "text": "Done."
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "text": "You are helpful."
+        },
+        {
+          "cachePoint": {
+            "type": "default"
+          }
+        }
+      ],
+      "inferenceConfig": {
+        "maxTokens": 1000
+      }
+    },
+    "bedrock-converse-stream | cache none | tool turn": {
+      "modelId": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "toolUse": {
+                "toolUseId": "c1",
+                "name": "bash",
+                "input": {
+                  "command": "ls"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "toolResult": {
+                "toolUseId": "c1",
+                "content": [
+                  {
+                    "text": "a.txt"
+                  }
+                ],
+                "status": "success"
+              }
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "text": "You are helpful."
+        }
+      ],
+      "inferenceConfig": {
+        "maxTokens": 1000
+      }
+    },
+    "bedrock-converse-stream | cache none | user turn": {
+      "modelId": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "list files"
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "text": "You are helpful."
+        }
+      ],
+      "inferenceConfig": {
+        "maxTokens": 1000
+      }
+    },
+    "bedrock-converse-stream | cache none | tool then user": {
+      "modelId": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "toolUse": {
+                "toolUseId": "c1",
+                "name": "bash",
+                "input": {
+                  "command": "ls"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "toolResult": {
+                "toolUseId": "c1",
+                "content": [
+                  {
+                    "text": "a.txt"
+                  }
+                ],
+                "status": "success"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "and dirs"
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "text": "You are helpful."
+        }
+      ],
+      "inferenceConfig": {
+        "maxTokens": 1000
+      }
+    },
+    "bedrock-converse-stream | cache none | ends with assistant": {
+      "modelId": "claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "text": "Done."
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "text": "You are helpful."
+        }
+      ],
+      "inferenceConfig": {
+        "maxTokens": 1000
+      }
+    },
+    "openai-completions | cache short | tool turn": {
+      "model": "anthropic/claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are helpful.",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "c1",
+              "type": "function",
+              "function": {
+                "name": "bash",
+                "arguments": "{\"command\":\"ls\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "text",
+              "text": "a.txt",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ],
+          "tool_call_id": "c1"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "store": false,
+      "max_completion_tokens": 1000
+    },
+    "openai-completions | cache short | user turn": {
+      "model": "anthropic/claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are helpful.",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "list files",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "store": false,
+      "max_completion_tokens": 1000
+    },
+    "openai-completions | cache short | tool then user": {
+      "model": "anthropic/claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are helpful.",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "c1",
+              "type": "function",
+              "function": {
+                "name": "bash",
+                "arguments": "{\"command\":\"ls\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "a.txt",
+          "tool_call_id": "c1"
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "and dirs",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "store": false,
+      "max_completion_tokens": 1000
+    },
+    "openai-completions | cache short | ends with assistant": {
+      "model": "anthropic/claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are helpful.",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Done.",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "store": false,
+      "max_completion_tokens": 1000
+    },
+    "openai-completions | cache none | tool turn": {
+      "model": "anthropic/claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "c1",
+              "type": "function",
+              "function": {
+                "name": "bash",
+                "arguments": "{\"command\":\"ls\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "a.txt",
+          "tool_call_id": "c1"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "store": false,
+      "max_completion_tokens": 1000
+    },
+    "openai-completions | cache none | user turn": {
+      "model": "anthropic/claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "store": false,
+      "max_completion_tokens": 1000
+    },
+    "openai-completions | cache none | tool then user": {
+      "model": "anthropic/claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "c1",
+              "type": "function",
+              "function": {
+                "name": "bash",
+                "arguments": "{\"command\":\"ls\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "a.txt",
+          "tool_call_id": "c1"
+        },
+        {
+          "role": "user",
+          "content": "and dirs"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "store": false,
+      "max_completion_tokens": 1000
+    },
+    "openai-completions | cache none | ends with assistant": {
+      "model": "anthropic/claude-sonnet-4-5",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "content": "Done."
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "store": false,
+      "max_completion_tokens": 1000
+    },
+    "openai-responses | cache short | tool turn": {
+      "model": "gpt-5",
+      "input": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "type": "function_call",
+          "call_id": "c1",
+          "name": "bash",
+          "status": "completed",
+          "arguments": "{\"command\":\"ls\"}"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "c1",
+          "output": "a.txt"
+        }
+      ],
+      "stream": true,
+      "store": false
+    },
+    "openai-responses | cache short | user turn": {
+      "model": "gpt-5",
+      "input": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "list files"
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "store": false
+    },
+    "openai-responses | cache short | tool then user": {
+      "model": "gpt-5",
+      "input": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "type": "function_call",
+          "call_id": "c1",
+          "name": "bash",
+          "status": "completed",
+          "arguments": "{\"command\":\"ls\"}"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "c1",
+          "output": "a.txt"
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "and dirs"
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "store": false
+    },
+    "openai-responses | cache short | ends with assistant": {
+      "model": "gpt-5",
+      "input": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "Done.",
+              "annotations": []
+            }
+          ],
+          "status": "completed",
+          "id": "msg_pi_1"
+        }
+      ],
+      "stream": true,
+      "store": false
+    },
+    "openai-responses | cache none | tool turn": {
+      "model": "gpt-5",
+      "input": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "type": "function_call",
+          "call_id": "c1",
+          "name": "bash",
+          "status": "completed",
+          "arguments": "{\"command\":\"ls\"}"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "c1",
+          "output": "a.txt"
+        }
+      ],
+      "stream": true,
+      "store": false
+    },
+    "openai-responses | cache none | user turn": {
+      "model": "gpt-5",
+      "input": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "list files"
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "store": false
+    },
+    "openai-responses | cache none | tool then user": {
+      "model": "gpt-5",
+      "input": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "type": "function_call",
+          "call_id": "c1",
+          "name": "bash",
+          "status": "completed",
+          "arguments": "{\"command\":\"ls\"}"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "c1",
+          "output": "a.txt"
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "and dirs"
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "store": false
+    },
+    "openai-responses | cache none | ends with assistant": {
+      "model": "gpt-5",
+      "input": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "Done.",
+              "annotations": []
+            }
+          ],
+          "status": "completed",
+          "id": "msg_pi_1"
+        }
+      ],
+      "stream": true,
+      "store": false
+    },
+    "google-generative-ai | cache short | tool turn": {
+      "model": "gemini-2.5-pro",
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "name": "bash",
+                "args": {
+                  "command": "ls"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "functionResponse": {
+                "name": "bash",
+                "response": {
+                  "output": "a.txt"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "config": {
+        "maxOutputTokens": 1000,
+        "systemInstruction": "You are helpful.",
+        "automaticContinuation": false
+      }
+    },
+    "google-generative-ai | cache short | user turn": {
+      "model": "gemini-2.5-pro",
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "list files"
+            }
+          ]
+        }
+      ],
+      "config": {
+        "maxOutputTokens": 1000,
+        "systemInstruction": "You are helpful.",
+        "automaticContinuation": false
+      }
+    },
+    "google-generative-ai | cache short | tool then user": {
+      "model": "gemini-2.5-pro",
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "name": "bash",
+                "args": {
+                  "command": "ls"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "functionResponse": {
+                "name": "bash",
+                "response": {
+                  "output": "a.txt"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "and dirs"
+            }
+          ]
+        }
+      ],
+      "config": {
+        "maxOutputTokens": 1000,
+        "systemInstruction": "You are helpful.",
+        "automaticContinuation": false
+      }
+    },
+    "google-generative-ai | cache short | ends with assistant": {
+      "model": "gemini-2.5-pro",
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Done."
+            }
+          ]
+        }
+      ],
+      "config": {
+        "maxOutputTokens": 1000,
+        "systemInstruction": "You are helpful.",
+        "automaticContinuation": false
+      }
+    },
+    "google-generative-ai | cache none | tool turn": {
+      "model": "gemini-2.5-pro",
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "name": "bash",
+                "args": {
+                  "command": "ls"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "functionResponse": {
+                "name": "bash",
+                "response": {
+                  "output": "a.txt"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "config": {
+        "maxOutputTokens": 1000,
+        "systemInstruction": "You are helpful.",
+        "automaticContinuation": false
+      }
+    },
+    "google-generative-ai | cache none | user turn": {
+      "model": "gemini-2.5-pro",
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "list files"
+            }
+          ]
+        }
+      ],
+      "config": {
+        "maxOutputTokens": 1000,
+        "systemInstruction": "You are helpful.",
+        "automaticContinuation": false
+      }
+    },
+    "google-generative-ai | cache none | tool then user": {
+      "model": "gemini-2.5-pro",
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "name": "bash",
+                "args": {
+                  "command": "ls"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "functionResponse": {
+                "name": "bash",
+                "response": {
+                  "output": "a.txt"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "and dirs"
+            }
+          ]
+        }
+      ],
+      "config": {
+        "maxOutputTokens": 1000,
+        "systemInstruction": "You are helpful.",
+        "automaticContinuation": false
+      }
+    },
+    "google-generative-ai | cache none | ends with assistant": {
+      "model": "gemini-2.5-pro",
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "list files"
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Done."
+            }
+          ]
+        }
+      ],
+      "config": {
+        "maxOutputTokens": 1000,
+        "systemInstruction": "You are helpful.",
+        "automaticContinuation": false
+      }
+    },
+    "mistral-conversations | cache short | tool turn": {
+      "model": "mistral-large",
+      "stream": true,
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "prefix": false,
+          "toolCalls": [
+            {
+              "id": "1q395191m",
+              "type": "function",
+              "function": {
+                "name": "bash",
+                "arguments": "{\"command\":\"ls\"}"
+              },
+              "index": 0
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "toolCallId": "1q395191m",
+          "name": "bash",
+          "content": [
+            {
+              "type": "text",
+              "text": "a.txt"
+            }
+          ]
+        }
+      ],
+      "maxTokens": 1000
+    },
+    "mistral-conversations | cache short | user turn": {
+      "model": "mistral-large",
+      "stream": true,
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        }
+      ],
+      "maxTokens": 1000
+    },
+    "mistral-conversations | cache short | tool then user": {
+      "model": "mistral-large",
+      "stream": true,
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "prefix": false,
+          "toolCalls": [
+            {
+              "id": "1q395191m",
+              "type": "function",
+              "function": {
+                "name": "bash",
+                "arguments": "{\"command\":\"ls\"}"
+              },
+              "index": 0
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "toolCallId": "1q395191m",
+          "name": "bash",
+          "content": [
+            {
+              "type": "text",
+              "text": "a.txt"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "and dirs"
+        }
+      ],
+      "maxTokens": 1000
+    },
+    "mistral-conversations | cache short | ends with assistant": {
+      "model": "mistral-large",
+      "stream": true,
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "prefix": false,
+          "content": [
+            {
+              "type": "text",
+              "text": "Done."
+            }
+          ]
+        }
+      ],
+      "maxTokens": 1000
+    },
+    "mistral-conversations | cache none | tool turn": {
+      "model": "mistral-large",
+      "stream": true,
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "prefix": false,
+          "toolCalls": [
+            {
+              "id": "1q395191m",
+              "type": "function",
+              "function": {
+                "name": "bash",
+                "arguments": "{\"command\":\"ls\"}"
+              },
+              "index": 0
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "toolCallId": "1q395191m",
+          "name": "bash",
+          "content": [
+            {
+              "type": "text",
+              "text": "a.txt"
+            }
+          ]
+        }
+      ],
+      "maxTokens": 1000
+    },
+    "mistral-conversations | cache none | user turn": {
+      "model": "mistral-large",
+      "stream": true,
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        }
+      ],
+      "maxTokens": 1000
+    },
+    "mistral-conversations | cache none | tool then user": {
+      "model": "mistral-large",
+      "stream": true,
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "prefix": false,
+          "toolCalls": [
+            {
+              "id": "1q395191m",
+              "type": "function",
+              "function": {
+                "name": "bash",
+                "arguments": "{\"command\":\"ls\"}"
+              },
+              "index": 0
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "toolCallId": "1q395191m",
+          "name": "bash",
+          "content": [
+            {
+              "type": "text",
+              "text": "a.txt"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "and dirs"
+        }
+      ],
+      "maxTokens": 1000
+    },
+    "mistral-conversations | cache none | ends with assistant": {
+      "model": "mistral-large",
+      "stream": true,
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": "list files"
+        },
+        {
+          "role": "assistant",
+          "prefix": false,
+          "content": [
+            {
+              "type": "text",
+              "text": "Done."
+            }
+          ]
+        }
+      ],
+      "maxTokens": 1000
+    }
+  }
+}
