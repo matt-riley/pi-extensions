@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import safeCompact from "../index.ts";
-import { judgeMoment, relevantLines } from "../judge.mjs";
+import { relevantLines } from "../judge.mjs";
+import { judgeMoment } from "../../../shared/jev-moment.mjs";
 import {
   buildBoundaryCompaction,
   classify,
