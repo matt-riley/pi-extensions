@@ -191,10 +191,13 @@ export default function safeCompact(pi: ExtensionAPI, options: { ask?: Ask } = {
    * directory: a transcript dumped into a project is one `git add -A` from
    * being committed, and pi's own session log is the only other copy.
    */
-  const snapshot = (ctx: ExtensionContext): Snapshot | null => {
+  const snapshot = (ctx: ExtensionContext, fallbackEntries?: unknown[]): Snapshot | null => {
     try {
       const dir = snapshotDir();
-      const lines = (ctx.sessionManager?.getBranch?.() ?? []).map((entry) => JSON.stringify(entry));
+      const branch = ctx.sessionManager?.getBranch?.();
+      const source = Array.isArray(branch) && branch.length > 0 ? branch : (fallbackEntries ?? []);
+      if (source.length === 0) return null;
+      const lines = source.map((entry) => JSON.stringify(entry));
       const file = join(dir, `${Date.now()}.jsonl`);
       mkdirSync(dir, { recursive: true });
       writeFileSync(file, `${lines.join("\n")}\n`);
@@ -376,7 +379,7 @@ export default function safeCompact(pi: ExtensionAPI, options: { ask?: Ask } = {
     };
     // Written before the handoff that names it, and thrown away again if what
     // ships is not that handoff.
-    const snap = snapshot(ctx);
+    const snap = snapshot(ctx, entries);
     let draft;
     let rejection: string | undefined;
     try {
@@ -418,7 +421,7 @@ export default function safeCompact(pi: ExtensionAPI, options: { ask?: Ask } = {
 
   pi.on("session_before_compact", async (event, ctx) => {
     const { preparation, branchEntries, signal } = event;
-    const snap = snapshot(ctx);
+    const snap = snapshot(ctx, Array.isArray(branchEntries) ? branchEntries : undefined);
 
     const fileOps = preparation.fileOps;
     const previousDetails = (Array.isArray(branchEntries) ? branchEntries : [])

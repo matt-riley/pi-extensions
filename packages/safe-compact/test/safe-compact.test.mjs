@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -800,7 +800,9 @@ test("turn_end commits a compaction draft instead of aborting through ctx.compac
     // The pre-compaction transcript goes under the agent dir: a dump inside the
     // working tree is one `git add -A` from being committed, and the handoff
     // that names it is the only thing that keeps it alive.
-    assert.equal(readdirSync(snapshots).length, 1);
+    const snapshotFiles = readdirSync(snapshots);
+    assert.equal(snapshotFiles.length, 1);
+    assert.ok(readFileSync(join(snapshots, snapshotFiles[0]), "utf8").trim().length > 0);
     assert.equal(existsSync(join(ctx.cwd, ".pi")), false);
     assert.match(result.entries[0].summary, /## Full transcript \(searchable\)/);
     assert.match(result.entries[0].summary, new RegExp(snapshots));
@@ -927,6 +929,30 @@ test("a rejected handoff leaves no transcript snapshot behind", async () => {
     assert.equal(await handlers.get("turn_end")(event, ctx), undefined);
     // Nothing points at the snapshot, so nothing keeps it: a native compaction
     // still has pi's own session log.
+    assert.deepEqual(readdirSync(snapshots), []);
+  } finally {
+    cleanup();
+  }
+});
+
+test("session_before_compact skips writing a snapshot when the branch is empty", async () => {
+  const { handlers, ctx, snapshots, cleanup } = wiring();
+  try {
+    const messages = largeEntries(30).map((entry) => entry.message);
+    await handlers.get("session_before_compact")(
+      {
+        preparation: {
+          messagesToSummarize: messages,
+          turnPrefixMessages: [],
+          previousSummary: undefined,
+          firstKeptEntryId: "m29",
+          tokensBefore: 30000,
+          fileOps: { read: new Set(), edited: new Set(), written: new Set() },
+        },
+        branchEntries: [],
+      },
+      ctx,
+    );
     assert.deepEqual(readdirSync(snapshots), []);
   } finally {
     cleanup();
