@@ -57,6 +57,8 @@ export default function piDeslopExtension(pi: ExtensionAPI) {
       }
       pi.sendUserMessage(
         `Inspect the path ${JSON.stringify(path)} relative to the current working directory. ` +
+          "Check for a literal path first. If it does not exist and the input contains glob syntax, " +
+          "ask whether to expand it. " +
           "If it is a file, read it and deslop its existing prose in place. " +
           "If it is a directory, recursively find its prose files " +
           "(.md, .mdx, .markdown, .txt, .rst, .adoc) and deslop them in place. " +

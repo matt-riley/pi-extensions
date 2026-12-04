@@ -246,6 +246,18 @@ test("/deslop forwards one file as a meaning-preserving rewrite task", async () 
   assert.equal(requests.length, 0);
 });
 
+test("/deslop asks before expanding a pattern with no literal match", async () => {
+  const pi = harness();
+  await pi.deslop("**/*.md");
+  assert.equal(pi.messages.length, 1);
+  const [message] = pi.messages[0];
+  assert.ok(message.includes(JSON.stringify("**/*.md")));
+  assert.match(
+    message,
+    /Check for a literal path first\. If it does not exist and the input contains glob syntax, ask whether to expand it\./,
+  );
+});
+
 for (const path of [".", "docs", "docs/reference notes"]) {
   test(`/deslop ${path} requests a recursive directory rewrite`, async () => {
     const pi = harness();
