@@ -23,7 +23,7 @@ import { askSystemOne } from "../../shared/systemone.mjs";
 import { bindSystemOne, compactionUsage } from "../../shared/systemone-session.mjs";
 import { formatTaskStateHint, getTaskState } from "../../shared/task-state.mjs";
 import { LOCAL_DESTRUCTIVE, LOCAL_READ } from "../../shared/tool-annotations.mjs";
-import { judgeMoment } from "./judge.mjs";
+import { judgeMoment } from "../../shared/jev-moment.mjs";
 import {
   buildBoundaryCompaction,
   cacheWarmth,
