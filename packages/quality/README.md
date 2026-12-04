@@ -95,6 +95,56 @@ with legitimate passing cases, then implement and verify only after approval
 using the bundled `lint-rules` skill. That skill starts TypeScript and Go from
 the scaffolds below.
 
+## Breakpoint tidy-up suggestion (off by default)
+
+`PI_QUALITY_BREAKPOINT=1` turns on an opt-in suggestion based on the CMU
+"Evaluating Code Slop in Long-Horizon Coding Agents" paper
+([arXiv 2612.01914](https://arxiv.org/abs/2612.01914)). In that paper a monitor
+asked, during the run, whether the agent had just finished a meaningful subtask
+and reached a natural breakpoint, and cleaning up at those breakpoints reduced
+slop more than one cleanup at the end or a fixed schedule.
+
+How it works here:
+
+1. Each user input starts a user turn. The working tree is fingerprinted
+   (`shared/revision.mjs`) as the baseline.
+2. At `agent_end`, the turn counts once as a finished user turn, however many
+   low-level runs (retries, queued follow-ups) Pi ran inside it. An errored run
+   that Pi may retry is left open; an aborted run is skipped.
+3. If the tree changed since the input (or, when it cannot be fingerprinted,
+   a successful `edit` or `write` ran), Jev is asked safe-compact's **moment
+   check**: was a unit of work just finished, is the agent mid-change, is it
+   debugging? This is the same question set and code safe-compact uses to decide
+   whether now is a clean place to compact, moved unchanged to
+   `shared/jev-moment.mjs`. Its "task switched" questions are not sent, because
+   at `agent_end` there is no next request to compare.
+4. It is a breakpoint when `mid_flight` and `debugging` are both below 0.4
+   (safe-compact's own cutoff) and `completed` is at or above the threshold.
+5. At a breakpoint, one suggestion is queued for the next user prompt
+   (`sendMessage` with `deliverAs: "nextTurn"`, which never starts a turn) and
+   shown once with `notify`. It points to `/quality` or `/deslop code`. Nothing
+   is rewritten automatically.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `PI_QUALITY_BREAKPOINT` | off | `1` turns the suggestion on. Anything else is off. |
+| `PI_QUALITY_BREAKPOINT_THRESHOLD` | `0.5` | Minimum `completed` probability. **Untuned placeholder**: the cutoff safe-compact uses for the same answer. Set it later from the `jev-decision` log, as the guardrail thresholds were set with `scripts/judge-thresholds.mjs`. |
+| `PI_QUALITY_BREAKPOINT_COOLDOWN` | `3` | Finished user turns to wait after a suggestion before another can be made. No Jev call is made during the cooldown. A guess, not a measurement. |
+
+Every Jev call goes through the shared `askSystemOne` helper on the
+`jev-1.13.0` pin and is recorded in the session's `jev-decision` ledger with
+`feature: "quality-breakpoint"`. The ledger keeps answers, not the conversation
+text, so tuning compares Jev's answers with later outcomes you label.
+
+It fails open: no TypeSafe key, a timeout (8 seconds), or any Jev error means
+no suggestion and no crash.
+
+Cost: TypeSafe charges $0.042 per million input tokens, output is free, and
+there is no per-request fee
+([docs.typesafe.ai/models](https://docs.typesafe.ai/models)). One request per
+finished user turn that changed code, outside the cooldown. Comparing it on
+and off in a live session needs Matt's yes for each run.
+
 ## Rule scaffolds
 
 From this checkout, one command writes a sample rule and a fixture with one

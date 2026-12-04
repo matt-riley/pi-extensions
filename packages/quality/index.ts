@@ -1,11 +1,71 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
+import { revisionSnapshot } from "../../shared/revision.mjs";
+import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { LOCAL_READ } from "../../shared/tool-annotations.mjs";
+import {
+  breakpointEnabled,
+  createBreakpointState,
+  evaluateBreakpoint,
+  noteToolResult,
+  startUserTurn,
+  SUGGESTION_TEXT,
+} from "./breakpoint.mjs";
 import { formatQuality, runQuality } from "./quality.mjs";
 import { qualityPrompt } from "./workflow.mjs";
 
+/** Jev's breakpoint question gets a short deadline; a slow answer is no suggestion. */
+const BREAKPOINT_TIMEOUT_MS = 8000;
+
+function installBreakpointSuggestion(pi: ExtensionAPI) {
+  // Before any `on`: the Jev call's ledger entry is appended through the bound pi.
+  bindSystemOne(pi, "quality-breakpoint");
+  let breakpoint = createBreakpointState();
+
+  // A new or switched session starts with no baseline, turn count or cooldown.
+  for (const name of ["session_start", "session_tree"]) {
+    pi.on(name, () => {
+      breakpoint = createBreakpointState();
+    });
+  }
+
+  // A new user input is a new user turn; the tree as it stands is the baseline.
+  pi.on("input", async (_event, ctx) => {
+    if (!breakpointEnabled()) return;
+    await startUserTurn(breakpoint, () => revisionSnapshot(ctx?.cwd ?? process.cwd()));
+  });
+
+  pi.on("tool_result", (event) => {
+    if (!breakpointEnabled()) return;
+    noteToolResult(breakpoint, { toolName: event?.toolName, isError: event?.isError });
+  });
+
+  pi.on("agent_end", async (event, ctx) => {
+    if (!breakpointEnabled()) return;
+    const cwd = ctx?.cwd ?? process.cwd();
+    const result = await evaluateBreakpoint(breakpoint, {
+      messages: event?.messages,
+      snapshot: () => revisionSnapshot(cwd),
+      signal: AbortSignal.timeout(BREAKPOINT_TIMEOUT_MS),
+    });
+    if (!result.suggest) return;
+    // A suggestion for the next user prompt: nextTurn never starts a turn.
+    // Delivery problems are not worth disturbing the session over.
+    try {
+      pi.sendMessage(
+        { customType: "quality-breakpoint", content: SUGGESTION_TEXT, display: true },
+        { deliverAs: "nextTurn" },
+      );
+      ctx?.ui?.notify?.(SUGGESTION_TEXT, "info");
+    } catch {
+      // Ignored: the suggestion is optional.
+    }
+  });
+}
+
 export default function piQualityExtension(pi: ExtensionAPI) {
+  if (typeof pi.on === "function") installBreakpointSuggestion(pi);
   pi.registerCommand("quality", {
     description:
       "Clean up repository-wide code smells and add native lint prevention; /quality --scan reports without queuing edits",
