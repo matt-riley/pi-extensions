@@ -29,7 +29,7 @@ import {
   parseDdgResults,
   parseSearxngResults,
 } from "./search.mjs";
-import { FORMATS, clampInt, loadSettings } from "./settings.mjs";
+import { FORMATS, clampInt, resolveSettings } from "./settings.mjs";
 
 const FORMAT_DESC =
   `Output format: ${FORMATS.join(", ")}. ` +
@@ -160,7 +160,7 @@ export default function piWebFetchExtension(pi: ExtensionAPI) {
     }),
 
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
-      const settings = await loadSettings({ cwd: ctx.cwd });
+      const settings = await resolveSettings(pi, ctx);
       const rawUrl = String(params?.url ?? "").trim();
       if (!rawUrl) {
         return { content: [{ type: "text", text: "Rejected: url is empty." }] };
@@ -243,7 +243,7 @@ export default function piWebFetchExtension(pi: ExtensionAPI) {
     }),
 
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
-      const settings = await loadSettings({ cwd: ctx.cwd });
+      const settings = await resolveSettings(pi, ctx);
       const url = String(params?.url ?? "").trim();
       const question = String(params?.question ?? "").trim();
       if (!url) {
@@ -371,7 +371,7 @@ export default function piWebFetchExtension(pi: ExtensionAPI) {
     }),
 
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
-      const settings = await loadSettings({ cwd: ctx.cwd });
+      const settings = await resolveSettings(pi, ctx);
       const requests = Array.isArray(params?.requests) ? params.requests : [];
       if (requests.length === 0) {
         return { content: [{ type: "text", text: "Rejected: requests is empty." }] };
@@ -508,7 +508,7 @@ export default function piWebFetchExtension(pi: ExtensionAPI) {
     }),
 
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
-      const settings = await loadSettings({ cwd: ctx.cwd });
+      const settings = await resolveSettings(pi, ctx);
       const query = String(params?.query ?? "").trim();
       if (query.length < 2) {
         return { content: [{ type: "text", text: "Rejected: query is too short." }] };
