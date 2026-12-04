@@ -1,9 +1,11 @@
 // Model-visible cost/context meter for pi-footer. Off unless PI_FOOTER_METER=1.
 //
-// The line is added on `context_with_system`, which runs on a per-request copy of
-// the full transcript just before each model call and is never saved to the
-// session. So only the latest line is ever present, and it sits after every
-// stored message.
+// The line is added on `before_provider_request`, which sees the provider payload
+// after pi-ai has placed its cache breakpoints (Anthropic `cache_control` on the
+// last block of the last user message, Bedrock's `cachePoint` block after it).
+// The line goes after that marker, inside the existing last user turn, so the
+// cached prefix is unchanged and no second user turn is added. The payload is
+// per request and never saved, so only the latest line is present.
 
 import { summarizeUsage } from "./usage.mjs";
 import { fmtCost, fmtTokens } from "./workspace.mjs";
@@ -64,38 +66,134 @@ function meterLine({ contextUsage, entries, header, now = Date.now() } = {}) {
   return `${METER_PREFIX}${contextPart(contextUsage)} | ${totalsPart(entries)} | ${elapsedPart(header, now)}`;
 }
 
-function isMeterMessage(message) {
-  if (message?.role !== "user" || !Array.isArray(message.content) || message.content.length !== 1)
-    return false;
-  const [block] = message.content;
-  return (
-    block?.type === "text" && typeof block.text === "string" && block.text.startsWith(METER_PREFIX)
-  );
+const METER_TEXT = /^\[meter\] /;
+const TRAILING_METER_LINE = /\n\[meter\] [^\n]*$/;
+
+const isObject = (value) => value !== null && typeof value === "object";
+
+/** A block that carries a provider cache breakpoint: Anthropic-style or Bedrock's cachePoint. */
+const isCacheMarker = (block) =>
+  isObject(block) && (block.cache_control !== undefined || block.cachePoint !== undefined);
+
+const isMeterText = (text) => typeof text === "string" && METER_TEXT.test(text);
+
+/**
+ * Where each provider API keeps the conversation in its request payload, and how a
+ * plain text block and a user turn look there. Checked against pi-ai 1.8.0's own
+ * stream functions (see test/meter-payload.test.mjs).
+ */
+const SHAPES = {
+  "anthropic-messages": {
+    list: "messages",
+    text: (t) => ({ type: "text", text: t }),
+    user: "anthropic",
+  },
+  "bedrock-converse-stream": { list: "messages", text: (t) => ({ text: t }), user: "bedrock" },
+  "openai-completions": {
+    list: "messages",
+    text: (t) => ({ type: "text", text: t }),
+    user: "string",
+  },
+  "mistral-conversations": {
+    list: "messages",
+    text: (t) => ({ type: "text", text: t }),
+    user: "string",
+  },
+  "openai-responses": {
+    list: "input",
+    text: (t) => ({ type: "input_text", text: t }),
+    user: "responses",
+  },
+  "azure-openai-responses": {
+    list: "input",
+    text: (t) => ({ type: "input_text", text: t }),
+    user: "responses",
+  },
+  "openai-codex-responses": {
+    list: "input",
+    text: (t) => ({ type: "input_text", text: t }),
+    user: "responses",
+  },
+  "google-generative-ai": { list: "contents", text: (t) => ({ text: t }), user: "google" },
+  "google-vertex": { list: "contents", text: (t) => ({ text: t }), user: "google" },
+};
+
+function newUserTurn(kind, line) {
+  if (kind === "bedrock") return { role: "user", content: [{ text: line }] };
+  if (kind === "google") return { role: "user", parts: [{ text: line }] };
+  if (kind === "responses") return { role: "user", content: [{ type: "input_text", text: line }] };
+  if (kind === "anthropic") return { role: "user", content: [{ type: "text", text: line }] };
+  return { role: "user", content: line };
 }
 
-/** Drop a meter message some earlier handler left at the end, so lines never stack. */
-function withoutTrailingMeter(messages) {
-  let end = messages.length;
-  while (end > 0 && isMeterMessage(messages[end - 1])) end--;
-  return messages.slice(0, end);
+function blockText(block) {
+  if (typeof block === "string") return block;
+  if (isObject(block) && typeof block.text === "string") return block.text;
+  return undefined;
+}
+
+/** Insert the line into a user turn's content, after the last cache marker in it. */
+function withLineInUserTurn(message, shape, line) {
+  const key = Array.isArray(message.parts) ? "parts" : "content";
+  const content = message[key];
+  if (typeof content === "string") {
+    // A string body cannot carry a cache marker, so appending keeps the prefix.
+    // Replace a meter line an earlier handler appended to the same string.
+    const base = content.replace(TRAILING_METER_LINE, "");
+    return { ...message, [key]: `${base}\n${line}` };
+  }
+  if (!Array.isArray(content)) return undefined;
+  const blocks = content.filter((block) => !isMeterText(blockText(block)));
+  const marker = blocks.findLastIndex(isCacheMarker);
+  const at = marker === -1 ? blocks.length : marker + 1;
+  return { ...message, [key]: [...blocks.slice(0, at), shape.text(line), ...blocks.slice(at)] };
+}
+
+const isMeterOnlyUserTurn = (message) => {
+  if (message?.role !== "user") return false;
+  const content = message.parts ?? message.content;
+  if (typeof content === "string") return isMeterText(content);
+  return Array.isArray(content) && content.length === 1 && isMeterText(blockText(content[0]));
+};
+
+/**
+ * Put the meter at the very end of a provider payload without moving any cache
+ * breakpoint. Returns a new payload, or undefined when the shape is unknown.
+ */
+function placeMeterInPayload(payload, api, line) {
+  const shape = SHAPES[api];
+  if (!shape || !isObject(payload)) return undefined;
+  const list = payload[shape.list];
+  if (!Array.isArray(list) || list.length === 0) return undefined;
+  // Drop a meter-only user turn an earlier handler appended, so lines never stack.
+  let end = list.length;
+  while (end > 0 && isMeterOnlyUserTurn(list[end - 1])) end--;
+  const kept = list.slice(0, end);
+  const last = kept.at(-1);
+  let next;
+  if (last?.role === "user") {
+    const folded = withLineInUserTurn(last, shape, line);
+    if (!folded) return undefined;
+    next = [...kept.slice(0, -1), folded];
+  } else {
+    // After an assistant, tool or tool-output turn a new user turn keeps roles valid.
+    next = [...kept, newUserTurn(shape.user, line)];
+  }
+  return { ...payload, [shape.list]: next };
 }
 
 export function installMeter(pi, { env = process.env, now = Date.now } = {}) {
-  pi.on("context_with_system", (event, ctx) => {
+  pi.on("before_provider_request", (event, ctx) => {
     if (!meterEnabled(env)) return undefined;
-    if (!Array.isArray(event?.messages)) return undefined;
     try {
-      const messages = event.messages;
       const manager = ctx?.sessionManager;
-      const at = now();
       const line = meterLine({
         contextUsage: ctx?.getContextUsage?.(),
         entries: manager?.getBranch?.() ?? [],
         header: manager?.getHeader?.(),
-        now: at,
+        now: now(),
       });
-      const meter = { role: "user", content: [{ type: "text", text: line }], timestamp: at };
-      return { messages: [...withoutTrailingMeter(messages), meter] };
+      return placeMeterInPayload(event?.payload, ctx?.model?.api, line);
     } catch {
       // A meter is informational: never fail a model request over it.
       return undefined;
