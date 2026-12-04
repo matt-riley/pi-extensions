@@ -83,27 +83,38 @@ Any figure pi cannot supply reads `unknown`.
 
 ### How it reaches the model
 
-The line is added on pi's `context_with_system` hook. Pi runs that hook on a
-copy of the transcript just before each model call, after every assistant step
-and tool round, and never saves the result. So:
+The line is added on pi's `before_provider_request` hook. Pi fires that hook
+after pi-ai has built the provider-specific payload, cache breakpoints
+included, and just before the request is sent. The payload is per request and
+never saved, so:
 
 - Only the latest line is present. Nothing piles up in the session, and a meter
   line an earlier handler left at the end is replaced.
-- The line is a separate user-role message after the last stored message, so
-  every stored message before it is sent unchanged. It is not shown in the
-  terminal.
-- If reading usage fails, the request goes out unchanged.
+- The line is placed after the cache breakpoint. pi-ai's Anthropic code puts
+  `cache_control` on the last content block of the last user message, and its
+  Bedrock code appends a `cachePoint` block after that message's last content.
+  The meter becomes a new text block after that marked block (or after the
+  `cachePoint`), inside the same user message. Everything up to and including
+  the marked block is the same whether the meter is on or off.
+- When the last message is a user turn (an ordinary user message or folded tool
+  results), the meter is folded into it, so no second user turn is added. Only
+  when the last message is an assistant or tool turn does the meter become a new
+  user turn, which keeps roles alternating.
+- A user message whose content is a plain string (no breakpoint can sit inside
+  a string) gets the line appended after a newline.
+- If reading usage fails, or the provider API is one the meter does not know,
+  the request goes out unchanged. It is not shown in the terminal.
 
-Because the line changes every request, a provider that puts its cache
-breakpoint on the last message (pi's Anthropic and Bedrock code does) writes
-that entry at a block that is different, or gone, next time. Anthropic then
-looks back up to 20 blocks for an entry an earlier request wrote, and earlier
-requests wrote none before their own end. So the conversation part of the
-prompt may be re-read uncached on those providers; automatic prefix caching
-(as on OpenAI) reuses the unchanged prefix regardless. This is unmeasured: a
-live on/off comparison would show it.
+Limits:
 
-The line is also a new user-role message after the last message. After tool
-results, that puts two user-side turns in a row. Anthropic and OpenAI accept
-that; some Bedrock models require strictly alternating roles. Untested on
-Bedrock.
+- pi-ai's `pi-messages` API keeps the conversation under `context.messages`;
+  the meter does not know that shape and leaves those requests unchanged.
+- On Anthropic, a text block after `tool_result` blocks in the same user
+  message is allowed, but Anthropic notes that text right after tool results
+  can make Claude end its turn early. Unmeasured here.
+- Providers that continue a thread from the previous response (Anthropic
+  message threads, OpenAI Codex over WebSocket) may send only what is new since
+  the previous request. How a meter line in that delta interacts with the
+  server-side thread has not been checked.
+- Cache behaviour is proven on the serialized payloads only, not by a live
+  on/off comparison.
