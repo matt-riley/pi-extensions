@@ -10,6 +10,8 @@ absolute path with `realpath` before invoking any scripts. Verify the resolved r
 `prompts/retro.md` and the scripts below. Substitute its absolute path for
 `<collection-root>`; keep paths quoted and the working directory unchanged. If the location is
 missing or ambiguous, report it and stop rather than guessing or using another checkout.
+For offline discovery, use `PI_OFFLINE=1 pi list`. Do not use `pi --offline list`:
+on Pi 1.8.0 it treated `list` as a model prompt.
 
 Review what this session did and save durable memories so future sessions benefit.
 
