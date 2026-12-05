@@ -1,7 +1,8 @@
 // settings.mjs — webFetch* defaults from settings files.
 //
 // Sources, in increasing precedence: built-in defaults <
-// ~/.pi/agent/settings.json < <cwd>/.pi/settings.json. The project file is
+// <agent dir>/settings.json < <cwd>/.pi/settings.json (the agent dir is ~/.pi/agent,
+// or PI_CODING_AGENT_DIR when set, as in Pi). The project file is
 // applied only when the folder is trusted (Pi 1.8.0's ctx.isProjectTrusted()).
 // When trust cannot be determined, the project file is ignored. Prefer Pi's
 // already-merged getSettings() when it is available, so this module does not
@@ -108,12 +109,26 @@ async function readJson(filePath) {
   }
 }
 
+function expandTilde(value) {
+  if (value === "~") return os.homedir();
+  return value.startsWith("~/") ? path.join(os.homedir(), value.slice(2)) : value;
+}
+
+/** Pi's user settings file: `<agent dir>/settings.json`, where PI_CODING_AGENT_DIR moves the agent dir. */
+export function userSettingsPath(env = process.env) {
+  const agentDir = env.PI_CODING_AGENT_DIR
+    ? expandTilde(env.PI_CODING_AGENT_DIR)
+    : path.join(os.homedir(), ".pi", "agent");
+  return path.join(agentDir, "settings.json");
+}
+
 export async function loadSettings({
   cwd,
   globalPath,
   projectPath,
   projectTrusted = false,
   piSettings,
+  env = process.env,
 } = {}) {
   if (piSettings && typeof piSettings === "object") {
     return {
@@ -122,7 +137,7 @@ export async function loadSettings({
     };
   }
 
-  const globalFile = globalPath ?? path.join(os.homedir(), ".pi", "agent", "settings.json");
+  const globalFile = globalPath ?? userSettingsPath(env);
   const globalRaw = await readJson(globalFile);
   // Untrusted and unknown-trust folders must not load a cloned repo's settings.
   let projectRaw = {};
