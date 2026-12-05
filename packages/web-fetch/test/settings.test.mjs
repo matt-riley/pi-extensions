@@ -240,3 +240,31 @@ test("resolveSettings falls back to ctx trust when getSettings throws", async ()
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("resolveSettings fails closed to user settings when getSettings and isProjectTrusted both throw", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-both-throw-"));
+  try {
+    const paths = writeProjectLayout(dir, {
+      user: { webFetch: { defaultFormat: "text" } },
+      project: { webFetch: { defaultFormat: "json", defaultMaxChars: 2000 } },
+    });
+    const s = await resolveSettings(
+      {
+        getSettings: () => {
+          throw new Error("settings unavailable");
+        },
+      },
+      {
+        cwd: dir,
+        isProjectTrusted: () => {
+          throw new Error("trust unavailable");
+        },
+      },
+      paths,
+    );
+    assert.equal(s.defaultFormat, "text");
+    assert.equal(s.defaultMaxChars, DEFAULT_SETTINGS.defaultMaxChars);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

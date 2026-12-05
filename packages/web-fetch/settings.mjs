@@ -137,6 +137,17 @@ export async function loadSettings({
   };
 }
 
+// Trust is only ever granted by a ctx that answers true: a missing or throwing
+// isProjectTrusted() means the project file stays ignored.
+function ctxTrusted(ctx) {
+  if (typeof ctx?.isProjectTrusted !== "function") return false;
+  try {
+    return ctx.isProjectTrusted() === true;
+  } catch {
+    return false;
+  }
+}
+
 // Prefer Pi's trust-aware merge; otherwise honour ctx.isProjectTrusted() and
 // fail closed when that API is missing (older Pi, tests, or a bare execute).
 export async function resolveSettings(pi, ctx, paths = {}) {
@@ -150,9 +161,5 @@ export async function resolveSettings(pi, ctx, paths = {}) {
       // Fall through: trust is still taken from ctx, not assumed.
     }
   }
-  return loadSettings({
-    cwd: ctx?.cwd,
-    projectTrusted: typeof ctx?.isProjectTrusted === "function" ? ctx.isProjectTrusted() : false,
-    ...paths,
-  });
+  return loadSettings({ cwd: ctx?.cwd, projectTrusted: ctxTrusted(ctx), ...paths });
 }
