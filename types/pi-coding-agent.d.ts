@@ -85,6 +85,8 @@ declare module "@earendil-works/pi-coding-agent" {
     /** "tui", "rpc", "json" or "print"; hasUI is also true in rpc, so terminal-only features check this. */
     mode?: string;
     isProjectTrusted?(): boolean;
+    /** Command contexts only, pi 1.8.0+. */
+    getSystemPromptOptions?(): BuildSystemPromptOptions;
     model?: { id?: string; provider?: string; [key: string]: unknown };
     /** Session-scoped models ([{ model, thinkingLevel? }]); empty means all. */
     scopedModels?: Array<{ model?: unknown; thinkingLevel?: string }>;
@@ -113,6 +115,14 @@ declare module "@earendil-works/pi-coding-agent" {
       onError?: (error: Error) => void;
     }): void;
     ui?: ExtensionUIContext;
+    [key: string]: unknown;
+  }
+
+  /** What pi loaded into the prompt, from `ctx.getSystemPromptOptions()` (pi 1.8.0+, command contexts). */
+  export interface BuildSystemPromptOptions {
+    cwd: string;
+    contextFiles?: Array<{ path: string; content: string }>;
+    skills?: Array<{ name: string; filePath: string; [key: string]: unknown }>;
     [key: string]: unknown;
   }
 

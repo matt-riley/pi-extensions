@@ -1,10 +1,12 @@
 // /agents [dir] asks the active agent to initialize or improve scoped guidance.
 // Validate the destination first; inspection and edits use normal agent tools.
+// /prose-audit reports on the instruction files pi loaded; it is read-only.
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
+import { agentDirFor, auditPromptFiles, formatReport } from "./prose-audit.mjs";
 import { AGENTS_FILE, agentsPrompt } from "./scaffold.mjs";
 
 /** Match case-insensitively so AGENTS.MD is improved rather than duplicated. */
@@ -58,8 +60,43 @@ export default function piAgentsExtension(pi: ExtensionAPI) {
     }
   };
 
+  const audit = async (args: string, ctx: ExtensionContext) => {
+    const cwd = ctx.cwd ?? process.cwd();
+    if (String(args ?? "").trim()) {
+      ctx.ui?.notify?.("Usage: /prose-audit (takes no arguments)", "error");
+      return;
+    }
+    let result;
+    if (typeof ctx.getSystemPromptOptions !== "function") {
+      result = {
+        error: "getSystemPromptOptions is not available in this pi (it needs 1.8.0 or later)",
+      };
+    } else {
+      try {
+        result = await auditPromptFiles(ctx.getSystemPromptOptions(), {
+          agentDir: agentDirFor(),
+          cwd,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        result = { error: `getSystemPromptOptions failed: ${message}` };
+      }
+    }
+    const actionable = result.findings?.some((f: { group: string }) => f.group !== "keep");
+    let level = "info";
+    if (result.error) level = "error";
+    else if (actionable || result.unreadable.length || result.refused.length) level = "warning";
+    ctx.ui?.notify?.(formatReport(result, { cwd }), level);
+  };
+
   pi.registerCommand("agents", {
     description: "Create or improve AGENTS.md in a directory: /agents [dir]",
     handler: run,
+  });
+
+  pi.registerCommand("prose-audit", {
+    description:
+      "Report which loaded AGENTS.md and skill instructions are dead, enforceable or prose (report only, no edits)",
+    handler: audit,
   });
 }

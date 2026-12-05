@@ -15,6 +15,7 @@ const DUPLICATE_MIN_WORDS = 4;
 const OUTPUT_DIRS = new Set(["coverage", "dist", "build", "out", "target", "node_modules", "tmp"]);
 const PATH_EXTENSION = /\.(md|mjs|cjs|js|ts|tsx|json|toml|ya?ml|sh)$/i;
 const CREDENTIAL_NAME = /auth|credential|secret|token|password|\.env|\.pem|\.key/i;
+const KEEP_REASON = "judgement guidance; no stale reference or mechanical rule applies";
 const REPORT_GROUPS = [
   ["dead", "Dead"],
   ["enforceable", "Enforceable"],
@@ -149,7 +150,7 @@ function pathCandidate(token) {
   if (bare.length < 2 || /\s/.test(bare) || /[*?[\]{}<>$|;&=,]/.test(bare)) return null;
   if (bare.includes("://") || /^[~@/#-]/.test(bare)) return null;
   const concrete = PATH_EXTENSION.test(bare) || bare.endsWith("/") || /^\.{1,2}\//.test(bare);
-  if (!concrete) return null;
+  if (!concrete || !bare.slice(0, -1).includes("/")) return null;
   const first = bare.replace(/^\.\//, "").split("/")[0];
   return OUTPUT_DIRS.has(first) ? null : bare;
 }
@@ -203,7 +204,7 @@ export async function classifyInstructions(units, ctx, seen) {
       out.push({
         ...base,
         group: "keep",
-        reason: "judgement guidance; no mechanical rule applies",
+        reason: KEEP_REASON,
       });
     }
     if (!first && wordCount(key) >= DUPLICATE_MIN_WORDS) {
@@ -350,9 +351,11 @@ export function formatReport(result, { cwd } = {}) {
   }
   for (const [group, title] of REPORT_GROUPS) {
     const found = result.findings.filter((f) => f.group === group);
-    lines.push("", `${title} (${found.length})`);
+    const shared = group === "keep" ? ` ${KEEP_REASON}` : "";
+    lines.push("", `${title} (${found.length})${shared}`);
     for (const f of found) {
-      lines.push(`  ${shown(f.file, cwd)}:${f.line} ${f.reason}`, `    "${excerpt(f.text)}"`);
+      if (group === "keep") lines.push(`  ${shown(f.file, cwd)}:${f.line} "${excerpt(f.text)}"`);
+      else lines.push(`  ${shown(f.file, cwd)}:${f.line} ${f.reason}`, `    "${excerpt(f.text)}"`);
     }
   }
   return lines.join("\n");

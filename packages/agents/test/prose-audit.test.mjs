@@ -111,6 +111,9 @@ test("dead: only checks concrete relative paths, never globs, urls, placeholders
     "Fetch `https://example.com/a.json` for fixtures.",
     "Coverage lands in `coverage/lcov.info` after a run.",
     "Use the `read/write` tools for normal edits.",
+    "Each package has its own `index.ts` entrypoint file.",
+    "Add the `.mjs` suffix to plain modules always.",
+    "Create a `SKILL.md` in every skill directory.",
     "Settings live in `~/.pi/agent/settings.json` for users.",
   ];
   const out = await classifyInstructions(
@@ -304,6 +307,8 @@ test("formatReport groups findings by file and line with a reason", async (t) =>
   assert.match(report, /Enforceable \(1\)/);
   assert.match(report, /Keep as prose \(2\)/);
   assert.match(report, /AGENTS\.md:2 .*npm run build/);
+  assert.match(report, /Keep as prose \(2\) .*judgement/);
+  assert.match(report, /agent-home\/AGENTS\.md:1 "Keep diffs small and focused\."/);
   assert.ok(report.indexOf("Dead (3)") < report.indexOf("Enforceable (1)"));
   assert.ok(report.indexOf("Enforceable (1)") < report.indexOf("Keep as prose (2)"));
   assert.match(
