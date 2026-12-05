@@ -163,7 +163,7 @@ GitHub paths (`/actions`, `/settings`, …) also fall back to HTTP.
 
 ## Settings
 
-Optional keys in `~/.pi/agent/settings.json` or, when the folder is trusted,
+Optional keys in `~/.pi/agent/settings.json` (or `settings.json` in `PI_CODING_AGENT_DIR` when set) or, when the folder is trusted,
 `<project>/.pi/settings.json` (project overrides user settings). Pi 1.8.0
 already merges those files, and only includes the project file for a trusted
 folder. web-fetch prefers that merged result via `getSettings()`, and

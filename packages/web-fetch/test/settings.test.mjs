@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, loadSettings, resolveSettings, sanitizeSettings } from "../settings.mjs";
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  resolveSettings,
+  sanitizeSettings,
+  userSettingsPath,
+} from "../settings.mjs";
 
 function tmpSettings(files) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-settings-"));
@@ -239,4 +245,68 @@ test("resolveSettings falls back to ctx trust when getSettings throws", async ()
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("resolveSettings fails closed to user settings when getSettings and isProjectTrusted both throw", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-both-throw-"));
+  try {
+    const paths = writeProjectLayout(dir, {
+      user: { webFetch: { defaultFormat: "text" } },
+      project: { webFetch: { defaultFormat: "json", defaultMaxChars: 2000 } },
+    });
+    const s = await resolveSettings(
+      {
+        getSettings: () => {
+          throw new Error("settings unavailable");
+        },
+      },
+      {
+        cwd: dir,
+        isProjectTrusted: () => {
+          throw new Error("trust unavailable");
+        },
+      },
+      paths,
+    );
+    assert.equal(s.defaultFormat, "text");
+    assert.equal(s.defaultMaxChars, DEFAULT_SETTINGS.defaultMaxChars);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the user settings fallback honours PI_CODING_AGENT_DIR like pi does", async () => {
+  const agentDir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-agent-dir-"));
+  const cwd = mkdtempSync(path.join(os.tmpdir(), "web-fetch-agent-cwd-"));
+  try {
+    writeFileSync(
+      path.join(agentDir, "settings.json"),
+      JSON.stringify({ webFetch: { defaultFormat: "html" } }),
+    );
+    const viaLoad = await loadSettings({ cwd, env: { PI_CODING_AGENT_DIR: agentDir } });
+    assert.equal(viaLoad.defaultFormat, "html");
+    const viaResolve = await resolveSettings(
+      {},
+      { cwd, isProjectTrusted: () => false },
+      {
+        env: { PI_CODING_AGENT_DIR: agentDir },
+      },
+    );
+    assert.equal(viaResolve.defaultFormat, "html");
+  } finally {
+    rmSync(agentDir, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("PI_CODING_AGENT_DIR expands a leading ~ and an empty value means the default location", () => {
+  assert.equal(
+    userSettingsPath({ PI_CODING_AGENT_DIR: "~/profiles/work" }),
+    path.join(os.homedir(), "profiles", "work", "settings.json"),
+  );
+  assert.equal(
+    userSettingsPath({ PI_CODING_AGENT_DIR: "" }),
+    path.join(os.homedir(), ".pi", "agent", "settings.json"),
+  );
+  assert.equal(userSettingsPath({}), path.join(os.homedir(), ".pi", "agent", "settings.json"));
 });
