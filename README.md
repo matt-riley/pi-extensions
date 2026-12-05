@@ -97,7 +97,7 @@ project-specific skills in that project's `.agents/skills/`.
 | Package | Use it for |
 | --- | --- |
 | [`pi-quality`](./packages/quality/README.md) | `/quality --scan` reports without queuing edits; `/quality`: run `crap` and `deadwood`, then ask the agent to remove repository-wide code smells and add native lint prevention. TypeScript and Go rules start from `packages/quality/scaffold.mjs`. |
-| [`pi-agents`](./packages/agents/README.md) | `/agents`: create or improve an `AGENTS.md` in a directory, keeping the guidance already there. |
+| [`pi-agents`](./packages/agents/README.md) | `/agents`: create or improve an `AGENTS.md` in a directory, keeping the guidance already there. `/prose-audit`: report, without editing, which loaded instructions are dead, enforceable or prose. |
 | [`pi-affected`](./packages/affected/README.md) | `/affected`: name the test files that can reach your changes, with the gaps and a package-level fallback. Runs nothing. |
 | [`pi-architecture`](./packages/architecture/README.md) | `/architecture`: check directory-boundary rules from a JSON file and report import cycles, with coverage gaps listed. |
 | [`pi-docs-drift`](./packages/docs-drift/README.md) | `/docs-drift`: say which READMEs, docs and AGENTS.md files describe code that changed after their last commit, or "can't tell". Read-only. |
