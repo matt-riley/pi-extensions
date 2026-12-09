@@ -150,7 +150,7 @@ function pathCandidate(token) {
   if (bare.length < 2 || /\s/.test(bare) || /[*?[\]{}<>$|;&=,]/.test(bare)) return null;
   if (bare.includes("://") || /^[~@/#-]/.test(bare)) return null;
   const concrete = PATH_EXTENSION.test(bare) || bare.endsWith("/") || /^\.{1,2}\//.test(bare);
-  if (!concrete || !bare.slice(0, -1).includes("/")) return null;
+  if (!concrete || !bare.includes("/")) return null;
   const first = bare.replace(/^\.\//, "").split("/")[0];
   return OUTPUT_DIRS.has(first) ? null : bare;
 }
@@ -216,7 +216,7 @@ export async function classifyInstructions(units, ctx, seen) {
 
 function expandTilde(value) {
   if (value === "~") return homedir();
-  return value.startsWith("~/") ? path.join(homedir(), value.slice(2)) : value;
+  return /^~[\\/]/.test(value) ? path.join(homedir(), value.slice(2)) : value;
 }
 
 /** Pi's agent dir: PI_CODING_AGENT_DIR when set, else ~/.pi/agent. Used only to label scope. */

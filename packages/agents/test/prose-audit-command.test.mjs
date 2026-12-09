@@ -110,3 +110,34 @@ test("takes no arguments: anything extra is a usage error and scans nothing", as
   assert.equal(h.notes[0].level, "error");
   assert.match(h.notes[0].text, /Usage: \/prose-audit/);
 });
+
+test("a getSystemPromptOptions error keeps its label; an error from the audit itself does not", async (t) => {
+  const h = setup(t);
+  await h.run(
+    "",
+    h.ctxWith({
+      getSystemPromptOptions: () => {
+        throw new Error("lookup broke");
+      },
+    }),
+  );
+  await h.run(
+    "",
+    h.ctxWith({
+      getSystemPromptOptions: () => ({
+        cwd: h.cwd,
+        get contextFiles() {
+          throw new Error("audit broke");
+        },
+        skills: [],
+      }),
+    }),
+  );
+  assert.deepEqual(
+    h.notes.map((n) => n.level),
+    ["error", "error"],
+  );
+  assert.match(h.notes[0].text, /getSystemPromptOptions failed: lookup broke/);
+  assert.doesNotMatch(h.notes[1].text, /getSystemPromptOptions failed/);
+  assert.match(h.notes[1].text, /prose-audit failed: audit broke/);
+});

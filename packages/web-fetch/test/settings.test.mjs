@@ -310,3 +310,14 @@ test("PI_CODING_AGENT_DIR expands a leading ~ and an empty value means the defau
   );
   assert.equal(userSettingsPath({}), path.join(os.homedir(), ".pi", "agent", "settings.json"));
 });
+
+test("PI_CODING_AGENT_DIR expands a lone ~ and a Windows ~\\ prefix", () => {
+  assert.equal(
+    userSettingsPath({ PI_CODING_AGENT_DIR: "~" }),
+    path.join(os.homedir(), "settings.json"),
+  );
+  assert.equal(
+    userSettingsPath({ PI_CODING_AGENT_DIR: "~\\profiles\\work" }),
+    path.join(os.homedir(), "profiles\\work", "settings.json"),
+  );
+});
