@@ -111,7 +111,7 @@ async function readJson(filePath) {
 
 function expandTilde(value) {
   if (value === "~") return os.homedir();
-  return value.startsWith("~/") ? path.join(os.homedir(), value.slice(2)) : value;
+  return /^~[\\/]/.test(value) ? path.join(os.homedir(), value.slice(2)) : value;
 }
 
 /** Pi's user settings file: `<agent dir>/settings.json`, where PI_CODING_AGENT_DIR moves the agent dir. */

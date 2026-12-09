@@ -53,8 +53,14 @@ export function reviewRows(result, diff) {
 }
 
 // OSC 8 hyperlink whose visible text is the URL itself, for terminals that make links clickable.
+// C0 controls (ESC, BEL, ...), DEL and C1 controls (including the C1 string
+// terminator) could end the OSC 8 sequence early and inject terminal commands.
+// oxlint-disable-next-line no-control-regex -- stripping control characters is the point.
+const OSC8_UNSAFE = /[\u0000-\u001f\u007f-\u009f]/g;
+
 function osc8Link(url) {
-  return `\x1b]8;;${url}\x1b\\${url}\x1b]8;;\x1b\\`;
+  const safe = String(url).replace(OSC8_UNSAFE, "");
+  return `\x1b]8;;${safe}\x1b\\${safe}\x1b]8;;\x1b\\`;
 }
 
 function escape(value) {
@@ -210,7 +216,9 @@ export function installReviewView(pi, makeServer = createServer, rexBlock = proc
     let ownedPane;
     let used = false;
     async function dismissPane() {
-      const owned = await ownedPane;
+      // Ownership is recorded once, just after opening. If that lookup failed
+      // or timed out, look it up again with the same safety checks.
+      const owned = (await ownedPane) ?? (await rexViewPane(pi, origin + path, rexBlock));
       if (!owned || active !== server) return;
       const current = await rexViewPane(pi, origin + path, rexBlock);
       if (active !== server || current?.id !== owned.id || current.key !== owned.key) return;

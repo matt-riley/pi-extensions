@@ -326,3 +326,29 @@ test("agentDirFor follows PI_CODING_AGENT_DIR the way pi does, else ~/.pi/agent"
   assert.equal(agentDirFor({}), join(homedir(), ".pi", "agent"));
   assert.equal(agentDirFor({ PI_CODING_AGENT_DIR: "" }), join(homedir(), ".pi", "agent"));
 });
+
+test("dead: a backticked single-segment directory that no longer exists", async () => {
+  const gone = await classify("Put the guides in `guides/` for reviewers.", project("/p"));
+  assert.equal(gone.group, "dead");
+  assert.match(gone.reason, /`guides\/` does not exist/);
+});
+
+test("keep: a backticked single-segment directory that exists, and plain words", async () => {
+  const ctx = project("/p", { exists: async (p) => p === "/p/docs" || p === "/p/docs/" });
+  const there = await classify("Put the guides in `docs/` for reviewers.", ctx);
+  assert.equal(there.group, "keep");
+  for (const text of [
+    "Choose `and/or` wording carefully here.",
+    "Write `docs` in plain prose only.",
+  ]) {
+    assert.equal((await classify(text, project("/p"))).group, "keep", text);
+  }
+});
+
+test("agentDirFor expands a lone ~ and a Windows ~\\ prefix in PI_CODING_AGENT_DIR", () => {
+  assert.equal(agentDirFor({ PI_CODING_AGENT_DIR: "~" }), homedir());
+  assert.equal(
+    agentDirFor({ PI_CODING_AGENT_DIR: "~\\profiles\\a" }),
+    join(homedir(), "profiles\\a"),
+  );
+});

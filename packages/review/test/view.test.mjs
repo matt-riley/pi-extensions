@@ -95,6 +95,12 @@ async function openView(mode, branch = [], commandName = "view", exec, rexBlock 
     launches,
     get: (suffix) => request("GET", url.origin, "", suffix),
     submit: async (body, origin = url.origin) => (await request("POST", origin, body)).code,
+    reopen: (args = mode) =>
+      handle(args, {
+        sessionManager: { getBranch: () => branch },
+        hasUI: true,
+        ui: { notify() {}, getEditorText: () => draft, setEditorText: (text) => (draft = text) },
+      }),
   };
 }
 
@@ -377,7 +383,7 @@ test("the viewer page uses the full pane width and lays prototypes out in a resp
   assert.match(style, /form\s*>\s*:not\(\.prototype\)\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
 });
 
-async function failingOpen(exec) {
+async function failingOpen(exec, port = 4100) {
   let handle,
     serve,
     closed = 0;
@@ -401,7 +407,7 @@ async function failingOpen(exec) {
       listen(_port, _host, ready) {
         ready();
       },
-      address: () => ({ port: 4100 }),
+      address: () => ({ port }),
       close() {
         closed += 1;
       },
@@ -470,3 +476,155 @@ for (const [label, exec, reason] of [
     assert.match(page.body, /<title>Sample review<\/title>/);
   });
 }
+
+test("when both open attempts fail, the retry happens once and the warning adds the clickable link", async () => {
+  const run = await failingOpen(async (_bin, args) => {
+    if (args.includes("--no-merge")) return { code: 1, stderr: UNKNOWN_NO_MERGE };
+    return { code: 1, stderr: "terminal-browser: no pane\n" };
+  });
+  assert.equal(run.launches.length, 2, "exactly one retry");
+  assert.deepEqual(run.launches[0].slice(2), ["--split", "right", "--no-merge"]);
+  assert.deepEqual(run.launches[1].slice(2), ["--split", "right"]);
+  assert.equal(run.notices.length, 1);
+  assert.equal(run.notices[0].level, "warning");
+  assert.match(run.notices[0].message, /Review pane: terminal-browser: no pane/);
+  assert.ok(OSC8_LINK.exec(run.notices[0].message), "warning contains an OSC 8 hyperlink");
+  assert.equal(run.closed(), 0, "the loopback server stays up for the link");
+});
+
+test("the OSC 8 link drops control characters so a URL cannot break out of the escape sequence", async () => {
+  const BEL = String.fromCharCode(7);
+  const C1_ST = String.fromCharCode(0x9c);
+  const run = await failingOpen(
+    async () => ({ code: 1, stderr: "terminal-browser: no pane\n" }),
+    `4100${ESC}${BEL}${C1_ST}`,
+  );
+  assert.equal(run.notices.length, 1);
+  const { message } = run.notices[0];
+  const link = /\nOpen ([\s\S]*)$/.exec(message)?.[1] ?? "";
+  assert.ok(link.startsWith(`${ESC}]8;;`), "link is an OSC 8 hyperlink");
+  const inner = link.slice(`${ESC}]8;;`.length);
+  const [url] = inner.split(`${ESC}\\`);
+  // oxlint-disable-next-line no-control-regex -- the test checks that control characters are gone.
+  assert.doesNotMatch(url, /[\u0000-\u001f\u007f-\u009f]/, "no control characters inside the URL");
+  assert.equal(inner.split(`${ESC}\\`).length, 3, "only the two OSC 8 terminators use ESC");
+  assert.match(url, /^http:\/\/127\.0\.0\.1:4100\/[0-9a-f-]{36}$/);
+});
+
+function rexExec({ listings = [], closeResult = { code: 0 }, log = [] } = {}) {
+  const self = { tab: "window:pi", pane: "block:editor" };
+  let n = 0;
+  const exec = (bin, args, url) => {
+    log.push([bin, ...args]);
+    if (bin === "rex") return typeof closeResult === "function" ? closeResult() : closeResult;
+    if (args[0] !== "ls") return { code: 0 };
+    const mode = listings[Math.min(n++, listings.length - 1)] ?? "ok";
+    if (mode === "fail") return { code: 1, stderr: "terminal-browser: boom\n" };
+    if (mode === "throw") throw new Error("terminal-browser ls timed out");
+    return {
+      code: 0,
+      stdout: JSON.stringify({
+        self,
+        browsers: [
+          {
+            key: "viewer",
+            pane: { ...self, pane: "block:viewer" },
+            splitDir: "right",
+            tabs: [{ url: url.href }],
+          },
+        ],
+      }),
+    };
+  };
+  return { exec, self };
+}
+
+const RESPONSE_ENTRY = {
+  id: "reply",
+  type: "custom",
+  customType: "interactive-response",
+  data: { title: "Benchmark", blocks: [], followups: ["Rerun the benchmark."] },
+};
+
+for (const failure of ["fail", "throw"]) {
+  test(`a ${failure === "fail" ? "failed" : "timed-out"} ownership lookup at open is retried before closing the split`, async () => {
+    const log = [];
+    const { exec, self } = rexExec({ listings: [failure, "ok"], log });
+    const view = await openView("response", [RESPONSE_ENTRY], "view", exec, self.pane);
+    assert.equal(await view.submit("id=1"), 200);
+    const closes = log.filter(([bin]) => bin === "rex");
+    assert.deepEqual(closes, [["rex", "block", "close", "block:viewer"]]);
+  });
+}
+
+const PROTOTYPE_ENTRY = {
+  id: "gallery",
+  type: "custom",
+  customType: "interactive-response",
+  data: {
+    title: "Shop",
+    blocks: [],
+    prototypes: [{ file: "site-1.html", name: "Design 1", html: "<p>one</p>" }],
+  },
+};
+
+test("a prototype choice is sent to Pi and then closes only its Rex split", async () => {
+  const log = [];
+  const { exec, self } = rexExec({ log });
+  const view = await openView("response", [PROTOTYPE_ENTRY], "view", exec, self.pane);
+  assert.equal(await view.submit("id=1&note=Keep+this"), 200);
+  assert.equal(view.sent.length, 1);
+  assert.equal(view.sent[0].options.deliverAs, "followUp");
+  assert.match(view.sent[0].text, /Design 1/);
+  assert.deepEqual(
+    log.filter(([bin]) => bin === "rex"),
+    [["rex", "block", "close", "block:viewer"]],
+  );
+});
+
+for (const [label, closeResult] of [
+  ["returns an error", { code: 1, stderr: "rex: no such block\n" }],
+  [
+    "throws",
+    () => {
+      throw new Error("rex timed out");
+    },
+  ],
+]) {
+  test(`a rex block close that ${label} leaves the selection successful`, async () => {
+    const log = [];
+    const { exec, self } = rexExec({ closeResult, log });
+    const view = await openView("response", [RESPONSE_ENTRY], "view", exec, self.pane);
+    assert.equal(await view.submit("id=1"), 200);
+    assert.match(view.draft(), /Regarding “Benchmark”: Rerun the benchmark\.$/);
+    assert.equal(log.filter(([bin]) => bin === "rex").length, 1);
+    assert.equal((await view.get()).code, 200, "the confirmation page stays available");
+  });
+}
+
+test("a view replaced while its close is in progress does not close the new view's split", async () => {
+  const log = [];
+  const { exec, self } = rexExec({ log });
+  let release;
+  let signalEntered;
+  const entered = new Promise((resolve) => (signalEntered = resolve));
+  let listings = 0;
+  const gated = async (bin, args, url) => {
+    if (bin === "terminal-browser" && args[0] === "ls" && ++listings === 2) {
+      const gate = new Promise((resolve) => (release = resolve));
+      signalEntered();
+      await gate;
+    }
+    return exec(bin, args, url);
+  };
+  const view = await openView("response", [RESPONSE_ENTRY], "view", gated, self.pane);
+  const submitted = view.submit("id=1");
+  await entered;
+  await view.reopen();
+  release();
+  assert.equal(await submitted, 200);
+  assert.deepEqual(
+    log.filter(([bin]) => bin === "rex"),
+    [],
+  );
+});

@@ -72,14 +72,23 @@ export default function piAgentsExtension(pi: ExtensionAPI) {
         error: "getSystemPromptOptions is not available in this pi (it needs 1.8.0 or later)",
       };
     } else {
+      const messageOf = (error: unknown) =>
+        error instanceof Error ? error.message : String(error);
+      let options;
       try {
-        result = await auditPromptFiles(ctx.getSystemPromptOptions(), {
-          agentDir: agentDirFor(),
-          cwd,
-        });
+        options = ctx.getSystemPromptOptions();
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        result = { error: `getSystemPromptOptions failed: ${message}` };
+        result = { error: `getSystemPromptOptions failed: ${messageOf(error)}` };
+      }
+      if (!result) {
+        try {
+          result = await auditPromptFiles(options, {
+            agentDir: agentDirFor(),
+            cwd,
+          });
+        } catch (error) {
+          result = { error: `prose-audit failed: ${messageOf(error)}` };
+        }
       }
     }
     const actionable = result.findings?.some((f: { group: string }) => f.group !== "keep");
