@@ -462,6 +462,60 @@ export function checkSkillReferences(root) {
   return errors;
 }
 
+// Agent-facing docs steer by pointing: "see this file", "run that script". A
+// pointer to a file that moved or never existed sends the agent hunting, and no
+// other gate reads markdown. Package READMEs and prompts describe the user's
+// project (`.pi/runs/`, `scripts/test.sh`), not this checkout, so they are out
+// of scope; these are the docs written for an agent working on this repo.
+const AGENT_DOC_DIRS = ["docs", ".agents/skills", ".pi/verify", "specs"];
+const REPO_PATH =
+  /^(?:\.\/)?(?:(?:packages|shared|scripts|docs|specs|types|prompts|\.pi|\.agents|\.github)\/\S*|(?:package|tsconfig|knip)\.json|\.(?:oxlint|oxfmt|fallow)rc\.json|deadwood\.toml|mise\.toml|README\.md|AGENTS\.md)$/;
+// Files a feature writes in the user's project at run time, named in a doc as
+// what to look for. They are never in this checkout.
+const RUNTIME_PATHS = new Set([".pi/PLAN.md"]);
+
+function agentDocs(root) {
+  const docs = fs.existsSync(path.join(root, "AGENTS.md")) ? ["AGENTS.md"] : [];
+  for (const dir of AGENT_DOC_DIRS) {
+    if (!fs.existsSync(path.join(root, dir))) continue;
+    for (const file of fs.readdirSync(path.join(root, dir), { recursive: true }))
+      if (file.endsWith(".md")) docs.push(`${dir}/${file.split(path.sep).join("/")}`);
+  }
+  return docs.sort();
+}
+
+/** Repo paths and `npm run` scripts named in agent docs must exist. */
+export function docReferenceErrors(root) {
+  const errors = [];
+  let scripts = {};
+  try {
+    scripts = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).scripts ?? {};
+  } catch {
+    // checkConventions reports a missing or invalid package.json.
+  }
+  const missing = (doc, kind, ref) =>
+    `${doc}: ${kind} ${ref}, which does not exist — fix the path or drop the pointer`;
+  for (const doc of agentDocs(root)) {
+    const text = fs.readFileSync(path.join(root, doc), "utf8");
+    for (const [, code] of text.matchAll(/`([^`\n]+)`/g)) {
+      for (const [, name] of code.matchAll(/\bnpm run ([\w:-]+)/g))
+        if (!Object.hasOwn(scripts, name))
+          errors.push(
+            `${doc}: names npm run ${name}, which is not a package.json script — fix the name or drop the pointer`,
+          );
+      const ref = code.replace(/:\d+(?::\d+)?$/, "");
+      if (!REPO_PATH.test(ref) || /[<>*{}$|]/.test(ref) || RUNTIME_PATHS.has(ref)) continue;
+      if (!fs.existsSync(path.join(root, ref))) errors.push(missing(doc, "names", ref));
+    }
+    for (const [, target] of text.matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g)) {
+      if (/^[a-z][a-z+.-]*:/i.test(target)) continue; // a URL, not a file
+      if (!fs.existsSync(path.resolve(root, path.dirname(doc), target)))
+        errors.push(missing(doc, "links to", target));
+    }
+  }
+  return errors;
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const root = path.resolve(import.meta.dirname, "..");
   const sizes = fileSizeReport(root);
@@ -474,6 +528,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     ...scriptEntryErrors(root),
     ...harnessIsolationErrors(root),
     ...checkSkillReferences(root),
+    ...docReferenceErrors(root),
     ...sizes.errors,
   ];
   for (const error of errors) console.error(error);
