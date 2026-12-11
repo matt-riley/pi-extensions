@@ -15,7 +15,8 @@ model can reach and checks the properties below in all of them.
   "Failed plan saves").
 - What happens around it: the agent edits the working tree, the process
   crashes (the loop and any unsaved plan are gone, the plan file stays as last
-  written; `CanCrash` switches this off), and `/until` starts or stops.
+  written; `CanCrash` switches this off). It can also happen after the loop has
+  ended, while an unsaved plan is still held, and `/until` starts or stops.
 - The in-memory loop exists only while running, as in `apply()`. Every other
   phase lives in the plan file.
 - Abstractions: the metric is a free choice (keep or reject, target reached or
@@ -71,11 +72,20 @@ says. The model has this as `pending` and `Known`.
 
 The unsaved plan lives in the process. If the save failed and the process then
 dies (or the extension is reloaded), the new process has only the stale file, and
-`/climb resume` can continue a stopped or capped run from it. TLC finds this in
-`ClimbLifecycleWriteFailsCrash.cfg` when the two properties are switched on (12
-states: attempts measured with failing saves, a crash, a resume, then a fourth
-attempt). Closing it needs a second durable record that cannot fail the same way;
-the plan file is the only one today.
+`/climb resume` can continue a stopped or capped run from it. `Crash` can fire
+while a loop runs, and also while no loop runs but an unsaved plan is held, so a
+reload after a failed stop or cap is modelled.
+
+In `ClimbLifecycleWriteFailsCrash.cfg`, with the two properties switched on, TLC
+finds both broken:
+
+- `NoResurrection`, 5 states: Start, Stop whose plan save fails, Crash, Resume.
+  The stopped run continues.
+- `RunAttemptsBounded`, 12 states: attempts measured with failing saves until
+  the run is capped, Crash, Resume from the stale plan, then a fourth attempt.
+
+Closing this needs a second durable record that cannot fail the same way; the
+plan file is the only one today.
 
 ## Running it
 

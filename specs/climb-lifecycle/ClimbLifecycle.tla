@@ -178,7 +178,7 @@ EditTree ==
 
 (* The process dies: the loop and the unsaved plan are gone, the plan file stays as last written. *)
 Crash ==
-    /\ CanCrash /\ Running
+    /\ CanCrash /\ (Running \/ pending # NoPlan)
     /\ loop' = NoLoop
     /\ pending' = NoPlan
     /\ UNCHANGED <<plan, tree, untilActive, truth, attempts, resurrected>>
