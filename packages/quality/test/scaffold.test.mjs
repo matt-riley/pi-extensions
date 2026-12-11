@@ -79,7 +79,10 @@ test("typescript scaffold writes a jsPlugins rule and a RuleTester fixture", asy
     assert.equal(manifest.type, "module");
     assert.equal(manifest.private, true);
     assert.equal(manifest.scripts.test, "node --test plugin.test.mjs");
-    assert.equal(manifest.devDependencies.oxlint, "1.95.0");
+    const installedOxlint = JSON.parse(
+      await readFile(createRequire(import.meta.url).resolve("oxlint/package.json"), "utf8"),
+    ).version;
+    assert.equal(manifest.devDependencies.oxlint, installedOxlint);
     assert.equal(manifest.dependencies, undefined);
     const config = JSON.parse(await readFile(path.join(dir, ".oxlintrc.json"), "utf8"));
     assert.deepEqual(config.jsPlugins, ["./plugin.mjs"]);
