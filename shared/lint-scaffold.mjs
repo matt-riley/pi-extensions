@@ -1,5 +1,6 @@
 // File writer for the lint-rules skill. It does not install Oxlint or Go.
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 const RULE_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -129,6 +130,13 @@ function json(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+// Pin the oxlint this repository has installed, so a Renovate bump of oxlint
+// does not leave the scaffold (and the test that runs it) on an older version.
+function installedOxlintVersion() {
+  const manifest = createRequire(import.meta.url).resolve("oxlint/package.json");
+  return JSON.parse(fs.readFileSync(manifest, "utf8")).version;
+}
+
 function typescriptFiles(name) {
   return {
     "package.json": json({
@@ -137,7 +145,7 @@ function typescriptFiles(name) {
       description: `Local Oxlint JS plugin scaffold. ${ALPHA}`,
       type: "module",
       scripts: { test: "node --test plugin.test.mjs" },
-      devDependencies: { oxlint: "1.95.0" },
+      devDependencies: { oxlint: installedOxlintVersion() },
     }),
     ".oxlintrc.json": json({
       jsPlugins: ["./plugin.mjs"],
