@@ -116,7 +116,9 @@ export function checkConventions(root) {
       if (typeof metadata[field] !== "string" || !metadata[field].trim())
         errors.push(`${base}/package.json: missing ${field}`);
     if (Object.hasOwn(metadata, "pi"))
-      errors.push(`${base}/package.json: per-package pi registration is forbidden`);
+      errors.push(
+        `${base}/package.json: per-package pi registration is forbidden — register it only in the root package.json pi.extensions, or pi may load the extension twice`,
+      );
     checkDependencies(metadata, `${base}/package.json`);
   }
   checkDependencies(manifest, "package.json");
@@ -151,7 +153,9 @@ export function checkConventions(root) {
         const allowed = HOST_EXPORTS[specifier]?.[relative];
         if (entry.names?.length && allowed && entry.names.every((name) => allowed.includes(name)))
           continue;
-        errors.push(`${relative}: unapproved runtime import ${specifier ?? "<computed>"}`);
+        errors.push(
+          `${relative}: unapproved runtime import ${specifier ?? "<computed>"} — runtime code may import node:, relative paths and typebox; for an export pi itself supplies, add the export to HOST_EXPORTS in scripts/check-conventions.mjs, otherwise make the import type-only`,
+        );
       }
     }
   }
@@ -516,6 +520,223 @@ export function docReferenceErrors(root) {
   return errors;
 }
 
+/** Runtime sources in packages/ and shared/: the code pi loads, not its tests. */
+function runtimeSources(root) {
+  const files = [];
+  for (const dir of ["packages", "shared"]) {
+    if (!fs.existsSync(path.join(root, dir))) continue;
+    for (const file of fs.readdirSync(path.join(root, dir), { recursive: true })) {
+      if (!/\.(?:ts|mjs)$/.test(file) || file.endsWith(".d.ts")) continue;
+      if (file.split(path.sep).includes("test") || file.endsWith(".test.mjs")) continue;
+      files.push(dir + "/" + file.split(path.sep).join("/"));
+    }
+  }
+  return files.sort();
+}
+
+const parse = (root, relative) =>
+  ts.createSourceFile(
+    relative,
+    fs.readFileSync(path.join(root, relative), "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+const lineOf = (tree, node) => tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1;
+const unwrap = (node) => (ts.isParenthesizedExpression(node) ? unwrap(node.expression) : node);
+const hasProperty = (object, name) =>
+  object.properties.some((property) => property.name && property.name.getText() === name);
+
+/** What a handler hands back to pi: its return values, not those of functions inside it. */
+function handlerResults(handler) {
+  if (!ts.isBlock(handler.body)) return [unwrap(handler.body)];
+  const results = [];
+  const visit = (node) => {
+    if (FUNCTION_LIKE.has(node.kind)) return;
+    if (ts.isReturnStatement(node) && node.expression) results.push(unwrap(node.expression));
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(handler.body, visit);
+  return results;
+}
+
+const HOST_API = {
+  systemPrompt:
+    "before_agent_start returns systemPrompt, which replaces pi's whole system prompt — push a section to event.systemPromptOptions.sections instead",
+  deliverAs:
+    'sendUserMessage without deliverAs throws while pi is busy — pass { deliverAs: "followUp" }',
+  notify:
+    "ui.notify takes (title, level) and has no message slot — flatten the text into the title",
+};
+
+/**
+ * Three pi host traps that tsc cannot see in the plain .mjs modules: a
+ * before_agent_start handler that returns systemPrompt wipes every other
+ * extension's prompt text; sendUserMessage throws while pi is busy unless it
+ * says how to deliver; and notify drops any third argument without a word.
+ */
+export function hostApiErrors(root) {
+  const errors = [];
+  for (const relative of runtimeSources(root)) {
+    const tree = parse(root, relative);
+    const report = (node, message) =>
+      errors.push(relative + ":" + lineOf(tree, node) + ": " + message);
+    const visit = (node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        const method = node.expression.name.text;
+        const [first, second] = node.arguments;
+        if (
+          method === "on" &&
+          first &&
+          ts.isStringLiteralLike(first) &&
+          first.text === "before_agent_start" &&
+          second &&
+          (ts.isArrowFunction(second) || ts.isFunctionExpression(second))
+        ) {
+          for (const result of handlerResults(second))
+            if (ts.isObjectLiteralExpression(result) && hasProperty(result, "systemPrompt"))
+              report(result, HOST_API.systemPrompt);
+        }
+        // A variable holding the options cannot be read here; an inline object can.
+        if (
+          method === "sendUserMessage" &&
+          (!second || (ts.isObjectLiteralExpression(second) && !hasProperty(second, "deliverAs")))
+        )
+          report(node, HOST_API.deliverAs);
+        const owner = node.expression.expression;
+        const onUi =
+          (ts.isIdentifier(owner) && owner.text === "ui") ||
+          (ts.isPropertyAccessExpression(owner) && owner.name.text === "ui");
+        if (method === "notify" && onUi && node.arguments.length > 2) report(node, HOST_API.notify);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(tree);
+  }
+  return errors;
+}
+
+/** Test files, wherever they live: *.test.mjs and anything under a test/ directory. */
+function testSources(root) {
+  const files = [];
+  for (const dir of ["packages", "shared", "scripts"]) {
+    if (!fs.existsSync(path.join(root, dir))) continue;
+    for (const file of fs.readdirSync(path.join(root, dir), { recursive: true })) {
+      const parts = file.split(path.sep);
+      if (!file.endsWith(".mjs") || parts.includes("node_modules")) continue;
+      if (parts.includes("test") || file.endsWith(".test.mjs"))
+        files.push(dir + "/" + parts.join("/"));
+    }
+  }
+  return files.sort();
+}
+
+const stringLiterals = (tree) => {
+  const literals = [];
+  const visit = (node) => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+      literals.push(node.text);
+    else if (ts.isTemplateExpression(node)) {
+      literals.push(node.head.text);
+      for (const span of node.templateSpans) literals.push(span.literal.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  return literals;
+};
+
+/**
+ * A fixture commit on a machine with commit.gpgsign=true calls the signer, which
+ * fails or prompts. Only files that import child_process can run git; a
+ * command string handed to a policy under test is data.
+ */
+export function gitSigningErrors(root) {
+  const errors = [];
+  for (const relative of testSources(root)) {
+    const tree = parse(root, relative);
+    const runsProcesses = tree.statements.some(
+      (node) =>
+        ts.isImportDeclaration(node) &&
+        ["node:child_process", "child_process"].includes(node.moduleSpecifier.text),
+    );
+    if (!runsProcesses) continue;
+    const literals = stringLiterals(tree);
+    const commits = literals.some(
+      (text) => text === "commit" || /^git\b.*\scommit\b/.test(text.trim()),
+    );
+    if (!commits) continue;
+    let signingOff = literals.some((text) => text.includes("commit.gpgsign=false"));
+    const visit = (node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "disableGitSigning"
+      )
+        signingOff = true;
+      ts.forEachChild(node, visit);
+    };
+    visit(tree);
+    if (!signingOff)
+      errors.push(
+        relative +
+          ": runs git commit without turning signing off — call disableGitSigning() from shared/test/no-git-signing.mjs (or pass -c commit.gpgsign=false), or it fails on machines that sign commits",
+      );
+  }
+  return errors;
+}
+
+/** Fixing beats suppressing: a rule exception in .oxlintrc.json says why it exists. */
+export function oxlintReasonErrors(root) {
+  const file = path.join(root, ".oxlintrc.json");
+  if (!fs.existsSync(file)) return [];
+  const lines = fs.readFileSync(file, "utf8").split("\n");
+  const start = lines.findIndex((line) => /^\s*"rules"\s*:\s*\{/.test(line));
+  if (start === -1) return [];
+  const errors = [];
+  let indent = null;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const key = /^(\s*)"([^"]+)"\s*:/.exec(lines[i]);
+    if (!key) {
+      if (/^\s*\}/.test(lines[i]) && (indent === null || lines[i].search(/\S/) < indent.length))
+        break;
+      continue;
+    }
+    indent ??= key[1];
+    if (key[1] !== indent) continue; // a nested option, not a rule
+    if (!/^\s*\/\//.test(lines[i - 1]))
+      errors.push(
+        '.oxlintrc.json: rule "' +
+          key[2] +
+          '" has no reason — add a // comment directly above it, or fix the code and drop the exception',
+      );
+  }
+  return errors;
+}
+
+/** The README extension table indexes every package, so a new one needs a row. */
+export function readmeIndexErrors(root) {
+  const packages = path.join(root, "packages");
+  if (!fs.existsSync(packages)) return [];
+  const readme = path.join(root, "README.md");
+  const rows = (fs.existsSync(readme) ? fs.readFileSync(readme, "utf8") : "")
+    .split("\n")
+    .filter((line) => line.startsWith("|"));
+  return fs
+    .readdirSync(packages, { withFileTypes: true })
+    .filter((item) => item.isDirectory())
+    .map((item) => item.name)
+    .sort()
+    .filter((name) => !rows.some((row) => row.includes("](./packages/" + name + "/README.md)")))
+    .map(
+      (name) =>
+        "packages/" +
+        name +
+        ": no row in the README extension table — add | [`<name>`](./packages/" +
+        name +
+        "/README.md) | <what it is for> |",
+    );
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const root = path.resolve(import.meta.dirname, "..");
   const sizes = fileSizeReport(root);
@@ -529,6 +750,10 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     ...harnessIsolationErrors(root),
     ...checkSkillReferences(root),
     ...docReferenceErrors(root),
+    ...hostApiErrors(root),
+    ...gitSigningErrors(root),
+    ...oxlintReasonErrors(root),
+    ...readmeIndexErrors(root),
     ...sizes.errors,
   ];
   for (const error of errors) console.error(error);
