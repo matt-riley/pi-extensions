@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 import { IDLE_LIMIT } from "../climb.mjs";
 import { canResume } from "../lifecycle.mjs";
@@ -10,7 +10,10 @@ import { canResume } from "../lifecycle.mjs";
 const root = new URL("../../../", import.meta.url);
 const source = readFileSync(new URL("packages/until/lifecycle.mjs", root), "utf8");
 const spec = readFileSync(new URL("specs/climb-lifecycle/ClimbLifecycle.tla", root), "utf8");
-const config = readFileSync(new URL("specs/climb-lifecycle/ClimbLifecycle.cfg", root), "utf8");
+const specDir = new URL("specs/climb-lifecycle/", root);
+const configs = readdirSync(specDir)
+  .filter((name) => name.endsWith(".cfg"))
+  .map((name) => ({ name, text: readFileSync(new URL(name, specDir), "utf8") }));
 
 /** The string literals in a TLA+ set definition such as `Phases == {"a", "b"}`. */
 function specSet(name) {
@@ -27,7 +30,7 @@ const codeEvents = unique([...source.matchAll(/case "(\w+)":/g)].map((m) => m[1]
 const codePhases = unique([
   ...[...source.matchAll(/phase: "(\w+)"/g)].map((m) => m[1]),
   ...[...source.matchAll(/leave\([^,]*,\s*"(\w+)"/g)].map((m) => m[1]),
-  ...[...source.matchAll(/new Set\(\[([^\]]*)\]\)/g)].flatMap((m) =>
+  ...[...source.matchAll(/RESUMABLE\s*=\s*new Set\(\[([^\]]*)\]\)/g)].flatMap((m) =>
     [...m[1].matchAll(/"(\w+)"/g)].map((s) => s[1]),
   ),
 ]);
@@ -55,6 +58,8 @@ test("the spec's resumable phases are exactly the ones canResume accepts", () =>
   assert.deepEqual(specSet("Resumable"), resumable);
 });
 
-test("the model checks the real idle limit", () => {
-  assert.match(config, new RegExp(`IdleLimit\\s*=\\s*${IDLE_LIMIT}\\b`));
+test("every config checks the real idle limit", () => {
+  assert.equal(configs.length, 3, `found configs: ${configs.map((c) => c.name)}`);
+  for (const { name, text } of configs)
+    assert.match(text, new RegExp(`IdleLimit\\s*=\\s*${IDLE_LIMIT}\\b`), name);
 });
