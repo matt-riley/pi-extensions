@@ -8,7 +8,9 @@
 (* around it: the agent edits the working tree, the process crashes, and   *)
 (* /until starts or stops.  The in-memory loop exists only while running   *)
 (* (climb-run.mjs's apply() drops any other phase); every other phase      *)
-(* lives only in the plan file on disk.                                    *)
+(* lives in the plan file on disk.  When a save of that file fails, the    *)
+(* plan is also kept in memory (`unsaved`) and resume trusts it over the   *)
+(* stale file, until a save lands or the process dies.                     *)
 (*                                                                         *)
 (* Abstractions: the metric is a choice (keep or reject, target reached    *)
 (* or not), trees are a few names, counters the code keeps only for the   *)
@@ -24,6 +26,7 @@ CONSTANTS
     IdleLimit,     \* IDLE_LIMIT in climb.mjs
     Trees,         \* working-tree ids the agent can move between
     WriteCanFail,  \* savePlan swallows a failed write (it warns once)
+    CanCrash,      \* the process can die (and forget what it held in memory)
     SeededBug      \* TRUE only in the negative check: an off-by-one idle limit
 
 CONSTANTS NoLoop, NoPlan   \* model values: no loop in memory, no plan on disk
@@ -33,14 +36,14 @@ ASSUME MinAttempts \in 1..MaxAttempts /\ IdleLimit \in Nat \ {0}
 VARIABLES
     loop,         \* the in-memory loop, or NoLoop
     plan,         \* the plan file on disk, or NoPlan
-    planFresh,    \* whether the last plan write landed
+    pending,      \* the newest plan whose save failed, held in memory, or NoPlan
     tree,         \* the working tree right now
     untilActive,  \* whether an /until loop is running
     truth,        \* ghost: the phase the run is really in, whatever the plan says
     attempts,     \* ghost: attempts measured since this run's Start (stops counting past the cap)
     resurrected   \* ghost: a run was resumed from a phase that is not resumable
 
-vars == <<loop, plan, planFresh, tree, untilActive, truth, attempts, resurrected>>
+vars == <<loop, plan, pending, tree, untilActive, truth, attempts, resurrected>>
 
 Phases    == {"running", "paused", "halted", "done", "capped", "stopped"}
 Resumable == {"running", "paused", "halted"}
@@ -54,15 +57,22 @@ PlanRecs == [status: Phases, iteration: 0..MaxAttempts, awaitingRevert: BOOLEAN,
 
 Running == loop # NoLoop
 
+(* The plan resume trusts: the unsaved one when a save failed, else the file. *)
+Known == IF pending # NoPlan THEN pending ELSE plan
+
+(* Whether the last plan write landed. *)
+planFresh == pending = NoPlan
+
 (* planOf(state) in lifecycle.mjs, cut down to the fields that steer resume. *)
 PlanOf(r, status) == [status |-> status, iteration |-> r.iteration,
                       awaitingRevert |-> r.awaitingRevert,
                       acceptedTree |-> r.acceptedTree, treeId |-> r.treeId]
 
-(* savePlan: the write lands, or (when writes can fail) it silently does not. *)
+(* savePlan: the write lands, or (when writes can fail) it silently does not and *)
+(* the plan is kept in memory (`unsaved` in climb-run.mjs) until a write lands.  *)
 Write(r, status) ==
-    \/ plan' = PlanOf(r, status) /\ planFresh' = TRUE
-    \/ WriteCanFail /\ UNCHANGED plan /\ planFresh' = FALSE
+    \/ plan' = PlanOf(r, status) /\ pending' = NoPlan
+    \/ WriteCanFail /\ UNCHANGED plan /\ pending' = PlanOf(r, status)
 
 (* move() then apply(): the loop stays in memory only while running; the plan is always written. *)
 Move(r, status) ==
@@ -145,15 +155,16 @@ SessionReset ==
 (* compacted only queues a reminder. *)
 Compacted == Running /\ UNCHANGED vars
 
-(* resume(): refused while a loop runs, for a finished plan, or on a tree the run did not leave. *)
+(* resume(): refused while a loop runs, for a finished plan (the unsaved one if a save failed), *)
+(* or on a tree the run did not leave. *)
 Resume ==
     /\ ~Running /\ ~untilActive
-    /\ plan # NoPlan
-    /\ plan.status \in Resumable
-    /\ tree \in {plan.treeId, plan.acceptedTree}
-    /\ LET r == [iteration |-> plan.iteration, idle |-> 0,
-                 awaitingRevert |-> plan.awaitingRevert /\ tree # plan.acceptedTree,
-                 acceptedTree |-> plan.acceptedTree, treeId |-> tree]
+    /\ Known # NoPlan
+    /\ Known.status \in Resumable
+    /\ tree \in {Known.treeId, Known.acceptedTree}
+    /\ LET r == [iteration |-> Known.iteration, idle |-> 0,
+                 awaitingRevert |-> Known.awaitingRevert /\ tree # Known.acceptedTree,
+                 acceptedTree |-> Known.acceptedTree, treeId |-> tree]
        IN Move(r, "running")
     /\ resurrected' = (resurrected \/ truth \notin Resumable)
     /\ UNCHANGED <<tree, untilActive, attempts>>
@@ -163,30 +174,31 @@ Resume ==
 
 EditTree ==
     /\ \E t \in Trees \ {tree} : tree' = t
-    /\ UNCHANGED <<loop, plan, planFresh, untilActive, truth, attempts, resurrected>>
+    /\ UNCHANGED <<loop, plan, pending, untilActive, truth, attempts, resurrected>>
 
-(* The process dies: the loop is gone, the plan stays as last written. *)
+(* The process dies: the loop and the unsaved plan are gone, the plan file stays as last written. *)
 Crash ==
-    /\ Running
+    /\ CanCrash /\ Running
     /\ loop' = NoLoop
-    /\ UNCHANGED <<plan, planFresh, tree, untilActive, truth, attempts, resurrected>>
+    /\ pending' = NoPlan
+    /\ UNCHANGED <<plan, tree, untilActive, truth, attempts, resurrected>>
 
 (* /until refuses while /climb runs (index.ts). *)
 UntilStart ==
     /\ ~untilActive /\ ~Running
     /\ untilActive' = TRUE
-    /\ UNCHANGED <<loop, plan, planFresh, tree, truth, attempts, resurrected>>
+    /\ UNCHANGED <<loop, plan, pending, tree, truth, attempts, resurrected>>
 
 UntilStop ==
     /\ untilActive
     /\ untilActive' = FALSE
-    /\ UNCHANGED <<loop, plan, planFresh, tree, truth, attempts, resurrected>>
+    /\ UNCHANGED <<loop, plan, pending, tree, truth, attempts, resurrected>>
 
 -----------------------------------------------------------------------------
 Init ==
     /\ loop = NoLoop
     /\ plan = NoPlan
-    /\ planFresh = TRUE
+    /\ pending = NoPlan
     /\ tree \in Trees
     /\ untilActive = FALSE
     /\ truth = "none"
@@ -206,7 +218,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Settled)
 TypeOK ==
     /\ loop \in LoopRecs \union {NoLoop}
     /\ plan \in PlanRecs \union {NoPlan}
-    /\ planFresh \in BOOLEAN
+    /\ pending \in PlanRecs \union {NoPlan}
     /\ tree \in Trees
     /\ untilActive \in BOOLEAN
     /\ truth \in Phases \union {"none"}
