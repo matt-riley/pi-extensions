@@ -64,7 +64,18 @@ function harness(t, { metrics, gates = [], trees, cwd: given, hold, otherActive 
   };
   const plan = () => JSON.parse(readFileSync(planFile(), "utf8"));
   return {
-    cwd, sent, notes, settle, say, start, run, logRows, handlers, ctx, plan, planFile,
+    cwd,
+    sent,
+    notes,
+    settle,
+    say,
+    start,
+    run,
+    logRows,
+    handlers,
+    ctx,
+    plan,
+    planFile,
     runIn: (args, dir) => commands.climb.handler(args, { ...ctx, cwd: dir }),
   };
 }
@@ -567,7 +578,7 @@ test("a corrupt plan file does not hide the newer plan whose save failed", async
 test("an unsaved plan from one cwd is not used for another cwd", async (t) => {
   const h = harness(t, {
     metrics: [40, 41, 42, 40, 41, 42].map(metric),
-    trees: ["u0", "u0", "u0", "t0", "t0"],
+    trees: ["u0", "u0", "t0", "u0"],
   });
   const other = newDir(t);
   await h.runIn("--target 20 --gate GATE METRIC", other);
@@ -594,7 +605,10 @@ test("the idle status after a stop whose save failed does not offer the run", as
 });
 
 test("a save that lands clears the unsaved plan", async (t) => {
-  const h = harness(t, { metrics: [40, 41, 42, 40, 41, 42].map(metric), trees: ["t0", "t0", "u0"] });
+  const h = harness(t, {
+    metrics: [40, 41, 42, 40, 41, 42].map(metric),
+    trees: ["t0", "t0", "u0", "u0", "u0"],
+  });
   await h.start("--target 20 --gate GATE METRIC");
   blockPlanWrites(h);
   await h.run("stop");

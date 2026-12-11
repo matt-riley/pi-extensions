@@ -61,7 +61,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
       writePlan(planPathFor(plan.logPath), plan);
       unsaved = undefined;
     } catch (error) {
-      unsaved = plan;
+      unsaved = { cwd: ctx.cwd ?? process.cwd(), plan };
       if (planWarned) return;
       planWarned = true;
       ctx.ui?.notify?.(
@@ -71,16 +71,19 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
     }
   };
 
-  /** The plan at `path`, or the newer one whose save failed. */
-  const readKnownPlan = (path) => {
-    const read = readPlan(path);
-    return read.ok && unsaved ? { ok: true, plan: unsaved } : read;
+  /**
+   * The plan resume and the idle status trust: the newer one whose save failed in this
+   * cwd, if any, else the newest plan file. Like `Known` in the TLA+ model.
+   */
+  const readKnownPlan = (cwd) => {
+    if (unsaved?.cwd === cwd) return { ok: true, plan: unsaved.plan };
+    const path = latestPlanPath(cwd);
+    return path ? readPlan(path) : undefined;
   };
 
   /** What /climb says when no loop is running: a run that can be resumed, if the last plan is one. */
   const idleStatus = (cwd) => {
-    const path = latestPlanPath(cwd);
-    const read = path && readKnownPlan(path);
+    const read = readKnownPlan(cwd);
     if (!read?.ok || !canResume(read.plan.status)) return "climb: no loop running";
     const { status, iteration, args, best } = read.plan;
     return `climb: no loop running; ${status === "running" ? "an interrupted" : `a ${status}`} run is at attempt ${iteration}/${args.max}, best ${formatRange(best)}; /climb resume continues it`;
@@ -223,12 +226,11 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
         return;
       }
       if (parsed.kind === "resume") {
-        const path = latestPlanPath(cwd);
-        if (!path) {
+        const read = readKnownPlan(cwd);
+        if (!read) {
           ctx.ui?.notify?.("climb: no run plan in .pi/runs to resume", "error");
           return;
         }
-        const read = readKnownPlan(path);
         if (!read.ok) {
           ctx.ui?.notify?.(`climb: ${read.why}`, "error");
           return;
