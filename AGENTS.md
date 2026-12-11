@@ -37,5 +37,4 @@ Read `docs/skill-diet.md` before you add to or edit a `SKILL.md`.
 
 ## Commits
 
-Use Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, …) with imperative subjects
-and focused diffs.
+Write imperative subjects and keep diffs focused.
