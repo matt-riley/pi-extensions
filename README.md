@@ -143,10 +143,20 @@ Run these from the repository root:
 | `npm run knip` | Unused files, exports and dependencies. |
 | `npm run fallow` | Dead code, cycles and dependency hygiene. `fallow:report` also reports duplication and complexity. |
 | `npm run coverage` | Unit tests, registration checks and the real-Pi smoke under Node's LCOV reporter. Requires pi on PATH. |
+| `npm run tlc` | Model-checks the TLA+ specs in `specs/` with TLC. Needs Java 11+; dev and CI only. |
 
 Tooling is development-only. Rule exceptions belong beside the rule they disable,
 with a reason. Prompt references to bundled skills are checked by
 `npm run check`, without relying on a home-directory skill installation.
+
+### Model checking
+
+`specs/` holds TLA+ models of the state machines that unit tests cannot walk
+exhaustively. The first is the `/climb` run lifecycle; see
+[specs/climb-lifecycle](./specs/climb-lifecycle/README.md) for what it checks,
+its bounds and its known counterexamples. `npm run tlc` downloads a pinned,
+checksummed tla2tools.jar into `.cache/` and runs TLC on every config; CI runs
+the same script. Java is never a dependency of any extension.
 
 ### Package dependencies
 
