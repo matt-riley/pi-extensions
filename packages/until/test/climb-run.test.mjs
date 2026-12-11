@@ -481,3 +481,42 @@ test("the shared loop and revert flags follow the loop through reject, revert, p
   assert.equal(isLoopActive(), false);
   assert.equal(isClimbAwaitingRevert(), false);
 });
+
+// A failed plan save leaves the old plan on disk. It must never bring back a run that ended.
+const blockPlanWrites = (h) => mkdirSync(`${h.planFile()}.tmp`);
+
+test("a stop whose plan save failed still ends the run: resume refuses it", async (t) => {
+  const h = harness(t, { metrics: baseline, trees: ["t0", "t0"] });
+  await h.start("--target 20 --gate GATE METRIC");
+  blockPlanWrites(h);
+  await h.run("stop");
+  assert.equal(h.plan().status, "running", "the failed save left the old plan on disk");
+  assert.ok(h.notes.some((n) => n.title === "climb: stopped"));
+  assert.match(h.notes.at(-1).title, /cannot update the run plan, resume may be stale/);
+
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /the last run is stopped; start a new one/);
+  assert.equal(h.notes.at(-1).level, "error");
+  assert.equal(h.sent.length, 1, "no resume message was sent");
+});
+
+test("a capped run whose plan saves failed cannot be resumed into a 4th attempt", async (t) => {
+  const h = harness(t, {
+    metrics: [baseline, [30, 31, 32], [20, 21, 22], [10, 11, 12], [6, 7, 8]].flatMap((row) =>
+      Array.isArray(row) ? row.map(metric) : row,
+    ),
+    trees: ["t0", "t1", "t2", "t3", "t1", "t4"],
+  });
+  await h.start("--max 3 --target 5 --gate GATE METRIC");
+  await h.settle(); // attempt 1: saved
+  blockPlanWrites(h); // the saves for attempts 2 and 3 fail
+  await h.settle();
+  assert.equal(await h.settle(), undefined, "attempt 3 reaches the cap");
+  assert.match(h.notes.at(-1).title, /^climb: cap 3 reached/);
+  assert.equal(h.plan().iteration, 1, "the plan on disk is stale");
+
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /the last run is capped; start a new one/);
+  assert.equal(await h.settle(), undefined, "no loop is running, so no 4th attempt is measured");
+  assert.equal(h.sent.length, 1, "no resume message was sent");
+});
