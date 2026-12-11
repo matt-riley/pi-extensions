@@ -59,7 +59,7 @@ test("the spec's resumable phases are exactly the ones canResume accepts", () =>
 });
 
 test("every config checks the real idle limit", () => {
-  assert.ok(configs.length >= 3, `found configs: ${configs.map((c) => c.name)}`);
+  assert.equal(configs.length, 4, `found configs: ${configs.map((c) => c.name)}`);
   for (const { name, text } of configs)
     assert.match(text, new RegExp(`IdleLimit\\s*=\\s*${IDLE_LIMIT}\\b`), name);
 });
