@@ -210,7 +210,8 @@ export default function piCodeSearchExtension(pi: ExtensionAPI) {
       return { ok: false, error: `absolute paths are not allowed: "${raw}"` };
     if (raw.split("/").includes("..")) return { ok: false, error: `".." is not allowed in paths` };
     const rel = normalizeRel(raw);
-    if (!rel) return { ok: false, error: "path resolves to empty" };
+    // ".", "./" and similar name the repo root itself, so rel "" means "no narrowing".
+    // Tools that need a file reject an empty rel themselves.
     return { ok: true, rel };
   }
 
@@ -359,7 +360,7 @@ export default function piCodeSearchExtension(pi: ExtensionAPI) {
       if (params?.path !== undefined && params?.path !== "") {
         const v = validateRel(params.path);
         if (!v.ok) return { content: [{ type: "text", text: `Rejected: ${v.error}` }] };
-        scope = v.rel;
+        scope = v.rel || null;
       }
       try {
         const readSource = readRepoFile(session.root);
@@ -439,6 +440,7 @@ export default function piCodeSearchExtension(pi: ExtensionAPI) {
       const session = await sessionFor(ctx, onUpdate);
       const v = validateRel(params?.path);
       if (!v.ok) return { content: [{ type: "text", text: `Rejected: ${v.error}` }] };
+      if (!v.rel) return { content: [{ type: "text", text: "Rejected: path resolves to empty" }] };
       const entry = session.cache?.files?.[v.rel];
       let symbols = entry?.symbols ?? [];
       let truncated = entry?.symbolsTruncated === true;
