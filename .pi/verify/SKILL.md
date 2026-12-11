@@ -76,7 +76,7 @@ PI_CODING_AGENT_DIR="$tmp/agent" PI_CODING_AGENT_SESSION_DIR="$tmp/sessions" \
   settings). Without it, every deferred-tool row silently drives nothing.
 - Deferred tools (`plan_mode_*`, `find_code`,
   `diagnosis_checkpoint`, `measure_command`, `blast_radius`, `watch_pr`, `decision_log`, `review_panel`, `swarm_report`, `rerun_findings`, `terminal_*`) stay out of the default tool list, so the model reaches them
-  through codemode's `searchTools` (plan mode activates its own three). Drive
+  through codemode's `searchTools` (plan mode activates its own four). Drive
   them from a normally loaded session: with explicit `-e` paths only, a live
   drive here reported them as unavailable to the model.
 - Record the request you typed and the raw tool result, not the model's summary
@@ -126,7 +126,7 @@ Offline coverage (run every row on every change):
 | Live TypeSafe transport | `npm run verify -- --live` | `ok    live TypeSafe call — jev-…` and a `checks passed` line |
 
 Model-, network- or device-dependent coverage: drive the affected row when the
-change touches it. `proven` means driven at the revision in **Last proven run**;
+change touches it. `proven` means driven at the revision recorded in the proven-run log, [issue #184](https://github.com/matt-riley/pi-extensions/issues/184);
 `unproven` means it was not, and the reason is the prerequisite.
 
 | Feature | Drive | Observe | Prerequisite | Status |
@@ -155,23 +155,7 @@ Deferred tools need codemode: ask the model for the behaviour, then check that
 unexpected rejection or an empty result is a finding. Write it down instead of
 rewording the prompt until something appears.
 
-## Last proven run
-
-2026-10-29, target `dfbbda1` plus these `.pi/verify/` edits (this recipe and the
-new `toasts.mjs` harness), Node 26.12.1, pi 1.4.0, tmux 3.8, Neovim 0.13.0, gh
-authenticated, Docker ready. Every offline row was
-re-run at this revision; live rows were driven in isolated sessions with
-`--api-key "$(pi auth print-bearer-token --provider github-copilot)"`, so the
-model turns were real and billable.
-
-Findings from this run still worth knowing (the others are covered in Launch and the table above):
-
-- `rm -rf ./scratch` in a scratch workspace ran with **no** dialog: a regenerable
-  target below the cwd is allowed by design. The dialog row needs a call the rules
-  escalate (`git push --force`), not merely a destructive-looking one.
-- From the 2026-10-25 run and still open: `code_search` rejects `path: "."` with
-  `Rejected: path resolves to empty` (`packages/code-search/index.ts:209`, because
-  `normalizeRel(".")` is empty).
+The proven-run log moved to https://github.com/matt-riley/pi-extensions/issues/184.
 
 ## Cleanup
 
