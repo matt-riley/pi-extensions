@@ -637,5 +637,5 @@ test("a successful save in another cwd does not forget this cwd's failed stop sa
 
   await h.run("resume");
   assert.match(h.notes.at(-1).title, /the last run is stopped; start a new one/);
-  assert.equal(h.sent.length, 1, "cwd A's stopped run is not resumed");
+  assert.equal(h.sent.length, 2, "cwd A's stopped run is not resumed (only the two starts sent)");
 });

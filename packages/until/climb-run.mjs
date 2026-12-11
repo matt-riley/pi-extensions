@@ -46,10 +46,11 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
   let lastText = "";
   let reminder;
   let planWarned = false;
-  // The newest plan whose save failed. The disk still holds an older plan, so resume
-  // trusts this one: a run that ended (stop, cap) or moved on stays that way. It lives
-  // only as long as this process, and a later save that lands clears it.
-  let unsaved;
+  // The newest plan whose save failed, per cwd. The disk still holds an older plan, so
+  // resume trusts this one: a run that ended (stop, cap) or moved on stays that way. It
+  // lives only as long as this process, and a later save that lands in that cwd clears it.
+  // Keyed by cwd, so a save in one cwd never forgets another cwd's unsaved plan.
+  const unsaved = new Map();
   // Compaction entries already accounted for, by id, so one compaction is
   // reminded about once however many routes report it.
   const seenCompactions = new Set();
@@ -59,9 +60,9 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
   const savePlan = (plan, ctx) => {
     try {
       writePlan(planPathFor(plan.logPath), plan);
-      unsaved = undefined;
+      unsaved.delete(ctx.cwd ?? process.cwd());
     } catch (error) {
-      unsaved = { cwd: ctx.cwd ?? process.cwd(), plan };
+      unsaved.set(ctx.cwd ?? process.cwd(), plan);
       if (planWarned) return;
       planWarned = true;
       ctx.ui?.notify?.(
@@ -76,7 +77,7 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
    * cwd, if any, else the newest plan file. Like `Known` in the TLA+ model.
    */
   const readKnownPlan = (cwd) => {
-    if (unsaved?.cwd === cwd) return { ok: true, plan: unsaved.plan };
+    if (unsaved.has(cwd)) return { ok: true, plan: unsaved.get(cwd) };
     const path = latestPlanPath(cwd);
     return path ? readPlan(path) : undefined;
   };
