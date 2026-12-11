@@ -202,5 +202,5 @@ clean; if it does not, something edited the tree and the evidence is invalid.
 
 Report per feature: the command, the observed line, and any row you could not
 drive plus the prerequisite that blocked it. Say separately what ran locally and
-what CI will run. CI only runs `npm run check`; no hosted runner executes
-`npm run smoke`, the workbench, jobs or `jobs-linux.sh`.
+what CI will run. CI runs `npm run check` and the TLA+ model check (`npm run tlc`);
+no hosted runner executes `npm run smoke`, the workbench, jobs or `jobs-linux.sh`.

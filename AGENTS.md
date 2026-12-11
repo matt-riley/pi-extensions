@@ -69,8 +69,7 @@ README's extension table, which indexes every package.
   that checker alone when you want a fast answer.
 - Prompt prose is product text: assert the sentence a rule states
   (`/Do not edit files\./`), not a keyword other sentences also contain
-  (`/plan/i` passes a prompt that says to skip the plan). See
-  `.pi/garden.md`.
+  (`/plan/i` passes a prompt that says to skip the plan).
 - `prompts/*.md` may only name skills that exist under `.agents/skills/`; the
   conventions check validates those references against skill frontmatter.
 - Every tool registered via `pi.registerTool(...)` must declare `annotations`

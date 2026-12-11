@@ -7,6 +7,7 @@ import {
   checkConventions,
   checkSkillReferences,
   controlByteErrors,
+  docReferenceErrors,
   fileSizeReport,
   harnessIsolationErrors,
   runtimeImports,
@@ -350,6 +351,48 @@ test("a baselined file that fits under the limit again must leave the baseline",
     assert.equal(errors.length, 1);
     assert.match(errors[0], /now 900 lines, so remove it from FILE_SIZE_BASELINE/);
     assert.equal(watch.length, 1, "900 lines is still worth watching");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("agent docs may only point at files and npm scripts that exist", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "doc-references-"));
+  try {
+    for (const dir of ["docs", "scripts", ".agents/skills/demo", ".pi/verify", "packages/demo"])
+      mkdirSync(path.join(root, dir), { recursive: true });
+    writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({ scripts: { check: "x", "lint:comments": "y" } }),
+    );
+    writeFileSync(path.join(root, "scripts", "real.mjs"), "");
+    writeFileSync(path.join(root, "docs", "guide.md"), "");
+    writeFileSync(
+      path.join(root, "AGENTS.md"),
+      [
+        "Run `npm run check` and `npm run lint:comments`; see `scripts/real.mjs:12`.",
+        "Placeholders such as `packages/<name>/index.ts` and `packages/*/index.ts` are skipped.",
+        "Plan mode writes `.pi/PLAN.md` in the user's project.",
+        "Gone: `scripts/moved.mjs`, and `npm run vanished`.",
+        "[guide](docs/guide.md#top) and [missing](docs/nope.md), [web](https://example.com).",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      path.join(root, ".agents", "skills", "demo", "SKILL.md"),
+      "Read [the guide](../../../docs/guide.md) and [this](./absent.md).\n",
+    );
+    writeFileSync(path.join(root, ".pi", "verify", "SKILL.md"), "Then `.pi/garden.md`.\n");
+    // Package READMEs describe the user's project, not this checkout: out of scope.
+    writeFileSync(path.join(root, "packages", "demo", "README.md"), "Writes `.pi/runs/`.\n");
+    const errors = docReferenceErrors(root);
+    assert.deepEqual(errors.toSorted(), [
+      ".agents/skills/demo/SKILL.md: links to ./absent.md, which does not exist — fix the path or drop the pointer",
+      ".pi/verify/SKILL.md: names .pi/garden.md, which does not exist — fix the path or drop the pointer",
+      "AGENTS.md: links to docs/nope.md, which does not exist — fix the path or drop the pointer",
+      "AGENTS.md: names npm run vanished, which is not a package.json script — fix the name or drop the pointer",
+      "AGENTS.md: names scripts/moved.mjs, which does not exist — fix the path or drop the pointer",
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
