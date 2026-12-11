@@ -126,7 +126,7 @@ Offline coverage (run every row on every change):
 | Live TypeSafe transport | `npm run verify -- --live` | `ok    live TypeSafe call — jev-…` and a `checks passed` line |
 
 Model-, network- or device-dependent coverage: drive the affected row when the
-change touches it. `proven` means driven at the revision in **Last proven run**;
+change touches it. `proven` means driven at the revision recorded in the proven-run log, [issue #184](https://github.com/matt-riley/pi-extensions/issues/184);
 `unproven` means it was not, and the reason is the prerequisite.
 
 | Feature | Drive | Observe | Prerequisite | Status |
