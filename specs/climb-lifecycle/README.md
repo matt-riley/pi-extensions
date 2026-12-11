@@ -11,12 +11,14 @@ model can reach and checks the properties below in all of them.
   `Pause`, `Stop`, `SessionReset`, `Compacted`, `Resume`. Their guards copy
   the code: `Resume` refuses while a loop runs, while `/until` runs, for a
   plan that is not running, paused or halted, and on a tree the run did not
-  leave.
+  leave. The plan it reads is the unsaved one when a save failed (see
+  "Failed plan saves").
 - What happens around it: the agent edits the working tree, the process
-  crashes (the loop is gone and the plan stays as last written), and `/until`
-  starts or stops.
+  crashes (the loop and any unsaved plan are gone, the plan file stays as last
+  written; `CanCrash` switches this off). It can also happen after the loop has
+  ended, while an unsaved plan is still held, and `/until` starts or stops.
 - The in-memory loop exists only while running, as in `apply()`. Every other
-  phase lives only in the plan file.
+  phase lives in the plan file.
 - Abstractions: the metric is a free choice (keep or reject, target reached or
   not); trees are three names; counters kept only for the log (`kept`,
   `best`) are left out. A settle and the measurement it asks for are one step;
@@ -40,33 +42,50 @@ model can reach and checks the properties below in all of them.
 
 ## Configs and bounds
 
-All three use `MaxAttempts = 3`, `MinAttempts = 2` (so a target met too early
+All four use `MaxAttempts = 3`, `MinAttempts = 2` (so a target met too early
 is exercised), `IdleLimit = 3` (the real `IDLE_LIMIT`; a test checks it) and
 three tree ids.
 
-- `ClimbLifecycle.cfg`: every plan write lands. All properties. About 1,300
-  distinct states, under a second.
+- `ClimbLifecycle.cfg`: every plan write lands, the process can crash. All
+  properties. About 1,300 distinct states, under a second.
 - `ClimbLifecycleWriteFails.cfg`: any plan write may silently fail, as
-  `savePlan` allows. Every property except `NoResurrection` and
-  `RunAttemptsBounded`, which fail here (below). About 180,000 distinct
-  states, a few seconds.
+  `savePlan` allows, and the process stays up. All properties, including
+  `NoResurrection` and `RunAttemptsBounded`. About 200,000 distinct states, a
+  few seconds.
+- `ClimbLifecycleWriteFailsCrash.cfg`: plan writes may fail and the process may
+  die. Every property except `NoResurrection` and `RunAttemptsBounded`, which
+  fail here (see "Known limit").
 - `ClimbLifecycleSeededBug.cfg`: a negative check. `SeededBug = TRUE` makes
   the idle limit off by one, and TLC must report `IdleBounded` violated. If it
   ever passes, the model has stopped checking that property.
 
-## Known counterexamples
+## Failed plan saves
 
-When a plan write fails, the plan on disk is stale, and `/climb resume` trusts
-it. TLC finds two consequences; both replay against the real `step()`.
+`savePlan` swallows a failed write (it warns once), so the plan on disk can be
+older than the run. `climb-run.mjs` keeps the newest plan whose save failed in
+memory (`unsaved`) and `/climb resume` and the idle status read that instead of
+the stale file, until a later save lands. So a stopped or capped run stays
+ended, and a resume continues from the true attempt count, whatever the file
+says. The model has this as `pending` and `Known`.
 
-- `NoResurrection`: start a run, `/climb stop` (its plan write fails, so the
-  plan still says running), `/climb resume`: the stopped run continues.
-- `RunAttemptsBounded`: with `max` 3, the plan writes for attempts 2 and 3
-  fail, the run is capped, `/climb resume` continues from attempt 1 and a
-  fourth attempt is measured.
+## Known limit
 
-`savePlan` warns once ("resume may be stale") and carries on by design, so
-these are left as documented behaviour, not fixed here.
+The unsaved plan lives in the process. If the save failed and the process then
+dies (or the extension is reloaded), the new process has only the stale file, and
+`/climb resume` can continue a stopped or capped run from it. `Crash` can fire
+while a loop runs, and also while no loop runs but an unsaved plan is held, so a
+reload after a failed stop or cap is modelled.
+
+In `ClimbLifecycleWriteFailsCrash.cfg`, with the two properties switched on, TLC
+finds both broken:
+
+- `NoResurrection`, 5 states: Start, Stop whose plan save fails, Crash, Resume.
+  The stopped run continues.
+- `RunAttemptsBounded`, 12 states: attempts measured with failing saves until
+  the run is capped, Crash, Resume from the stale plan, then a fourth attempt.
+
+Closing this needs a second durable record that cannot fail the same way; the
+plan file is the only one today.
 
 ## Running it
 

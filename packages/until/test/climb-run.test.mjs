@@ -63,7 +63,21 @@ function harness(t, { metrics, gates = [], trees, cwd: given, hold, otherActive 
     );
   };
   const plan = () => JSON.parse(readFileSync(planFile(), "utf8"));
-  return { cwd, sent, notes, settle, say, start, run, logRows, handlers, ctx, plan, planFile };
+  return {
+    cwd,
+    sent,
+    notes,
+    settle,
+    say,
+    start,
+    run,
+    logRows,
+    handlers,
+    ctx,
+    plan,
+    planFile,
+    runIn: (args, dir) => commands.climb.handler(args, { ...ctx, cwd: dir }),
+  };
 }
 
 test("baseline first, then keep, reject, require the revert, and reach the target", async (t) => {
@@ -384,7 +398,7 @@ test("a compaction already in the session when the loop starts is not reminded",
 });
 
 test("a compaction with no loop running adds nothing", async (t) => {
-  const h = harness(t, { metrics: [...baseline], trees: ["t0"] });
+  const h = harness(t, { metrics: [40, 41, 42].map(metric), trees: ["t0"] });
   await h.handlers.session_compact({}, h.ctx);
   await h.start("--target 20 --gate GATE METRIC");
   assert.doesNotMatch(h.sent[0].text, /is still running/);
@@ -443,7 +457,7 @@ test("a plan that cannot be written warns once and does not stop the loop", asyn
 });
 
 test("resume is refused while /until is running, leaving the plan untouched", async (t) => {
-  const first = harness(t, { metrics: [...baseline], trees: ["t0", "t0"] });
+  const first = harness(t, { metrics: [40, 41, 42].map(metric), trees: ["t0", "t0"] });
   await first.start("--target 20 --gate GATE METRIC");
   await first.run("pause");
   const second = harness(t, { cwd: first.cwd, metrics: [], trees: ["t0"], otherActive: true });
@@ -480,4 +494,148 @@ test("the shared loop and revert flags follow the loop through reject, revert, p
   await h.settle(); // done
   assert.equal(isLoopActive(), false);
   assert.equal(isClimbAwaitingRevert(), false);
+});
+
+// A failed plan save leaves the old plan on disk. It must never bring back a run that ended.
+const blockPlanWrites = (h) => mkdirSync(`${h.planFile()}.tmp`);
+
+test("a stop whose plan save failed still ends the run: resume refuses it", async (t) => {
+  const h = harness(t, { metrics: baseline, trees: ["t0", "t0"] });
+  await h.start("--target 20 --gate GATE METRIC");
+  blockPlanWrites(h);
+  await h.run("stop");
+  assert.equal(h.plan().status, "running", "the failed save left the old plan on disk");
+  assert.ok(h.notes.some((n) => n.title === "climb: stopped"));
+  assert.match(h.notes.at(-1).title, /cannot update the run plan, resume may be stale/);
+
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /the last run is stopped; start a new one/);
+  assert.equal(h.notes.at(-1).level, "error");
+  assert.equal(h.sent.length, 1, "no resume message was sent");
+});
+
+test("a capped run whose plan saves failed cannot be resumed into a 4th attempt", async (t) => {
+  const h = harness(t, {
+    metrics: [baseline, [30, 31, 32], [20, 21, 22], [10, 11, 12], [6, 7, 8]].flatMap((row) =>
+      Array.isArray(row) ? row.map(metric) : row,
+    ),
+    trees: ["t0", "t1", "t2", "t3", "t1", "t4"],
+  });
+  await h.start("--max 3 --target 5 --gate GATE METRIC");
+  await h.settle(); // attempt 1: saved
+  blockPlanWrites(h); // the saves for attempts 2 and 3 fail
+  await h.settle();
+  assert.equal(await h.settle(), undefined, "attempt 3 reaches the cap");
+  assert.match(h.notes.at(-1).title, /^climb: cap 3 reached/);
+  assert.equal(h.plan().iteration, 1, "the plan on disk is stale");
+
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /the last run is capped; start a new one/);
+  assert.equal(await h.settle(), undefined, "no loop is running, so no 4th attempt is measured");
+  assert.equal(h.sent.length, 1, "no resume message was sent");
+});
+
+const newDir = (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "climb-run-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+
+test("a failed first save, with no plan file on disk, still lets resume see the stop", async (t) => {
+  const h = harness(t, { metrics: [40, 41, 42].map(metric), trees: ["t0", "t0"] });
+  const fs = (await import("node:fs")).default;
+  const real = fs.writeFileSync;
+  fs.writeFileSync = (path, ...rest) => {
+    if (String(path).endsWith(".plan.json.tmp")) throw new Error("EACCES: plan writes blocked");
+    return real(path, ...rest);
+  };
+  const { syncBuiltinESMExports } = await import("node:module");
+  syncBuiltinESMExports();
+  t.after(() => {
+    fs.writeFileSync = real;
+    syncBuiltinESMExports();
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  const plans = readdirSync(join(h.cwd, ".pi", "runs")).filter((f) => f.endsWith(".plan.json"));
+  assert.deepEqual(plans, [], "the first save failed, so no plan file exists");
+  await h.run("stop");
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /the last run is stopped; start a new one/);
+  assert.equal(h.sent.length, 1, "no resume message was sent");
+});
+
+test("a corrupt plan file does not hide the newer plan whose save failed", async (t) => {
+  const h = harness(t, { metrics: [40, 41, 42].map(metric), trees: ["t0", "t0"] });
+  await h.start("--target 20 --gate GATE METRIC");
+  blockPlanWrites(h);
+  await h.run("stop");
+  writeFileSync(h.planFile(), "{ not json");
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /the last run is stopped; start a new one/);
+  assert.equal(h.sent.length, 1);
+});
+
+test("an unsaved plan from one cwd is not used for another cwd", async (t) => {
+  const h = harness(t, {
+    metrics: [40, 41, 42, 40, 41, 42].map(metric),
+    trees: ["u0", "u0", "t0", "u0"],
+  });
+  const other = newDir(t);
+  await h.runIn("--target 20 --gate GATE METRIC", other);
+  await h.runIn("pause", other);
+
+  await h.start("--target 20 --gate GATE METRIC");
+  blockPlanWrites(h);
+  await h.run("stop"); // its save fails, so the unsaved plan is this cwd's stopped run
+
+  const before = h.sent.length;
+  await h.runIn("resume", other);
+  assert.equal(h.sent.length, before + 1, "the other cwd's paused run resumes");
+  assert.ok(!h.notes.some((n) => /the last run is stopped/.test(n.title)));
+});
+
+test("the idle status after a stop whose save failed does not offer the run", async (t) => {
+  const h = harness(t, { metrics: [40, 41, 42].map(metric), trees: ["t0"] });
+  await h.start("--target 20 --gate GATE METRIC");
+  blockPlanWrites(h);
+  await h.run("stop");
+  assert.equal(h.plan().status, "running", "the plan on disk is stale");
+  await h.run("");
+  assert.equal(h.notes.at(-1).title, "climb: no loop running");
+});
+
+test("a save that lands clears the unsaved plan", async (t) => {
+  const h = harness(t, {
+    metrics: [40, 41, 42, 40, 41, 42].map(metric),
+    trees: ["t0", "t0", "u0", "u0", "u0"],
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  blockPlanWrites(h);
+  await h.run("stop");
+  rmSync(`${h.planFile()}.tmp`, { recursive: true }); // saves can land again
+  await h.start("--target 20 --gate GATE METRIC"); // a new run, saved
+  await h.run("pause");
+  const before = h.sent.length;
+  await h.run("resume");
+  assert.equal(h.sent.length, before + 1, "the paused new run resumes; the old stop is forgotten");
+  assert.equal(h.plan().status, "running");
+});
+
+test("a successful save in another cwd does not forget this cwd's failed stop save", async (t) => {
+  const h = harness(t, {
+    metrics: [40, 41, 42, 40, 41, 42].map(metric),
+    trees: ["t0", "t0", "t0", "t0", "t0", "t0"],
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  blockPlanWrites(h);
+  await h.run("stop"); // cwd A: the stop's save fails, the plan on disk still says running
+  assert.equal(h.plan().status, "running");
+
+  const other = newDir(t); // cwd B: starts and pauses, both saves land
+  await h.runIn("--target 20 --gate GATE METRIC", other);
+  await h.runIn("pause", other);
+
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /the last run is stopped; start a new one/);
+  assert.equal(h.sent.length, 2, "cwd A's stopped run is not resumed (only the two starts sent)");
 });

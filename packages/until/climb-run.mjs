@@ -46,6 +46,11 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
   let lastText = "";
   let reminder;
   let planWarned = false;
+  // The newest plan whose save failed, per cwd. The disk still holds an older plan, so
+  // resume trusts this one: a run that ended (stop, cap) or moved on stays that way. It
+  // lives only as long as this process, and a later save that lands in that cwd clears it.
+  // Keyed by cwd, so a save in one cwd never forgets another cwd's unsaved plan.
+  const unsaved = new Map();
   // Compaction entries already accounted for, by id, so one compaction is
   // reminded about once however many routes report it.
   const seenCompactions = new Set();
@@ -55,7 +60,9 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
   const savePlan = (plan, ctx) => {
     try {
       writePlan(planPathFor(plan.logPath), plan);
+      unsaved.delete(ctx.cwd ?? process.cwd());
     } catch (error) {
+      unsaved.set(ctx.cwd ?? process.cwd(), plan);
       if (planWarned) return;
       planWarned = true;
       ctx.ui?.notify?.(
@@ -65,10 +72,19 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
     }
   };
 
+  /**
+   * The plan resume and the idle status trust: the newer one whose save failed in this
+   * cwd, if any, else the newest plan file. Like `Known` in the TLA+ model.
+   */
+  const readKnownPlan = (cwd) => {
+    if (unsaved.has(cwd)) return { ok: true, plan: unsaved.get(cwd) };
+    const path = latestPlanPath(cwd);
+    return path ? readPlan(path) : undefined;
+  };
+
   /** What /climb says when no loop is running: a run that can be resumed, if the last plan is one. */
   const idleStatus = (cwd) => {
-    const path = latestPlanPath(cwd);
-    const read = path && readPlan(path);
+    const read = readKnownPlan(cwd);
     if (!read?.ok || !canResume(read.plan.status)) return "climb: no loop running";
     const { status, iteration, args, best } = read.plan;
     return `climb: no loop running; ${status === "running" ? "an interrupted" : `a ${status}`} run is at attempt ${iteration}/${args.max}, best ${formatRange(best)}; /climb resume continues it`;
@@ -211,12 +227,11 @@ export function installClimb(pi, { isOtherLoopActive = () => false, treeId = wor
         return;
       }
       if (parsed.kind === "resume") {
-        const path = latestPlanPath(cwd);
-        if (!path) {
+        const read = readKnownPlan(cwd);
+        if (!read) {
           ctx.ui?.notify?.("climb: no run plan in .pi/runs to resume", "error");
           return;
         }
-        const read = readPlan(path);
         if (!read.ok) {
           ctx.ui?.notify?.(`climb: ${read.why}`, "error");
           return;
