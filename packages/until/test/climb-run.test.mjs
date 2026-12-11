@@ -620,3 +620,22 @@ test("a save that lands clears the unsaved plan", async (t) => {
   assert.equal(h.sent.length, before + 1, "the paused new run resumes; the old stop is forgotten");
   assert.equal(h.plan().status, "running");
 });
+
+test("a successful save in another cwd does not forget this cwd's failed stop save", async (t) => {
+  const h = harness(t, {
+    metrics: [40, 41, 42, 40, 41, 42].map(metric),
+    trees: ["t0", "t0", "t0", "t0", "t0", "t0"],
+  });
+  await h.start("--target 20 --gate GATE METRIC");
+  blockPlanWrites(h);
+  await h.run("stop"); // cwd A: the stop's save fails, the plan on disk still says running
+  assert.equal(h.plan().status, "running");
+
+  const other = newDir(t); // cwd B: starts and pauses, both saves land
+  await h.runIn("--target 20 --gate GATE METRIC", other);
+  await h.runIn("pause", other);
+
+  await h.run("resume");
+  assert.match(h.notes.at(-1).title, /the last run is stopped; start a new one/);
+  assert.equal(h.sent.length, 1, "cwd A's stopped run is not resumed");
+});
