@@ -125,6 +125,9 @@ development-only).
   another executable). See `docs/verification.md` for scope and limitations.
 - `npm run coverage`: tests plus registration and smoke, written to
   `coverage/lcov.info`; needs pi and Node 24+.
+- `npm run tlc`: model-checks the TLA+ specs in `specs/` with TLC; needs Java 11+
+  (dev and CI only). See `specs/climb-lifecycle/README.md`. CI runs it in the
+  `model-check` job.
 
 Fixing beats suppressing: the only rule exceptions are the six in
 `.oxlintrc.json`, each with its reason next to it. An inline `eslint-disable`,
