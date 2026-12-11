@@ -9,7 +9,11 @@ import {
   controlByteErrors,
   docReferenceErrors,
   fileSizeReport,
+  gitSigningErrors,
+  hostApiErrors,
   harnessIsolationErrors,
+  oxlintReasonErrors,
+  readmeIndexErrors,
   runtimeImports,
   scriptEntryErrors,
   sharedHelperErrors,
@@ -229,6 +233,9 @@ test("conventions catch missing/duplicate registration, metadata, dependencies a
     "dependencies",
     "optionalDependencies",
     "unapproved runtime import",
+    // Each message names the fix, so an agent does not need AGENTS.md to act on it.
+    "register it only in the root package.json pi.extensions",
+    "add the export to HOST_EXPORTS in scripts/check-conventions.mjs",
   ])
     assert.ok(errors.includes(expected), expected);
 });
@@ -396,4 +403,124 @@ test("agent docs may only point at files and npm scripts that exist", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("pi host API traps are caught in runtime code, by syntax, and tests are exempt", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "host-api-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "packages", "demo", "test"), { recursive: true });
+  const source = [
+    "export default function (pi) {",
+    '  pi.on("before_agent_start", async (event) => {',
+    '    if (event.replace) return { systemPrompt: "replaced" };',
+    "    const nested = () => ({ systemPrompt: 'a helper result, not the handler return' });",
+    "    return { systemPromptOptions: nested() };",
+    "  });",
+    '  pi.on("before_agent_start", () => ({ systemPrompt: "arrow" }));',
+    '  pi.on("session_start", () => ({ systemPrompt: "another event is fine" }));',
+    "  pi.registerCommand('x', { handler: async (_args, ctx) => {",
+    '    await pi.sendUserMessage("busy");',
+    '    await pi.sendUserMessage("queued", { deliverAs: "followUp" });',
+    '    ctx.ui.notify("title", "info", "lost message");',
+    '    ctx.ui.notify("title", "info");',
+    '    // pi.sendUserMessage("a comment is not a call");',
+    "  } });",
+    "}",
+    "",
+  ].join("\n");
+  writeFileSync(path.join(root, "packages", "demo", "index.ts"), source);
+  writeFileSync(path.join(root, "packages", "demo", "logic.mjs"), source);
+  writeFileSync(path.join(root, "packages", "demo", "test", "fake.test.mjs"), source);
+  const forFile = (file) => [
+    file +
+      ":3: before_agent_start returns systemPrompt, which replaces pi's whole system prompt — push a section to event.systemPromptOptions.sections instead",
+    file +
+      ":7: before_agent_start returns systemPrompt, which replaces pi's whole system prompt — push a section to event.systemPromptOptions.sections instead",
+    file +
+      ':10: sendUserMessage without deliverAs throws while pi is busy — pass { deliverAs: "followUp" }',
+    file +
+      ":12: ui.notify takes (title, level) and has no message slot — flatten the text into the title",
+  ];
+  assert.deepEqual(
+    hostApiErrors(root).toSorted(),
+    [...forFile("packages/demo/index.ts"), ...forFile("packages/demo/logic.mjs")].toSorted(),
+  );
+});
+
+test("a test that runs git commit must turn commit signing off", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "git-signing-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "packages", "demo", "test"), { recursive: true });
+  mkdirSync(path.join(root, "scripts"), { recursive: true });
+  const write = (name, text) => writeFileSync(path.join(root, name), text);
+  const exec = 'import { execFileSync, execSync } from "node:child_process";\n';
+  write(
+    "packages/demo/test/argv.test.mjs",
+    exec + 'execFileSync("git", ["commit", "-qm", "x"]);\n',
+  );
+  write("scripts/shell.test.mjs", exec + 'execSync("git -C repo commit -qm init");\n');
+  write(
+    "packages/demo/test/helper.test.mjs",
+    exec +
+      'import { disableGitSigning } from "../../../shared/test/no-git-signing.mjs";\ndisableGitSigning();\nexecFileSync("git", ["commit", "-m", "x"]);\n',
+  );
+  write(
+    "packages/demo/test/flag.test.mjs",
+    exec + 'execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "-m", "x"]);\n',
+  );
+  // A command string handed to a policy under test is data, not a git run.
+  write("packages/demo/test/policy.test.mjs", 'const cases = ["git commit -m fix"];\n');
+  write(
+    "packages/demo/test/log.test.mjs",
+    exec + 'execFileSync("git", ["log", "--format=%H commit"]);\n',
+  );
+  const fix =
+    " runs git commit without turning signing off — call disableGitSigning() from shared/test/no-git-signing.mjs (or pass -c commit.gpgsign=false), or it fails on machines that sign commits";
+  assert.deepEqual(gitSigningErrors(root).toSorted(), [
+    "packages/demo/test/argv.test.mjs:" + fix,
+    "scripts/shell.test.mjs:" + fix,
+  ]);
+});
+
+test("every .oxlintrc.json rule exception carries its reason", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "oxlint-reasons-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(
+    path.join(root, ".oxlintrc.json"),
+    [
+      "{",
+      '  "rules": {',
+      "    // Ordered probes: a 404 decides whether the next one runs.",
+      '    "no-await-in-loop": "off",',
+      '    "no-nested-ternary": "warn",',
+      "    // A reason may run over",
+      "    // two lines.",
+      '    "no-underscore-dangle": "off",',
+      "",
+      '    "oxc/no-map-spread": "off"',
+      "  }",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const fix =
+    " has no reason — add a // comment directly above it, or fix the code and drop the exception";
+  assert.deepEqual(oxlintReasonErrors(root), [
+    '.oxlintrc.json: rule "no-nested-ternary"' + fix,
+    '.oxlintrc.json: rule "oxc/no-map-spread"' + fix,
+  ]);
+});
+
+test("every package has a row in the README extension table", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "readme-index-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const name of ["listed", "unlisted"])
+    mkdirSync(path.join(root, "packages", name), { recursive: true });
+  writeFileSync(
+    path.join(root, "README.md"),
+    "| Package | Use it for |\n| --- | --- |\n| [\x60pi-listed\x60](./packages/listed/README.md) | x |\n\nSee packages/unlisted/README.md in prose, not the table.\n",
+  );
+  assert.deepEqual(readmeIndexErrors(root), [
+    "packages/unlisted: no row in the README extension table — add | [\x60<name>\x60](./packages/unlisted/README.md) | <what it is for> |",
+  ]);
 });
