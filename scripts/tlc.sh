@@ -19,35 +19,59 @@ if ! command -v java >/dev/null 2>&1; then
   exit 1
 fi
 
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
+# Return non-zero unless the file's sha256 is the pinned one.
+verify() {
+  local actual
+  actual=$(sha256_of "$1")
+  if [ "$actual" != "$SHA256" ]; then
+    echo "tlc: $1 has sha256 $actual, expected $SHA256" >&2
+    return 1
+  fi
+}
+
 if [ ! -f "$jar" ]; then
   mkdir -p "$(dirname "$jar")"
   curl -fsSL --retry 3 -o "$jar.part" "$URL"
+  # A bad download is removed, never moved into the cache.
+  verify "$jar.part" || { rm -f "$jar.part"; exit 1; }
   mv "$jar.part" "$jar"
-fi
-
-if command -v sha256sum >/dev/null 2>&1; then
-  actual=$(sha256sum "$jar" | cut -d' ' -f1)
 else
-  actual=$(shasum -a 256 "$jar" | cut -d' ' -f1)
-fi
-if [ "$actual" != "$SHA256" ]; then
-  echo "tlc: $jar has sha256 $actual, expected $SHA256" >&2
-  exit 1
+  verify "$jar"
 fi
 
 meta=$(mktemp -d)
 trap 'rm -rf "$meta"' EXIT
 
+shopt -s nullglob
+checked=0
 failed=0
 for dir in "$root"/specs/*/; do
-  spec=$(find "$dir" -maxdepth 1 -name '*.tla' | head -n 1)
-  [ -n "$spec" ] || continue
-  for cfg in "$dir"*.cfg; do
+  specs=("$dir"*.tla)
+  if [ "${#specs[@]}" -ne 1 ]; then
+    echo "tlc: ${dir#"$root"/} must hold exactly one .tla file, found ${#specs[@]}" >&2
+    exit 1
+  fi
+  spec=${specs[0]}
+  configs=("$dir"*.cfg)
+  if [ "${#configs[@]}" -eq 0 ]; then
+    echo "tlc: ${dir#"$root"/} has no .cfg file" >&2
+    exit 1
+  fi
+  for cfg in "${configs[@]}"; do
     name=${cfg#"$root"/}
     status=0
     (cd "$dir" && java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers auto \
-      -metadir "$meta/$(basename "$cfg" .cfg)" -config "$(basename "$cfg")" "$(basename "$spec")") \
+      -metadir "$meta/$(basename "$dir")-$(basename "$cfg" .cfg)" -config "$(basename "$cfg")" "$(basename "$spec")") \
       >"$meta/out" 2>&1 || status=$?
+    checked=$((checked + 1))
     case "$cfg" in
       *SeededBug.cfg)
         if [ "$status" -eq 12 ]; then
@@ -70,4 +94,9 @@ for dir in "$root"/specs/*/; do
     esac
   done
 done
+
+if [ "$checked" -eq 0 ]; then
+  echo "tlc: no specs found under specs/*/" >&2
+  exit 1
+fi
 exit "$failed"
