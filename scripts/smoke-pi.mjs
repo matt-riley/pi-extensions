@@ -480,6 +480,7 @@ export default function (pi) {
     ["/pr 123", "gh pr diff 123"],
     ["/commit", "Do not push."],
     ["/ship", "push and check hosted CI"],
+    ["/why example", "Explain why example is built this way."],
     ["/test example.mjs", "test-driven-development"],
     ["/refactor example.mjs", "interface-design"],
     ["/design cache API", "cache API"],

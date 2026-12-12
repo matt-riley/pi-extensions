@@ -67,6 +67,14 @@ test("babysit drives a PR in a stated mode and never merges, rebases or trusts a
   ]);
 });
 
+test("review checks thread state; history includes closed discussions", async () => {
+  assertSentences(await prompt("pr"), [
+    "Read all pages of GitHub GraphQL `reviewThreads` and check `isResolved` and `isOutdated`.",
+    "Report missing thread data as unknown.",
+  ]);
+  assert.ok((await prompt("why")).includes("including resolved and outdated threads"));
+});
+
 test("why answers from the record, marks inference and says where the record stops", async () => {
   const text = await prompt("why");
   assertFrontmatter(text, "<path, symbol or behaviour>");
