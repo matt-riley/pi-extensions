@@ -125,3 +125,61 @@ test("find_references is deferred, read-only, validates input, and traces aliase
     t.done();
   }
 });
+
+test('code_search path "." (and other spellings of the repo root) searches the whole repo, like no path', async () => {
+  const t = setup({ "src/retry.mjs": SOURCE, "docs/notes.md": "retryDelay is documented here\n" });
+  try {
+    const noPath = await t.search({ query: "retryDelay" });
+    assert.match(noPath, /src\/retry\.mjs/);
+    assert.match(noPath, /docs\/notes\.md/);
+    for (const path of [".", "./", ".///", "././", "@.", ".\\"]) {
+      const text = await t.search({ query: "retryDelay", path });
+      assert.equal(
+        text,
+        noPath,
+        `path ${JSON.stringify(path)} should search the whole repo like no path`,
+      );
+    }
+  } finally {
+    t.done();
+  }
+});
+
+test('code_search accepts "./"-prefixed relative paths the same as the bare path', async () => {
+  const t = setup({ "src/retry.mjs": SOURCE, "docs/notes.md": "retryDelay is documented here\n" });
+  try {
+    const bare = await t.search({ query: "retryDelay", path: "src" });
+    assert.match(bare, /\[path=src\]/);
+    for (const path of ["./src", "./src/", ".//src", "src/."]) {
+      assert.equal(
+        await t.search({ query: "retryDelay", path }),
+        bare,
+        `path ${JSON.stringify(path)}`,
+      );
+    }
+  } finally {
+    t.done();
+  }
+});
+
+test('code_search still rejects "..", paths outside the root and absolute paths', async () => {
+  const t = setup({ "src/retry.mjs": SOURCE });
+  try {
+    for (const path of ["..", "../x", "./../x", "../"]) {
+      assert.match(
+        await t.search({ query: "retryDelay", path }),
+        /Rejected: "\.\." is not allowed in paths/,
+        path,
+      );
+    }
+    for (const path of ["/etc", "/"]) {
+      assert.match(
+        await t.search({ query: "retryDelay", path }),
+        /Rejected: absolute paths are not allowed/,
+        path,
+      );
+    }
+  } finally {
+    t.done();
+  }
+});
