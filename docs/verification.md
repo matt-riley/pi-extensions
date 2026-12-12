@@ -52,7 +52,7 @@ these paths:
   missing checks, failed review retrieval and mixed-head evidence, and finds an
   unresolved thread on a later page. An isolated `gh` fixture checks targeting
   and pagination arguments; this does not exercise GitHub or live CLI pagination.
-- **Plan mode:** its three tools appear on entry and disappear on exit. A real
+- **Plan mode:** its four tools appear on entry and disappear on exit. A real
   `touch smoke-blocked` tool call is denied, and the file remains absent.
 - **Subagents:** explicit opt-in and a completed scout through real child-session
   construction, with execution completion kept separate from task verification.
@@ -134,7 +134,7 @@ Any intervening edit invalidates earlier evidence for the final state.
 | Coverage and change risk | `npm run coverage`, then `crap packages/skill-select scripts --diff --coverage coverage/lcov.info` and `deadwood . --fail-on high` | Nonempty LCOV matches changed JS modules; inspect changed-function coverage, CRAP and unused-code findings. `deadwood` reports `complete:false` and exits 2 while `scripts/registration.mjs` imports an extension path from the manifest: read that as incomplete analysis, not a regression, and report tool limitations rather than scoring unmatched files as covered |
 | Host startup and fixture | `npm run smoke` starts pi RPC and its disposable local provider | All manifest extensions load in the actual host |
 | Failed-fix and measurement contracts | `npm run smoke` plus `node --test packages/diagnosis-nudge/test/checkpoint.test.mjs packages/done-gate/test/measurement.test.mjs` | Native/shell/nested mutations pause after two failed revised checks; executed checkpoint recovers; invalid evidence cannot unlock or generate a measurement report |
-| Changed behavior | Smoke attempts `touch smoke-blocked` during `/plan start`, then exits and runs a child | The three plan tools are offered inside plan mode and gone after exit; the tool is blocked, file absent, real child completes; done-gate continues once, quietly, and not for an outside-cwd write; `/until` loops to its predicate |
+| Changed behavior | Smoke attempts `touch smoke-blocked` during `/plan start`, then exits and runs a child | The four plan tools are offered inside plan mode and gone after exit; the tool is blocked, file absent, real child completes; done-gate continues once, quietly, and not for an outside-cwd write; `/until` loops to its predicate |
 | Jev question sets | Part of `npm run check`: `node --test scripts/jev-questions.test.mjs` | Every call site's questions pass the production validator against the state its caller builds; a case that silently asks nothing is itself a failure |
 | Jev decision ledger | Part of `npm run check`: `packages/typesafe/test/ledger.test.mjs` and `scripts/judge-thresholds.test.mjs` | A call appends a local `jev-decision` entry and does not store state, question text, or the API key; a drifted reported model warns once; guardrail entries export to the replay-corpus shape without the command |
 | Judgment quality, live | `node scripts/judge-live.mjs` | Exit 0 when every labelled case reached the judge; the labels are printed for a human to read, because a model's reading is a hypothesis and the wiring is what the unit tests prove |

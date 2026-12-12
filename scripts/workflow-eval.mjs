@@ -26,7 +26,7 @@ if (!process.argv.includes("--live")) {
   console.log(
     "Opt-in: node scripts/workflow-eval.mjs --live --output <directory>\n" +
       "        node scripts/workflow-eval.mjs --live --variant-a <dir> --variant-b <dir> --cases <dir> --output <directory>\n" +
-      "8 real model runs maximum, 90s/6 turns each, $2 reported-cost ceiling; reads default pi provider auth privately. See docs/workflow-evaluation.md.",
+      "8 real model runs maximum, 90s/6 turns each, $2 reported-cost ceiling; reads default pi provider auth privately. See docs/archive/workflow-evaluation.md.",
   );
   process.exit(0);
 }

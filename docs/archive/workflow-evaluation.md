@@ -1,3 +1,5 @@
+> **Archived on 11 December 2026** at Matt's request, as a historical record. The `/tmp` paths this page mentions no longer exist.
+
 # Bounded workflow outcome pilot
 
 This page records a small experiment: did adding an explicit verification-recipe
@@ -6,7 +8,7 @@ candidate took more time and tokens, so this is not evidence of an improvement.
 
 It also documents how to run a bounded follow-up and how to inspect subagent use.
 You do not need to run a pilot for ordinary development; use the
-[verification checks](verification.md) for that.
+[verification checks](../verification.md) for that.
 
 ## Recorded pilot: 2026-10-07
 

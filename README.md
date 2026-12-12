@@ -208,7 +208,7 @@ if a real request fails, the script reports that it could not judge.
 
 - [Verifying pi extensions](./docs/verification.md): what each check proves and misses.
 - [Keeping skills lean](./docs/skill-diet.md): the checklist for trimming a `SKILL.md`.
-- [Applying the Pi workflow research](./docs/research-application.md): the design decisions behind discovery, usage and workflow commands.
+- [Applying the Pi workflow research](./docs/archive/research-application.md): the design decisions behind discovery, usage and workflow commands.
 - [Pi's sandbox example and this collection](./docs/sandbox-integration.md): what would be needed for OS-level isolation; not an enabled feature.
-- [Bounded workflow outcome pilot](./docs/workflow-evaluation.md): a small recorded experiment, including its limits.
+- [Bounded workflow outcome pilot](./docs/archive/workflow-evaluation.md): a small recorded experiment, including its limits.
 - [matt-riley/lore](https://github.com/matt-riley/lore): local-first memory for the Copilot CLI and pi, installed separately.
