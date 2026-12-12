@@ -34,13 +34,14 @@ test("open-pr opens a ready PR on a green head without building the body in a sh
 });
 
 test("commit, ship and open-pr keep non-overlapping boundaries", async () => {
-  assertSentences(await prompt("commit"), [
-    "This is the fast path: it does not run the full verification or check hosted CI.",
-    "Use `/ship` when you also want verification and hosted CI checks, and `/open-pr` to open a pull request.",
+  const commit = await prompt("commit");
+  assertSentences(commit, [
+    "Commit only the changes authorised for this task. Do not push.",
+    "Leave unrelated changes intact, including staged hunks.",
   ]);
+  assert.doesNotMatch(commit, /git push/);
   assertSentences(await prompt("ship"), [
-    "This is the full path: verification, atomic commits, push, and hosted CI.",
-    "`/commit` skips verification and CI; `/open-pr` opens a ready PR once the branch is committed and green.",
+    "Verify the authorised changes, commit any remaining work, push and check hosted CI.",
   ]);
   assertSentences(await prompt("open-pr"), [
     "This starts from an already-committed branch.",

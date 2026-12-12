@@ -478,6 +478,8 @@ export default function (pi) {
     ["/skill:interface-design", "# Interface design"],
     ["/review", "implementation-review"],
     ["/pr 123", "gh pr diff 123"],
+    ["/commit", "Do not push."],
+    ["/ship", "push and check hosted CI"],
     ["/test example.mjs", "test-driven-development"],
     ["/refactor example.mjs", "interface-design"],
     ["/design cache API", "cache API"],
