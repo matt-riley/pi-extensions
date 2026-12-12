@@ -76,14 +76,29 @@ test("every tool declares annotations and only rare tools are deferred", async (
     failed.map((result) => `${result.name}: ${result.detail}`),
     [],
   );
-  assert.equal(tools.length, EXPECTED.size, tools.map((tool) => tool.name).join(", "));
-  assert.deepEqual([...OWNED_TOOL_NAMES].sort(), [...EXPECTED.keys()].sort());
+  assert.equal(
+    tools.length,
+    EXPECTED.size,
+    `every registered tool needs an EXPECTED entry here; registered: ${tools.map((tool) => tool.name).join(", ")}`,
+  );
+  assert.deepEqual(
+    [...OWNED_TOOL_NAMES].sort(),
+    [...EXPECTED.keys()].sort(),
+    "OWNED_TOOL_NAMES in shared/tool-annotations.mjs must list exactly the tools in EXPECTED here",
+  );
 
   const seen = new Set();
   for (const tool of tools) {
     const expected = EXPECTED.get(tool.name);
-    assert.ok(expected, `${tool.name} is missing annotations coverage`);
-    assert.equal(typeof tool.annotations?.readOnlyHint, "boolean", tool.name);
+    assert.ok(
+      expected,
+      `${tool.name} is missing annotations coverage — add it to EXPECTED here and to OWNED_TOOL_NAMES in shared/tool-annotations.mjs`,
+    );
+    assert.equal(
+      typeof tool.annotations?.readOnlyHint,
+      "boolean",
+      `${tool.name} must declare annotations in pi.registerTool(...)`,
+    );
     assert.equal(typeof tool.annotations?.destructiveHint, "boolean", tool.name);
     assert.equal(typeof tool.annotations?.openWorldHint, "boolean", tool.name);
     assert.deepEqual(tool.annotations, expected.annotations, tool.name);
