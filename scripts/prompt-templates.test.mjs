@@ -85,6 +85,7 @@ test("why answers from the record, marks inference and says where the record sto
   const text = await prompt("why");
   assertFrontmatter(text, "<path, symbol or behaviour>");
   assertSentences(text, [
+    "gh pr view <n> --json body,comments,reviews",
     "Explain why $@ is built this way. Answer from the record, not from the code.",
     "Quote what the authors wrote with its source (commit, PR number).",
     "Mark every inference of your own as an inference.",
