@@ -34,13 +34,20 @@ test("open-pr opens a ready PR on a green head without building the body in a sh
 });
 
 test("commit, ship and open-pr keep non-overlapping boundaries", async () => {
-  assertSentences(await prompt("commit"), [
-    "This is the fast path: it does not run the full verification or check hosted CI.",
-    "Use `/ship` when you also want verification and hosted CI checks, and `/open-pr` to open a pull request.",
+  const commit = await prompt("commit");
+  assertSentences(commit, [
+    "Commit only the changes authorised for this task. Do not push.",
+    "Leave unrelated changes intact, including staged hunks.",
   ]);
-  assertSentences(await prompt("ship"), [
-    "This is the full path: verification, atomic commits, push, and hosted CI.",
-    "`/commit` skips verification and CI; `/open-pr` opens a ready PR once the branch is committed and green.",
+  assert.doesNotMatch(commit, /git push/);
+  const ship = await prompt("ship");
+  for (const text of [commit, ship]) {
+    assertSentences(text, [
+      "If `git diff --cached` includes unrelated changes, stop and ask before staging or committing.",
+    ]);
+  }
+  assertSentences(ship, [
+    "Verify the authorised changes, commit any remaining work, push and check hosted CI.",
   ]);
   assertSentences(await prompt("open-pr"), [
     "This starts from an already-committed branch.",
@@ -66,10 +73,19 @@ test("babysit drives a PR in a stated mode and never merges, rebases or trusts a
   ]);
 });
 
+test("review checks thread state; history includes closed discussions", async () => {
+  assertSentences(await prompt("pr"), [
+    "Read all pages of GitHub GraphQL `reviewThreads` and check `isResolved` and `isOutdated`.",
+    "Report missing thread data as unknown.",
+  ]);
+  assert.ok((await prompt("why")).includes("including resolved and outdated threads"));
+});
+
 test("why answers from the record, marks inference and says where the record stops", async () => {
   const text = await prompt("why");
   assertFrontmatter(text, "<path, symbol or behaviour>");
   assertSentences(text, [
+    "gh pr view <n> --json body,comments,reviews",
     "Explain why $@ is built this way. Answer from the record, not from the code.",
     "Quote what the authors wrote with its source (commit, PR number).",
     "Mark every inference of your own as an inference.",

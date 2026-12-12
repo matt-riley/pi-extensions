@@ -1,15 +1,11 @@
 ---
-description: Commit changes as atomic Conventional Commits and push
+description: Commit this task locally without pushing
 argument-hint: "[message]"
 ---
-Commit the working tree as one or more atomic Conventional Commits, then push. Run the commits; do not print examples. This is the fast path: it does not run the full verification or check hosted CI. Use `/ship` when you also want verification and hosted CI checks, and `/open-pr` to open a pull request.
+Commit only the changes authorised for this task. Do not push. Use `/ship` for verification, push and hosted CI.
 
-1. If `git status --short` is empty, say "nothing to commit" and stop.
-2. Inspect the whole tree (`git status --short`, `git diff`, `git diff --cached`). Group unrelated changes into separate commits, one logical change per commit. A fix and a refactor of the same file become two commits, not one.
-3. Order commits by dependency: a change another change builds on comes first. Source changes rank above tests, docs, and config, so the headline change is the first commit. Exclude lockfiles and generated files from the grouping decision.
-4. Commit each group on its own: `git add` only the specific paths for that change (never `git add -A`), then `git commit -m` with `type(scope): subject` (imperative, lowercase, no trailing period); a short body only when the diff needs explanation. If the user supplied text, use it as the subject (or subject + body) of the headline commit.
-5. Push once when every commit is made: `git push` to origin (current branch, or main).
+Inspect `git status --short`, `git diff` and `git diff --cached`. Leave unrelated changes intact, including staged hunks. If `git diff --cached` includes unrelated changes, stop and ask before staging or committing. If nothing is in scope, say "nothing to commit" and stop.
 
-Report each commit hash with a one-line summary, the branch, and the push result.
+Stage specific paths or hunks, never `git add -A`. Make one Conventional Commit per logical change, in dependency order. Use `type(scope): subject` (imperative, lowercase, no trailing period). Use the supplied message for the main change if given: $@
 
-$@
+Report the branch and each local commit's hash and subject.
