@@ -40,7 +40,13 @@ test("commit, ship and open-pr keep non-overlapping boundaries", async () => {
     "Leave unrelated changes intact, including staged hunks.",
   ]);
   assert.doesNotMatch(commit, /git push/);
-  assertSentences(await prompt("ship"), [
+  const ship = await prompt("ship");
+  for (const text of [commit, ship]) {
+    assertSentences(text, [
+      "If `git diff --cached` includes unrelated changes, stop and ask before staging or committing.",
+    ]);
+  }
+  assertSentences(ship, [
     "Verify the authorised changes, commit any remaining work, push and check hosted CI.",
   ]);
   assertSentences(await prompt("open-pr"), [
