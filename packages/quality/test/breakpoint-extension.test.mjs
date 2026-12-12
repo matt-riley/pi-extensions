@@ -69,9 +69,14 @@ test("quality extension: off by default, a code-changing run sends no suggestion
 });
 
 test("quality extension: on, a changed tree with no TypeSafe key fails open without a suggestion", async () => {
-  process.env.PI_QUALITY_BREAKPOINT = "1";
-  const key = process.env.TYPESAFE_API_KEY;
-  delete process.env.TYPESAFE_API_KEY;
+  const env = process.env;
+  process.env = {
+    ...env,
+    PI_QUALITY_BREAKPOINT: "1",
+    TYPESAFE_API_KEY: "",
+    LORE_TYPESAFE_API_KEY: "",
+    LORE_CONFIG: join(repo, "absent.json"),
+  };
   try {
     const h = setup();
     await h.emit("input", { text: "add c", source: "interactive" });
@@ -85,8 +90,9 @@ test("quality extension: on, a changed tree with no TypeSafe key fails open with
     assert.equal(h.ledger.length, 1);
     assert.equal(h.ledger[0].customType, "jev-decision");
     assert.equal(h.ledger[0].data.feature, "quality-breakpoint");
+    assert.notEqual(h.ledger[0].data.outcome, "ok");
   } finally {
-    if (key !== undefined) process.env.TYPESAFE_API_KEY = key;
+    process.env = env;
   }
 });
 

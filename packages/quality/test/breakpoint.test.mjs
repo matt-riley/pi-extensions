@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { devNull } from "node:os";
 import { askSystemOne } from "../../../shared/systemone.mjs";
 import { bindSystemOne } from "../../../shared/systemone-session.mjs";
 import { test } from "node:test";
@@ -283,7 +284,7 @@ test("a missing TypeSafe key fails open and is recorded as a failed ledger entry
       messages: done,
       snapshot,
       env: ON,
-      ask: (request) => askSystemOne({ ...request, env: {} }),
+      ask: (request) => askSystemOne({ ...request, env: { LORE_CONFIG: devNull } }),
     }),
   );
   const result = await handlers.get("agent_end")({}, {});
