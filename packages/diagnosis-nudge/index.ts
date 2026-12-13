@@ -25,7 +25,14 @@ import { messageText } from "../../shared/message-text.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { resolveApiKey } from "../../shared/systemone-config.mjs";
 import { appendNudge, createNudgeState, observeToolResult, resetNudgeState } from "./nudge.mjs";
-import { judgeFailure, memoKeyFor, shouldTriage, triageText } from "./triage.mjs";
+import {
+  isTriageEcho,
+  judgeFailure,
+  memoKeyFor,
+  rememberTriage,
+  shouldTriage,
+  triageText,
+} from "./triage.mjs";
 
 const TRIAGE_ENV = "PI_DIAGNOSIS_TRIAGE";
 
@@ -89,7 +96,8 @@ export default function piDiagnosisNudgeExtension(pi: ExtensionAPI) {
       parts.push(outcome.stallText);
     }
 
-    if (isError && triageEnabled()) {
+    let triaged = false;
+    if (isError && triageEnabled() && !isTriageEcho(state, event)) {
       const output = messageText(event?.content);
       const key = memoKeyFor({ toolName: event?.toolName, output });
       if (shouldTriage(state, key)) {
@@ -104,6 +112,7 @@ export default function piDiagnosisNudgeExtension(pi: ExtensionAPI) {
           // The class goes first: it decides whether the next action is a
           // retry at all, which the diagnosis nudge assumes.
           parts.unshift(line);
+          triaged = true;
         }
       }
     }
@@ -111,6 +120,8 @@ export default function piDiagnosisNudgeExtension(pi: ExtensionAPI) {
     const factLine = await envFacts.onToolResult(event, ctx);
     if (factLine) parts.push(factLine);
     if (parts.length === 0) return;
-    return { content: appendNudge(event?.content, parts.join("\n")) };
+    const content = appendNudge(event?.content, parts.join("\n"));
+    if (triaged) rememberTriage(state, event, messageText(content, "\n"));
+    return { content };
   });
 }

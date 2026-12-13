@@ -7,6 +7,7 @@
 //
 // Plain .mjs so node --test covers the mapping without a TS loader.
 
+import { createHash } from "node:crypto";
 import { askSystemOne } from "../../shared/systemone.mjs";
 import { usableNumber } from "../../shared/systemone.mjs";
 import { failureLine } from "../../shared/failure-line.mjs";
@@ -117,6 +118,29 @@ export function triageText(
 /** The key a repeated failure shares: what the question sees, not the whole log. */
 export function memoKeyFor({ toolName, output } = {}) {
   return `${toolName ?? "unknown"}\u0000${excerpt(output)}`;
+}
+
+// Codemode rethrows nested errors, including the advice we just appended.
+// Remember the exact echo, not a marker arbitrary tool output could imitate.
+function echoKey(id, text) {
+  return `echo:${id}:${createHash("sha256").update(text).digest("hex")}`;
+}
+
+export function rememberTriage(state, event, output) {
+  if (!event.toolCallId?.endsWith("/1")) return;
+  const echo = `Script error:\nError: ${output}\n\nTool calls made before the failure (they are not undone): ${event.toolName} (error)`;
+  state.seen.add(echoKey(event.toolCallId, echo));
+}
+
+export function isTriageEcho(state, event) {
+  if (event.toolName !== "codemode" || !Array.isArray(event.content) || event.content.length !== 2)
+    return false;
+  const [header, body] = event.content;
+  return (
+    /^Script failed\nWall time \d+\.\d+ seconds\nOutput:\n$/.test(header?.text) &&
+    typeof body?.text === "string" &&
+    state.seen.has(echoKey(`${event.toolCallId}/1`, body.text))
+  );
 }
 
 /** Spend a judgment on this failure? Once per distinct failure, up to a cap. */
