@@ -42,6 +42,16 @@ test("tiebreakEnabled is on by default with a key and off on request", () => {
   assert.equal(tiebreakEnabled({ [TIEBREAK_ENV]: "off", TYPESAFE_API_KEY: "k" }), false);
 });
 
+test("an exact skill name stays local but a task mentioning it still uses Jev", async () => {
+  const { ask, calls } = fakeAsk({ cloudflare: 1 });
+  const out = await selectSkills({ skills: LIBRARY, query: "  Web-Perf  ", env: ENV, ask });
+  assert.equal(calls.length, 0);
+  assert.equal(out.matches[0].name, "web-perf");
+  const task = await selectSkills({ skills: LIBRARY, query: "web-perf on Workers", env: ENV, ask });
+  assert.equal(calls.length, 1);
+  assert.equal(task.matches[0].name, "cloudflare");
+});
+
 test("a small library is shown whole, including skills lexical ranking cannot see", async () => {
   const { ask, calls } = fakeAsk({
     "git-signing-troubleshoot": 0.9,
@@ -108,7 +118,12 @@ test("without a distribution the chosen option still wins", async () => {
 
 test("no call when disabled or browsing; lexical order is returned", async () => {
   const { ask, calls } = fakeAsk({ cloudflare: 1 });
-  const off = await selectSkills({ skills: LIBRARY, query: "cloudflare", env: NO_KEY_ENV, ask });
+  const off = await selectSkills({
+    skills: LIBRARY,
+    query: "cloudflare workers",
+    env: NO_KEY_ENV,
+    ask,
+  });
   const browse = await selectSkills({ skills: LIBRARY, query: "  ", env: ENV, ask });
   assert.equal(calls.length, 0);
   assert.equal(off.reason, "disabled");
@@ -119,7 +134,7 @@ test("no call when disabled or browsing; lexical order is returned", async () =>
 test("fails open on provider errors and unusable answers", async () => {
   const boom = await selectSkills({
     skills: LIBRARY,
-    query: "cloudflare",
+    query: "cloudflare workers",
     env: ENV,
     ask: async () => {
       throw new Error("503");
@@ -131,7 +146,7 @@ test("fails open on provider errors and unusable answers", async () => {
 
   const junk = await selectSkills({
     skills: LIBRARY,
-    query: "cloudflare",
+    query: "cloudflare workers",
     env: ENV,
     ask: async () => ({ answers: { best: { type: "noul", noul: 0.5 } } }),
   });
