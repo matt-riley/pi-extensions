@@ -214,8 +214,9 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
 
   pi.on("tool_call", async (event, ctx) => {
     if (
-      !["bash", "terminal_start"].includes(event.toolName) ||
-      !(isVerifyCommand(event.input?.command) || isRemoteVerifyCommand(event.input?.command))
+      event.toolName !== "watch_pr" &&
+      (!["bash", "terminal_start"].includes(event.toolName) ||
+        !(isVerifyCommand(event.input?.command) || isRemoteVerifyCommand(event.input?.command)))
     )
       return;
     const epoch = generation;
@@ -264,6 +265,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
       before: check?.before,
       after,
       content: event.content,
+      details: event.details,
       toolName: event?.toolName,
       input: event?.input,
       isError: event?.isError,
@@ -315,6 +317,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
             claim: lastClaim,
             runs: state.runs ?? [],
             edited: state.edited.size > 0,
+            remoteVerificationSeen: state.remoteVerificationSeen,
           })
         : null;
     if (!needsVerify && !checkRemote && !gap) {

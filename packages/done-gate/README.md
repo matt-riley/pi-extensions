@@ -50,7 +50,13 @@ last edit is a verification run, so the gate does not fire again. Run them
 separately: `go test ./pkg/foo && golangci-lint run ./pkg/foo` is still one
 compound shell, and those do not count.
 Redirecting a check's output (`npm run check 2>&1`, `> log 2>&1`) does not make it compound. A pipe
-(`| tail`) or a chain (`; echo done`, `|| true`) does, because it can hide the check's exit status.
+(`| tail`) or a chain (`; echo done`, `|| true`) usually does, because it can hide the check's exit status.
+
+One exception is a fail-fast batch like
+`set -eo pipefail; npm run check 2>&1 | tail -25; npm run smoke`.
+Only `run check`, `run verify` and `run smoke` scripts with optional stderr merging
+and positive tail limits qualify. This also applies to background jobs: the gate
+needs a completed, untouched job read on the same revision, not a launch receipt.
 
 **Repository guidance wins.** Read `.pi/verify/SKILL.md` when it is a readable regular file. If `.pi/verify` itself is an executable regular file, the reminder suggests running it. An unusable entry, including an empty directory, falls back to scoped checks.
 
@@ -241,8 +247,9 @@ Passing local tests does not prove that CI passed. The optional claim check
 looks for this distinction too: a closing message saying "CI is green" needs
 recorded evidence from that runner.
 
-- **Remote evidence** requires a standalone successful
+- **Remote evidence** requires a complete `watch_pr` snapshot or a standalone successful
   `gh pr view <pr> --json headRefOid,statusCheckRollup` (optionally through RTK).
+  A PR can be ready to merge with skipped or neutral checks, but those aren't passes.
   The JSON must have a nonempty rollup, every check must be successful, and
   `headRefOid` must equal local HEAD on an unchanged, clean tree. Missing,
   pending, skipped, neutral, failed, truncated or unrelated results do not pass.
@@ -288,7 +295,7 @@ unread.
   `golangci-lint`, `stylua --check` or `selene` (optionally via `npx`, `bunx`,
   `uv run`, `python -m`, …).
   Recognized standalone checks support an outer `rtk` prefix and environment
-  assignments. Compound shells/pipelines/background jobs and listing/dry-run
+  assignments. Except for the fail-fast batches above, compound shells/pipelines and listing/dry-run
   flags are conservatively not accepted: run the check as its own bash call,
   rather than `cd x && npm test`, `false && npm test` or `npm test || true`.
   A started check is `attempted`; only explicit host success and equal known

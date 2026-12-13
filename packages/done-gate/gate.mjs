@@ -10,6 +10,8 @@
 // longer carries is dropped before the nudge is built.
 
 import { repoRelativePath } from "../../shared/paths.mjs";
+import { messageText } from "../../shared/message-text.mjs";
+import { ciEvidence } from "../../shared/ci-evidence.mjs";
 import { CMD_START, RUNNER, standalone, isVerifyCommand } from "../../shared/check-command.mjs";
 import { logText } from "./evidence.mjs";
 
@@ -109,8 +111,8 @@ export function isRemoteVerifyCommand(command) {
 
 /** A started check is attempted, not evidence of a pass. */
 export function observeToolStart(state, { toolName, input } = {}) {
-  if (toolName !== "bash" && toolName !== "terminal_start") return;
-  if (isRemoteVerifyCommand(input?.command)) {
+  if (toolName !== "watch_pr" && toolName !== "bash" && toolName !== "terminal_start") return;
+  if (toolName === "watch_pr" || isRemoteVerifyCommand(input?.command)) {
     state.remoteVerificationStatus = "attempted";
     state.remoteVerificationSeen = false;
     state.remoteVerificationRevision = null;
@@ -132,7 +134,7 @@ export function observeToolStart(state, { toolName, input } = {}) {
  */
 export function observeToolResult(
   state,
-  { toolName, input, isError, cwd, before, after, content, coverage } = {},
+  { toolName, input, isError, cwd, before, after, content, details, coverage } = {},
 ) {
   if (EDIT_TOOLS.has(toolName)) {
     const raw = typeof input?.path === "string" ? input.path : undefined;
@@ -148,46 +150,24 @@ export function observeToolResult(
     }
     return;
   }
-  if (toolName === "bash" && isRemoteVerifyCommand(input?.command)) {
+  if (toolName === "watch_pr" || (toolName === "bash" && isRemoteVerifyCommand(input?.command))) {
     let status = "unknown";
     if (isError === true) status = "failed";
     else if (isError === false && sameRevision(before, after) && after.clean === true) {
-      // A rollup must include the tested SHA. A list command's exit status
-      // and human-readable logs cannot establish CI success for this revision.
-      try {
-        const data = JSON.parse(
-          (content ?? [])
-            .filter((part) => part.type === "text")
-            .map((part) => part.text)
-            .join("\n"),
-        );
-        const checks = data.statusCheckRollup;
-        if (
-          /\bgh\s+pr\s+view\b/.test(input.command) &&
-          data.headRefOid === after.head &&
-          Array.isArray(checks) &&
-          checks.length
-        ) {
-          if (
-            checks.every(
-              (check) =>
-                check.state === "SUCCESS" ||
-                (check.status === "COMPLETED" && check.conclusion === "SUCCESS"),
-            )
-          )
-            status = "passed";
-          else if (
-            checks.some(
-              (check) =>
-                ["FAILURE", "ERROR"].includes(check.state) ||
-                ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"].includes(check.conclusion),
-            )
-          )
-            status = "failed";
+      let ci = toolName === "watch_pr" ? details?.ci : undefined;
+      if (toolName === "bash" && /\bgh\s+pr\s+view\b/.test(input.command)) {
+        try {
+          ci = ciEvidence(JSON.parse(messageText(content, "\n")));
+        } catch {
+          /* Missing/truncated/unstructured output stays unknown. */
         }
-      } catch {
-        /* Missing/truncated/unstructured output stays unknown. */
       }
+      if (
+        ci?.headRefOid &&
+        ci.headRefOid === after.head &&
+        ["passed", "failed"].includes(ci.status)
+      )
+        status = ci.status;
     }
     state.remoteVerificationStatus = status;
     state.remoteVerificationSeen = status === "passed";

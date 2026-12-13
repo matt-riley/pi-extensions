@@ -12,6 +12,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { OPEN_READ } from "../../shared/tool-annotations.mjs";
+import { ciEvidence } from "../../shared/ci-evidence.mjs";
 import { latestVerdict, prPatchId, verifiedLine } from "../../shared/verdict.mjs";
 
 import { assess, diagnosticReader, explainFailure, fetchSnapshot } from "./pr.mjs";
@@ -94,7 +95,10 @@ export default function piWatchPrExtension(pi: ExtensionAPI) {
           const recorded = latestVerdict(ctx?.sessionManager?.getBranch?.());
           const current = recorded ? await prPatchId(cwd, snap.pr) : null;
           lines.push(verifiedLine(recorded, current));
-          return { content: [{ type: "text", text: `${verdict}\n${lines.join("\n")}` }] };
+          return {
+            content: [{ type: "text", text: `${verdict}\n${lines.join("\n")}` }],
+            details: { ci: snap.note ? undefined : ciEvidence(snap.pr) },
+          };
         }
         await sleep(POLL_MS, signal);
       }

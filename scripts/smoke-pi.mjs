@@ -622,6 +622,11 @@ export default function (pi) {
     const output = ended.result.content.map((part) => part.text ?? "").join("\n");
     assert.equal(output.split("\n")[0], verdict, output);
     assert.match(output, /head aaaaaaaa/);
+    if (verdict === "ready") {
+      assert.deepEqual(ended.result.details.ci, { headRefOid: pr.headRefOid, status: "passed" });
+    } else {
+      assert.notEqual(ended.result.details?.ci?.status, "passed");
+    }
     assert.match(output, /\nverified: no verdict recorded$/, "no verifier has run yet");
     if (verdict === "needs-action") {
       assert.match(output, /later-page\.ts/);
@@ -1004,6 +1009,32 @@ export default function (pi) {
   assert.match(JSON.stringify(gated), /read `\.pi\/verify\/SKILL\.md`/i);
   assert.doesNotMatch(JSON.stringify(gated), /run `\.pi\/verify`/);
   console.log("ok: done-gate continues once after an unverified edit and points to the guide");
+  // Replay the fail-fast batch through nested terminal tools, not just the gate's test harness.
+  await writeFile(
+    path.join(cwd, "package.json"),
+    JSON.stringify({
+      scripts: {
+        check: "node --check checked.js",
+        verify: "node --check checked.js",
+        smoke: "node --check checked.js",
+      },
+    }),
+  );
+  scripted = [
+    { name: "write", arguments: { path: "checked.js", content: "const checked = true;\n" } },
+    codeTool(
+      'const job = await tools.terminal_start({command:"set -eo pipefail; npm run check 2>&1 |tail -25; npm run verify 2>&1 |tail -6; npm run smoke 2>&1 |tail -9",notify:false});' +
+        "text(await tools.terminal_read({id:job.id,wait_seconds:10}));",
+    ),
+  ];
+  const checked = await prompt("SMOKE_BATCH: write the fixture and run the checks.");
+  const read = checked.find(
+    (event) => event.type === "tool_execution_end" && event.toolName === "terminal_read",
+  );
+  assert.equal(read?.result.details.job.exit_code, 0);
+  assert.doesNotMatch(JSON.stringify(checked), /Done check:/);
+  console.log("ok: done-gate accepts completed fail-fast checks via terminal_read");
+  scripted = undefined;
   phase = "outside";
   before = requests;
   const outside = await prompt("SMOKE_OUTSIDE: write a file outside the workspace, then stop.");

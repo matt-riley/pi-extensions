@@ -1,6 +1,6 @@
 import { hasCommandSubstitution, splitSegments } from "./shell-parse.mjs";
 
-// Only standalone commands have an exit status attributable to the check.
+// Normally only standalone commands have an exit status attributable to the check.
 // A compound shell can skip a check or hide its failure behind a later success.
 export const CMD_START = String.raw`^(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:rtk\s+)?`;
 export const RUNNER = String.raw`(?:(?:npx|bunx|pnpm\s+exec|pnpm\s+dlx|uv\s+run|python3?\s+-m)\s+)?`;
@@ -28,10 +28,21 @@ const VERIFY_COMMANDS = [
   String.raw`${RUNNER}selene\b`,
 ].map((body) => new RegExp(CMD_START + body));
 
+// A failed script must stop the batch (-e), even behind tail (pipefail).
+// Only whole-repo gates: don't turn lint or a scoped test into a full run.
+const REPO_GATE =
+  /^(?:npm|pnpm|yarn|bun) run (?:check|verify|smoke)(?: 2>&1)?(?: *\| *tail +(?:-n +|-)[1-9]\d*)?$/;
+
 /** True when a bash command runs the repo's checks (tests, typecheck, lint, .pi/verify). */
 export function isVerifyCommand(command) {
   if (typeof command !== "string") {
     return false;
+  }
+  const text = command.trim();
+  const prefix = "set -eo pipefail;";
+  if (text.startsWith(prefix)) {
+    const batch = text.slice(prefix.length).replace(/;$/, "");
+    return batch.split(";").every((part) => REPO_GATE.test(part.trim()));
   }
   return (
     standalone(command) &&

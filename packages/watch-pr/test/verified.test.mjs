@@ -170,6 +170,7 @@ test("watch_pr adds a verified line outside its verdict, and catches an amended 
       cwd,
       sessionManager: { getBranch: () => branch },
     });
+    assert.deepEqual(result.details?.ci, { headRefOid: head, status: "passed" });
     return result.content[0].text.split("\n");
   }
 

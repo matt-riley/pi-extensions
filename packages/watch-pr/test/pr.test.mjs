@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assess, checkOutcome, explainFailure, fetchSnapshot } from "../pr.mjs";
+import { checkOutcome, ciEvidence } from "../../../shared/ci-evidence.mjs";
+import { assess, explainFailure, fetchSnapshot } from "../pr.mjs";
 
 const pr = (over = {}) => ({
   number: 7,
@@ -39,10 +40,9 @@ test("skipped and neutral checks are nonblocking but never counted as passes", (
     [["NEUTRAL"], "0 passed, 0 skipped, 1 neutral"],
     [["SUCCESS", "SKIPPED", "NEUTRAL"], "1 passed, 1 skipped, 1 neutral"],
   ]) {
-    const out = assess({
-      pr: pr({ statusCheckRollup: conclusions.map((c) => run(c, "COMPLETED", c)) }),
-      threads: [],
-    });
+    const snapshot = pr({ statusCheckRollup: conclusions.map((c) => run(c, "COMPLETED", c)) });
+    const out = assess({ pr: snapshot, threads: [] });
+    assert.equal(ciEvidence(snapshot).status, "unknown");
     assert.equal(out.verdict, "ready");
     assert.ok(
       out.lines.some((line) => line.startsWith("checks: " + summary)),
