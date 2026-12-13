@@ -638,6 +638,21 @@ const largeEntries = (count) =>
     project(`e${i}`, [user(`work ${i} ${"x".repeat(5700)}`)]),
   );
 
+test("planBoundary: hidden Lore costs tokens but neither fills the segment cap nor makes a handoff alone", () => {
+  const content = "x".repeat(18000);
+  const lore = project("memory", [{ role: "custom", customType: "lore", display: false, content }]);
+  const recent = project("recent", [user("keep me")]);
+  assert.equal(planBoundary({ entries: [lore, recent], keepRecentTokens: 1 }), null);
+
+  const work = Array.from({ length: 400 }, (_, i) => project("work" + i, [user("work")]));
+  const plan = planBoundary({ entries: [lore, ...work, recent], keepRecentTokens: 1 });
+  assert.equal(plan.firstKeptEntryId, "recent");
+  assert.equal(
+    plan.summarizedTokens,
+    estimateTokens(content) + work.length * estimateTokens("work"),
+  );
+});
+
 test("planBoundary: the kept span never starts at a tool result", () => {
   const entries = largeEntries(30);
   // A huge tool result sits just inside the budget boundary: the cut must land

@@ -820,7 +820,7 @@ export function planBoundary({ entries, keepRecentTokens = DEFAULT_KEEP_RECENT }
     .filter((entry) => entry?.sourceEntry?.type !== "compaction")
     .flatMap((entry) => (entry?.messages ?? []).filter((message) => message?.role !== "system"));
   const firstKeptEntryId = entries[cutIndex]?.sourceEntry?.id;
-  if (messages.length === 0 || typeof firstKeptEntryId !== "string") return null;
+  if (!messages.some(segmentText) || typeof firstKeptEntryId !== "string") return null;
 
   return {
     firstKeptEntryId,
