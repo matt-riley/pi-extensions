@@ -111,7 +111,7 @@ const SUCCESS_WORD =
 export function couldClaimRemote(claim) {
   const text = String(claim ?? "");
   if (!text.trim()) return false;
-  for (const sentence of text.split(/[.!?\n]+/)) {
+  for (const sentence of text.split(/[.!?]+(?=\s|$)|\n/)) {
     if (REMOTE_WORD.test(sentence) && SUCCESS_WORD.test(sentence)) return true;
   }
   return false;
@@ -119,10 +119,35 @@ export function couldClaimRemote(claim) {
 
 /** An earlier rollup backs explicitly attributed PR results, not CI on an equivalent commit. */
 export function remoteEvidenceForClaim(state, claim) {
+  // Keep URLs intact. A merge column identifies the delivery, not the runner SHA.
+  const lines = String(claim ?? "").split("\n");
+  const linked = lines.filter((line) => line.includes("/pull/") && couldClaimRemote(line));
+  if (linked.length) {
+    const rest = lines.filter((line) => !linked.includes(line)).join(" ");
+    if (couldClaimRemote(rest)) return false;
+    return linked.every((line) => {
+      const row =
+        /^\|\s*\[([\w.-]+) #(\d+)\]\((https:\/\/[^\s)]+\/pull\/\d+)\)\s*\|\s*\[\[Passed on CI (\d+)\/(\d+)\]\]\s*\|\s*`([a-f0-9]{7,40})`\s*\|$/i.exec(
+          line.trim(),
+        );
+      if (!row) return false;
+      const [, label, number, url, passed, total, merge] = row;
+      const repo = url.split("/").at(-3).toLowerCase();
+      if (repo !== label.toLowerCase() && !repo.startsWith(label.toLowerCase() + "-")) return false;
+      const result = state.mergedChecks?.get(url);
+      return (
+        result &&
+        String(result.number) === number &&
+        passed === total &&
+        String(result.checks) === total &&
+        result.merge.startsWith(merge)
+      );
+    });
+  }
   const remote = state.remoteVerificationRevision;
   if (!remote?.pr) return state.remoteVerificationSeen;
   const assertions = String(claim ?? "")
-    .split(/[.!?;\n]+/)
+    .split(/[.!?]+(?=\s|$)|[;\n]/)
     .filter(couldClaimRemote);
   if (!assertions.length) return state.remoteVerificationSeen;
   return assertions.every((sentence) => {

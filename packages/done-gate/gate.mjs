@@ -93,6 +93,7 @@ export function createGateState() {
     verificationRevision: null,
     remoteVerificationStatus: "unknown",
     remoteVerificationRevision: null,
+    mergedChecks: new Map(),
     nudged: false,
     verificationSeen: false,
     // Paths reached by successful checks on verificationRevision.
@@ -163,6 +164,9 @@ function checkRunEvidence(command, payload) {
 export function observeToolStart(state, { toolName, input } = {}) {
   if (toolName !== "watch_pr" && toolName !== "bash" && toolName !== "terminal_start") return;
   if (toolName === "watch_pr" || isRemoteVerifyCommand(input?.command)) {
+    // A numeric/default target cannot identify a repository until it returns.
+    if (toolName === "watch_pr") state.mergedChecks.delete(input?.pr);
+    else state.mergedChecks.clear();
     state.remoteVerificationStatus = "attempted";
     state.remoteVerificationSeen = false;
     state.remoteVerificationRevision = null;
@@ -200,6 +204,23 @@ export function observeToolResult(
   }
   if (toolName === "watch_pr" || (toolName === "bash" && isRemoteVerifyCommand(input?.command))) {
     let status = "unknown";
+    // A merged PR is a separate historical fact, never evidence for local HEAD.
+    if (toolName === "watch_pr") {
+      if (!details?.url || isError !== false) state.mergedChecks.clear();
+      else if (
+        details.state === "MERGED" &&
+        details.ci?.status === "passed" &&
+        details.ci.headRefOid &&
+        details.merge &&
+        details.checks > 0
+      ) {
+        state.mergedChecks.set(details.url, {
+          number: details.pr,
+          merge: details.merge,
+          checks: details.checks,
+        });
+      } else state.mergedChecks.delete(details.url);
+    }
     let pr = toolName === "watch_pr" ? { number: details?.pr } : null;
     if (isError === true) status = "failed";
     else if (
