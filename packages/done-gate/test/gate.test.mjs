@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import { isVerifyCommand } from "../../../shared/check-command.mjs";
+import { remoteEvidenceForClaim } from "../claim.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -86,6 +87,13 @@ test("a successful selene run after the edit counts as verification", () => {
 test("fail-fast batches require a real check and positive tail limits", () => {
   const prefix = "set -eo pipefail;";
   assert.equal(isVerifyCommand(prefix), false);
+  const probe = "git diff HEAD |git hash-object --stdin";
+  assert.equal(
+    isVerifyCommand(prefix + " git rev-parse HEAD; npm run check 2>&1 |tail -22; " + probe),
+    true,
+  );
+  assert.equal(isVerifyCommand(prefix + " git rev-parse HEAD; " + probe), false);
+  assert.equal(isVerifyCommand(prefix + " npm run check || true; " + probe), false);
   assert.equal(isVerifyCommand(prefix + " npm run check;;"), false);
   for (const limit of ["-0", "-n 0", "-00"]) {
     assert.equal(isVerifyCommand(prefix + " npm run check | tail " + limit), false, limit);
@@ -389,6 +397,92 @@ test("revision changes, unknown identity and failed later checks invalidate earl
   observeToolResult(state, { ...bash("npm test"), isError: true });
   assert.equal(state.verificationSeen, false);
   assert.deepEqual([...state.dirty], ["src/a.ts"]);
+});
+
+const checked = { ...revision, head: "30c595a", tree: "same-tree" };
+const squash = { ...checked, head: "d61271c", fingerprint: "different" };
+const prRead = {
+  ...bash("gh pr view 42 --json headRefOid,statusCheckRollup"),
+  before: checked,
+  after: checked,
+  content: [
+    {
+      type: "text",
+      text: JSON.stringify({ headRefOid: checked.head, statusCheckRollup: [{ state: "SUCCESS" }] }),
+    },
+  ],
+};
+
+test("a clean squash keeps the PR rollup for PR claims only, never as CI on main", () => {
+  const state = createGateState();
+  observeToolResult(state, prRead);
+  assert.equal(state.remoteVerificationSeen, true);
+  invalidateEvidence(state, squash);
+  assert.equal(state.remoteVerificationSeen, false);
+  assert.equal(state.remoteVerificationRevision?.head, checked.head);
+  for (const claim of [
+    "CI was green on PR #42. Local tests passed on 30c595a. Main is d61271c.",
+    "PR checks passed.",
+    "PR #42 CI passed on 30c595a.",
+  ])
+    assert.equal(remoteEvidenceForClaim(state, claim), true, claim);
+  for (const claim of [
+    "CI is green.",
+    "CI passed on main.",
+    "PR #43 checks passed.",
+    "CI passed on PR #42 and #43.",
+    "CI passed on PR #42, #43.",
+    "CI passed on PR #42 and PR 43.",
+    "CI passed on [PR #43](https://github.com/acme/app/pull/43).",
+    "CI passed on PR #42 and 43.",
+    "PR CI passed on d61271c.",
+    "PR checks passed. CI is green on the merge commit.",
+    "PR #42 merged; CI is green.",
+  ])
+    assert.equal(remoteEvidenceForClaim(state, claim), false, claim);
+});
+
+test("dirty, changed and unknown content revoke both kinds of evidence across commits", () => {
+  for (const current of [
+    { ...squash, clean: false },
+    { ...squash, tree: "different-tree" },
+    { ...squash, tree: null },
+    { ...squash, fingerprint: null },
+    null,
+  ]) {
+    const state = createGateState();
+    observeToolResult(state, edit("a.js"));
+    observeToolResult(state, { ...bash("npm test"), before: checked, after: checked });
+    observeToolResult(state, prRead);
+    invalidateEvidence(state, squash);
+    assert.equal(state.verificationSeen, true);
+    assert.deepEqual([...state.covered], ["a.js"]);
+    invalidateEvidence(state, current);
+    invalidateEvidence(state, squash);
+    assert.equal(state.verificationSeen, false);
+    assert.deepEqual([...state.dirty], ["a.js"]);
+    assert.deepEqual(state.runs, []);
+    assert.equal(remoteEvidenceForClaim(state, "PR checks passed."), false);
+  }
+});
+
+test("later failed, stale or replacement PR reads cannot back the old PR", () => {
+  const state = createGateState();
+  const claim = "PR #42 checks passed.";
+  for (const next of [
+    { ...prRead, isError: true },
+    { ...prRead, before: squash, after: squash },
+    { ...prRead, input: { command: "gh pr view 43 --json headRefOid,statusCheckRollup" } },
+  ]) {
+    observeToolResult(state, prRead);
+    invalidateEvidence(state, squash);
+    assert.equal(remoteEvidenceForClaim(state, claim), true);
+    observeToolStart(state, next);
+    assert.equal(remoteEvidenceForClaim(state, claim), false);
+    observeToolResult(state, next);
+    invalidateEvidence(state, squash);
+    assert.equal(remoteEvidenceForClaim(state, claim), false);
+  }
 });
 
 test("only complete unfiltered check-run responses for this SHA are evidence", () => {

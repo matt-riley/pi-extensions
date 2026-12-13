@@ -41,7 +41,7 @@ import { isLoopActive } from "../../shared/mode-flags.mjs";
 // since the process started has to be read as a property, where a named import
 // fails. See the livePaths call below.
 import * as gateModule from "./gate.mjs";
-import { claimLine, couldClaimRemote, judgeDoneClaim } from "./claim.mjs";
+import { claimLine, couldClaimRemote, judgeDoneClaim, remoteEvidenceForClaim } from "./claim.mjs";
 import {
   DIFF_ARGS,
   buildNudge,
@@ -95,7 +95,8 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
         git(cwd, ["status", "--porcelain", "--untracked-files=normal"]),
       ]);
       if (!revision) return null;
-      return { ...revision, clean: status !== null && !status.trim() };
+      const clean = status !== null && !status.trim();
+      return { ...revision, clean };
     } catch {
       return null;
     }
@@ -308,19 +309,17 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
         observeUserCheck(state, hit.revision, { ...hit, coverage });
       }
     }
-    if (state.verificationSeen || state.remoteVerificationSeen) {
+    if (state.verificationSeen || state.remoteVerificationRevision) {
       invalidateEvidence(state, await snapshot(ctx.cwd ?? process.cwd()));
     }
+    const remoteVerificationSeen = remoteEvidenceForClaim(state, lastClaim);
     const needsVerify = !followUp && shouldNudge(state, event?.outcome);
     // A run that changed nothing can still claim "CI is green" after checking
     // only this machine. The claim is the whole trigger here, so it is read
     // before anything is asked: no claim of remote success, no request.
     const completed = event?.outcome === undefined || event?.outcome === "completed";
     const checkRemote =
-      completed &&
-      !state.remoteNudged &&
-      !state.remoteVerificationSeen &&
-      couldClaimRemote(lastClaim);
+      completed && !state.remoteNudged && !remoteVerificationSeen && couldClaimRemote(lastClaim);
     // A "tests passed" claim the recorded runs do not back is read from code
     // alone: no key, no request. Once per user input, like the other lines.
     const gap =
@@ -329,7 +328,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
             claim: lastClaim,
             runs: state.runs ?? [],
             edited: state.edited.size > 0,
-            remoteVerificationSeen: state.remoteVerificationSeen,
+            remoteVerificationSeen,
           })
         : null;
     if (!needsVerify && !checkRemote && !gap) {
@@ -345,7 +344,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
       typeof gateModule.livePaths === "function"
         ? gateModule.livePaths([...state.dirty], live)
         : [...state.dirty];
-    if (needsVerify && files.length === 0 && !gap) {
+    if (needsVerify && files.length === 0 && !gap && !checkRemote) {
       // Everything was reverted, committed, ignored, or lives outside this repo.
       return;
     }
@@ -364,7 +363,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
             claim: lastClaim,
             files,
             verificationSeen: state.verificationSeen,
-            remoteVerificationSeen: state.remoteVerificationSeen,
+            remoteVerificationSeen,
           })
         : Promise.resolve(unjudged),
       verifyNow

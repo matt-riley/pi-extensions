@@ -114,7 +114,7 @@ export function testClaimGap({
   const local = remoteVerificationSeen
     ? String(claim ?? "")
         .replace(/\[\[Passed on CI\]\][ \t]+(?:\d+(?:\/\d+)?[ \t]+)?checks?\b/gi, "Passed")
-        .replace(/\b(?:CI|PR|GitHub Actions) checks?\b/gi, "")
+        .replace(/\b(?:CI|PR(?: #?\d+)?|GitHub Actions) checks?\b/gi, "")
     : claim;
   if (!claimsTestsPassed(local)) return null;
   const run = runs.findLast((item) => item.kind === "behavior");

@@ -93,7 +93,7 @@ export function buildClaimState({ claim, files, verificationSeen, remoteVerifica
 }
 
 const REMOTE_WORD =
-  /(?:^|[^a-z])(?:ci|pipeline|workflow|runner|github actions|actions|pr checks?|checks? pass(?:ed)?[^.!?]*\bpr)(?:[^a-z]|$)/i;
+  /(?:^|[^a-z])(?:ci|pipeline|workflow|runner|github actions|actions|pr(?: #?\d+)? checks?|checks? pass(?:ed)?[^.!?]*\bpr)(?:[^a-z]|$)/i;
 const SUCCESS_WORD =
   /(?:^|[^a-z])(?:pass(?:es|ed)?|green|succeed(?:s|ed)?|success(?:ful)?|clean)(?:[^a-z]|$)/i;
 
@@ -115,6 +115,31 @@ export function couldClaimRemote(claim) {
     if (REMOTE_WORD.test(sentence) && SUCCESS_WORD.test(sentence)) return true;
   }
   return false;
+}
+
+/** An earlier rollup backs explicitly attributed PR results, not CI on an equivalent commit. */
+export function remoteEvidenceForClaim(state, claim) {
+  const remote = state.remoteVerificationRevision;
+  if (!remote?.pr) return state.remoteVerificationSeen;
+  const assertions = String(claim ?? "")
+    .split(/[.!?;\n]+/)
+    .filter(couldClaimRemote);
+  if (!assertions.length) return state.remoteVerificationSeen;
+  return assertions.every((sentence) => {
+    // A single rollup cannot establish a list of PRs, even with an elided "PR".
+    if (/\bPRs?\s*#?\d+\s*(?:,|and\b|&|\/)\s*#?\d+/i.test(sentence)) return false;
+    for (const [, number] of sentence.matchAll(/(?:\bPR\s*#?|#)(\d+)\b/gi)) {
+      if (number !== String(remote.pr.number)) return false;
+    }
+    for (const [sha] of sentence.matchAll(/\b[\da-f]{7,64}\b/gi)) {
+      if (!remote.head.startsWith(sha.toLowerCase())) return false;
+    }
+    return (
+      state.remoteVerificationSeen ||
+      (/\bPR\b/i.test(sentence) &&
+        !/\b(?:main|master|current|merge[ds]?|squash\w*|new PR|(?<!PR )HEAD)\b/i.test(sentence))
+    );
+  });
 }
 
 /**
