@@ -114,14 +114,18 @@ test("fail-fast repo checks piped to tail count only after successful completion
         },
       }),
     );
+    h.write("export default 2;\n");
     await h.edit();
     const id = await h.background(command);
     await h.readJob(id);
     assert.equal(h.jobs.evidence(id).exit_code, fail ? 1 : 0);
     await h.say("Tests passed.");
     const result = await h.settle();
-    if (fail) assert.match(result.entries.at(-1).content, /failed/);
-    else assert.equal(result, undefined);
+    if (fail) {
+      const content = result.entries.at(-1).content;
+      assert.match(content, /Done check: 1 file\(s\) changed/);
+      assert.match(content, /failed/);
+    } else assert.equal(result, undefined);
   }
 });
 

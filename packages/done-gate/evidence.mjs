@@ -77,9 +77,11 @@ const TOTALS = [
   /\b(\d+)\s+(?:(?:unit|integration|e2e)\s+)?(?:tests?|specs?)\s+(?:all\s+)?pass(?:ed|es|ing)?\b/i,
 ];
 
+const ungroupCounts = (text) => text.replace(/(\d),(?=\d{3}\b)/g, "$1");
+
 /** The run total a claim states ("all 40 tests pass", "40/40"), or null when it gives none. */
 function claimedTotal(claim) {
-  const text = String(claim ?? "").replace(/(\d),(?=\d{3}\b)/g, "$1");
+  const text = ungroupCounts(String(claim ?? ""));
   for (const sentence of text.split(/[.!?;\n]+/)) {
     if (AUTHORING.test(sentence)) continue;
     for (const pattern of TOTALS) {
@@ -121,7 +123,7 @@ export function testClaimGap({
     return `the log of \`${run.command}\` shows no tests ran`;
   }
   const claimed = claimedTotal(claim);
-  if (claimed && !new RegExp(`\\b${claimed}\\b`).test(log)) {
+  if (claimed && !new RegExp(`\\b${claimed}\\b`).test(ungroupCounts(log))) {
     return `your message says ${claimed} tests, the log of \`${run.command}\` does not show ${claimed}`;
   }
   return null;

@@ -31,7 +31,7 @@ const VERIFY_COMMANDS = [
 // A failed script must stop the batch (-e), even behind tail (pipefail).
 // Only whole-repo gates: don't turn lint or a scoped test into a full run.
 const REPO_GATE =
-  /^(?:npm|pnpm|yarn|bun) run (?:check|verify|smoke)(?: 2>&1)?(?: *\| *tail +(?:-n +|-)\d+)?$/;
+  /^(?:npm|pnpm|yarn|bun) run (?:check|verify|smoke)(?: 2>&1)?(?: *\| *tail +(?:-n +|-)[1-9]\d*)?$/;
 
 /** True when a bash command runs the repo's checks (tests, typecheck, lint, .pi/verify). */
 export function isVerifyCommand(command) {
@@ -39,11 +39,10 @@ export function isVerifyCommand(command) {
     return false;
   }
   const text = command.trim();
-  if (text.startsWith("set -eo pipefail;")) {
-    return text
-      .split(";")
-      .slice(1)
-      .every((part) => REPO_GATE.test(part.trim()));
+  const prefix = "set -eo pipefail;";
+  if (text.startsWith(prefix)) {
+    const batch = text.slice(prefix.length).replace(/;$/, "");
+    return batch.split(";").every((part) => REPO_GATE.test(part.trim()));
   }
   return (
     standalone(command) &&

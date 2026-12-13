@@ -55,7 +55,7 @@ Redirecting a check's output (`npm run check 2>&1`, `> log 2>&1`) does not make 
 One exception is a fail-fast batch like
 `set -eo pipefail; npm run check 2>&1 | tail -25; npm run smoke`.
 Only `run check`, `run verify` and `run smoke` scripts with optional stderr merging
-and numeric tail limits qualify. This also applies to background jobs: the gate
+and positive tail limits qualify. This also applies to background jobs: the gate
 needs a completed, untouched job read on the same revision, not a launch receipt.
 
 **Repository guidance wins.** Read `.pi/verify/SKILL.md` when it is a readable regular file. If `.pi/verify` itself is an executable regular file, the reminder suggests running it. An unusable entry, including an empty directory, falls back to scoped checks.
@@ -249,6 +249,7 @@ recorded evidence from that runner.
 
 - **Remote evidence** requires a complete `watch_pr` snapshot or a standalone successful
   `gh pr view <pr> --json headRefOid,statusCheckRollup` (optionally through RTK).
+  A PR can be ready to merge with skipped or neutral checks, but those aren't passes.
   The JSON must have a nonempty rollup, every check must be successful, and
   `headRefOid` must equal local HEAD on an unchanged, clean tree. Missing,
   pending, skipped, neutral, failed, truncated or unrelated results do not pass.

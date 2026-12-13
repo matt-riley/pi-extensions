@@ -83,6 +83,16 @@ test("a successful selene run after the edit counts as verification", () => {
   assert.equal(shouldNudge(state, "completed"), false);
 });
 
+test("fail-fast batches require a real check and positive tail limits", () => {
+  const prefix = "set -eo pipefail;";
+  assert.equal(isVerifyCommand(prefix), false);
+  assert.equal(isVerifyCommand(prefix + " npm run check;;"), false);
+  for (const limit of ["-0", "-n 0", "-00"]) {
+    assert.equal(isVerifyCommand(prefix + " npm run check | tail " + limit), false, limit);
+  }
+  assert.equal(isVerifyCommand(prefix + " npm run check | tail -n 1;"), true);
+});
+
 test("does not mistake reads or searches for verification", () => {
   for (const command of [
     'grep -rn "npm test" README.md',
