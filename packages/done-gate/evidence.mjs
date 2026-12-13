@@ -105,7 +105,9 @@ export function testClaimGap({
 } = {}) {
   // A rollup backs CI checks, not tests or other claims in the same message.
   const local = remoteVerificationSeen
-    ? String(claim ?? "").replace(/\b(?:CI|PR|GitHub Actions) checks?\b/gi, "")
+    ? String(claim ?? "")
+        .replace(/\[\[Passed on CI\]\][ \t]+(?:\d+(?:\/\d+)?[ \t]+)?checks?\b/gi, "Passed")
+        .replace(/\b(?:CI|PR|GitHub Actions) checks?\b/gi, "")
     : claim;
   if (!claimsTestsPassed(local)) return null;
   const run = runs.findLast((item) => item.kind === "behavior");

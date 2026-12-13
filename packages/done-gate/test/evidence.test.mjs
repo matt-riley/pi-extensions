@@ -112,6 +112,25 @@ test("a log that shows no tests ran does not back a tests-passed claim", () => {
   }
 });
 
+test("CI labels require remote evidence and never excuse local tests", () => {
+  const claim = "[[Passed on CI]] 7/7 checks.";
+  const options = { edited: true, claim };
+  assert.match(testClaimGap(options), /no check/);
+  const verified = { ...options, remoteVerificationSeen: true };
+  assert.equal(testClaimGap(verified), null);
+  assert.match(
+    testClaimGap({ ...verified, claim: "[[Passed on CI]] 7/7 checks and local tests." }),
+    /no check/,
+  );
+  for (const local of ["Local tests passed.", "[[Passed locally]] 3 checks.", "2 tests passed."]) {
+    assert.match(testClaimGap({ ...verified, claim: claim + " " + local }), /no check/);
+  }
+  assert.match(
+    testClaimGap({ ...verified, claim: "[[Passed on CI]] 20 tests passed." }),
+    /no check/,
+  );
+});
+
 test("a thousands separator does not turn 2,788 tests into 788", () => {
   const claim = "2,788 tests passed.";
   const runs = [run({ log: "2,788 passed" })];

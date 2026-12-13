@@ -94,7 +94,9 @@ test("a matching watch_pr backs a CI check claim, not a local test claim", async
   await h.watch();
   await h.say("CI checks passed.");
   assert.equal(await h.settle(), undefined);
-  await h.say("CI checks passed. Local tests passed.");
+  await h.say("[[Passed on CI]] 7/7 checks.");
+  assert.equal(await h.settle(), undefined);
+  await h.say("[[Passed on CI]] 7/7 checks. Local tests passed.");
   assert.match((await h.settle()).entries[0].content, /no check was recorded/);
 });
 

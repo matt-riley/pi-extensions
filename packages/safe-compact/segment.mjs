@@ -44,6 +44,13 @@ export function messageText(message) {
   return typeof message?.summary === "string" ? message.summary : "";
 }
 
+// Count injected context in the live token budget, but never summarize it as work.
+export function segmentText(message) {
+  if (message?.role === "custom" && message.customType === "lore" && message.display === false)
+    return "";
+  return messageText(message).trim();
+}
+
 /**
  * One segment per non-empty message. Tool results inherit the path and read
  * offset from the tool call that produced them, so a later pointer can name a
@@ -58,7 +65,7 @@ export function segmentMessages(messages) {
         if (block?.type === "toolCall") calls.set(block.id, block);
       }
     }
-    const text = messageText(message).trim();
+    const text = segmentText(message);
     if (!text) continue;
     const call = message.role === "toolResult" ? calls.get(message.toolCallId) : undefined;
     const args = call?.arguments ?? {};

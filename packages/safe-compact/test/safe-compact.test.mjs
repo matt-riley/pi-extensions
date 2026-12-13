@@ -92,6 +92,30 @@ test("every request composeHandoff sends passes the request validator, so none f
   assert.equal(result.details.safeCompact.judging.failed, 0);
 });
 
+test("hidden Lore injections never reach handoff scoring, even as adjacent context", async () => {
+  const hidden = { role: "custom", customType: "lore", display: false };
+  const requests = [];
+  const result = await composeHandoff({
+    messages: [
+      user("Keep <lore_context>my example</lore_context>"),
+      { ...hidden, content: "<lore_context>injected memory</lore_context>" },
+      { ...hidden, display: true, content: "Visible Lore note" },
+      { ...hidden, customType: "other", content: "Unrelated hidden note" },
+    ],
+    tokensBefore: 100000,
+    ask: async (request) => {
+      requests.push(request.state);
+      return fakeAsk()(request);
+    },
+  });
+  assert.ok(requests.length > 0);
+  assert.doesNotMatch(JSON.stringify(requests), /injected memory/);
+  assert.doesNotMatch(result.summary, /injected memory/);
+  assert.match(result.summary, /<lore_context>my example<\/lore_context>/);
+  assert.match(result.summary, /Visible Lore note/);
+  assert.match(result.summary, /Unrelated hidden note/);
+});
+
 test("segmentMessages pairs tool results with their call's path and offset", () => {
   const segments = segmentMessages([
     {
@@ -613,6 +637,21 @@ const largeEntries = (count) =>
   Array.from({ length: count }, (_, i) =>
     project(`e${i}`, [user(`work ${i} ${"x".repeat(5700)}`)]),
   );
+
+test("planBoundary: hidden Lore costs tokens but neither fills the segment cap nor makes a handoff alone", () => {
+  const content = "x".repeat(18000);
+  const lore = project("memory", [{ role: "custom", customType: "lore", display: false, content }]);
+  const recent = project("recent", [user("keep me")]);
+  assert.equal(planBoundary({ entries: [lore, recent], keepRecentTokens: 1 }), null);
+
+  const work = Array.from({ length: 400 }, (_, i) => project("work" + i, [user("work")]));
+  const plan = planBoundary({ entries: [lore, ...work, recent], keepRecentTokens: 1 });
+  assert.equal(plan.firstKeptEntryId, "recent");
+  assert.equal(
+    plan.summarizedTokens,
+    estimateTokens(content) + work.length * estimateTokens("work"),
+  );
+});
 
 test("planBoundary: the kept span never starts at a tool result", () => {
   const entries = largeEntries(30);

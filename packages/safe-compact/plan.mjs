@@ -23,7 +23,13 @@ import {
   MAX_CARRIED_RULES,
   withoutRules,
 } from "./handoff-rules.mjs";
-import { estimateTokens, messageText, segmentMessages, splitSpans } from "./segment.mjs";
+import {
+  estimateTokens,
+  messageText,
+  segmentMessages,
+  segmentText,
+  splitSpans,
+} from "./segment.mjs";
 
 const MAX_SEGMENTS = 400;
 const VERBATIM_MAX = 4000;
@@ -642,7 +648,7 @@ const summarizableMessages = (entries, startIndex, cutIndex) => {
   for (let i = startIndex; i < cutIndex; i++) {
     if (entries[i]?.sourceEntry?.type === "compaction") continue;
     for (const message of entries[i]?.messages ?? []) {
-      if (message?.role !== "system" && messageText(message).trim()) count++;
+      if (message?.role !== "system" && segmentText(message)) count++;
     }
   }
   return count;
@@ -814,7 +820,7 @@ export function planBoundary({ entries, keepRecentTokens = DEFAULT_KEEP_RECENT }
     .filter((entry) => entry?.sourceEntry?.type !== "compaction")
     .flatMap((entry) => (entry?.messages ?? []).filter((message) => message?.role !== "system"));
   const firstKeptEntryId = entries[cutIndex]?.sourceEntry?.id;
-  if (messages.length === 0 || typeof firstKeptEntryId !== "string") return null;
+  if (!messages.some(segmentText) || typeof firstKeptEntryId !== "string") return null;
 
   return {
     firstKeptEntryId,
