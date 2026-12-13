@@ -13,6 +13,27 @@ tool (`LOCAL_READ`), which returns summary text alongside structured `details` /
 `structuredContent` (including parsed `summary` and `findings` per scanner)
 without queuing an edit prompt or calling `sendUserMessage`.
 
+## Local feedback
+
+At `agent_settled`, quality appends a `quality-feedback` session entry only for a
+done-gate task or likely correction. It stores entry IDs and categories, not text,
+commands or output. A correction points to the preceding user task. No model,
+extra turn, command execution, policy change or automatic edit is involved.
+
+```sh
+node scripts/mine-transcripts.mjs --feedback --all
+```
+
+Use `--since 30`, `--project NAME` or `--dir DIR` to narrow history. Each UTC
+month counts distinct tasks per signal on the last recorded branch. Gate outcomes
+use the last recognized bash result after the last reminder, including individual
+Codemode calls in recorded order. These are tool outcomes, not proof of coverage or
+wall-clock ordering of concurrent calls.
+The report reclassifies successful check-like commands before the reminder with
+today's parser, never running them. Saved misses can be `now-recognized` or
+`still-missed`; older sessions infer outcomes and `possible-miss` candidates.
+Review these heuristics before adding a regression test or confirming a preference.
+
 ## Initial measured scan
 
 The command finds the Git root and inventories tracked and nonignored untracked

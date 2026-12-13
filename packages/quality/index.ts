@@ -12,6 +12,7 @@ import {
   startUserTurn,
   SUGGESTION_TEXT,
 } from "./breakpoint.mjs";
+import { recordFeedback } from "./feedback.mjs";
 import { formatQuality, runQuality } from "./quality.mjs";
 import { qualityPrompt } from "./workflow.mjs";
 
@@ -65,7 +66,10 @@ function installBreakpointSuggestion(pi: ExtensionAPI) {
 }
 
 export default function piQualityExtension(pi: ExtensionAPI) {
-  if (typeof pi.on === "function") installBreakpointSuggestion(pi);
+  if (typeof pi.on === "function") {
+    installBreakpointSuggestion(pi);
+    pi.on("agent_settled", (event, ctx) => recordFeedback(pi, event, ctx));
+  }
   pi.registerCommand("quality", {
     description:
       "Clean up repository-wide code smells and add native lint prevention; /quality --scan reports without queuing edits",

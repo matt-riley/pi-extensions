@@ -6,6 +6,7 @@
 //   node scripts/mine-transcripts.mjs --since 90 --limit 600
 //   node scripts/mine-transcripts.mjs --project workv3 --json
 //   node scripts/mine-transcripts.mjs --all
+//   node scripts/mine-transcripts.mjs --feedback --all   # aggregate only, no text
 //   node scripts/mine-transcripts.mjs --grep "virtuali[sz]ation"   # /recall: all history
 //
 // This is the deterministic half of /mine: extraction. Which sessions matter and
@@ -17,6 +18,7 @@ import path from "node:path";
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { messageText } from "../shared/message-text.mjs";
+import { countFeedback } from "./quality-feedback.mjs";
 
 const SESSIONS_DIR = path.join(homedir(), ".pi", "agent", "sessions");
 const MAX_TEXT = 400;
@@ -59,11 +61,14 @@ export function parseArgs(argv) {
       opts.context = value;
     } else if (arg === "--line") opts.line = Number(argv[++i]);
     else if (arg === "--json") opts.json = true;
+    else if (arg === "--feedback") opts.feedback = true;
     else if (arg.startsWith("-")) throw new Error(`Unknown flag: ${arg}`);
   }
   // A project or grep filter ignores the default window: an idle project or an
   // old topic would otherwise silently return nothing. Only --since narrows it.
   if ((opts.project || opts.grep) && !opts.sinceExplicit) opts.sinceDays = Infinity;
+  if (opts.feedback && (opts.context || opts.grep))
+    throw new Error("--feedback cannot be combined with --context or --grep");
   if (opts.line !== null && !opts.context) throw new Error("--line requires --context");
   if (opts.context && (!Number.isInteger(opts.line) || opts.line < 1)) {
     throw new Error("--context requires --line with a positive integer");
@@ -165,6 +170,7 @@ function main() {
   const cutoff = Number.isFinite(opts.sinceDays) ? Date.now() - opts.sinceDays * 86_400_000 : null;
 
   const events = [];
+  const report = { months: {}, suggestions: {} };
   let sessions = 0;
   for (const file of sessionFiles(opts.dir).sort()) {
     if (cutoff !== null) {
@@ -182,6 +188,10 @@ function main() {
     } catch {
       continue;
     }
+    if (opts.feedback) {
+      countFeedback(report, lines, opts.project, cutoff);
+      continue;
+    }
     const found = extractUserMessages(lines, file).filter(
       (event) =>
         (!opts.project || event.cwd.includes(opts.project)) &&
@@ -192,6 +202,10 @@ function main() {
     events.push(...found);
   }
 
+  if (opts.feedback) {
+    console.log(JSON.stringify(report, null, 2));
+    return;
+  }
   events.sort((a, b) => {
     if (a.ts < b.ts) return -1;
     if (a.ts > b.ts) return 1;
