@@ -118,6 +118,10 @@ test("CI labels require remote evidence and never excuse local tests", () => {
   assert.match(testClaimGap(options), /no check/);
   const verified = { ...options, remoteVerificationSeen: true };
   assert.equal(testClaimGap(verified), null);
+  assert.match(
+    testClaimGap({ ...verified, claim: "[[Passed on CI]] 7/7 checks and local tests." }),
+    /no check/,
+  );
   for (const local of ["Local tests passed.", "[[Passed locally]] 3 checks.", "2 tests passed."]) {
     assert.match(testClaimGap({ ...verified, claim: claim + " " + local }), /no check/);
   }
