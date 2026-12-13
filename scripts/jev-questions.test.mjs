@@ -274,7 +274,8 @@ const CASES = {
       next: segment("s2", "user", "now add tests"),
       ask,
     }),
-  "safe-compact goal": (ask) => pickGoal({ userSegments: [user("fix the loader")], ask }),
+  "safe-compact goal": (ask) =>
+    pickGoal({ userSegments: [user("fix the loader"), user("yes")], ask }),
   "safe-compact faithfulness": (ask) =>
     verifyEntries({
       entries: [{ entry: "the loader is fixed", source: "the loader reads config" }],

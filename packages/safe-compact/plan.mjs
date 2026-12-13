@@ -392,6 +392,11 @@ function wayBack(restore) {
   );
 }
 
+// Only user-role messages may open a line with a "User:" label.
+function renderEntry({ segment, text }) {
+  return segment.role === "user" ? text : escapeSectionHeadings(defangSpeakerLabels(text));
+}
+
 function renderHandoff({
   goal,
   entries,
@@ -401,13 +406,7 @@ function renderHandoff({
   restore,
   taskStateHint,
 }) {
-  // Only user-role messages may open a line with a "User:" label.
-  const bySection = (name) =>
-    entries
-      .filter((e) => e.section === name)
-      .map((e) =>
-        e.segment.role === "user" ? e.text : escapeSectionHeadings(defangSpeakerLabels(e.text)),
-      );
+  const bySection = (name) => entries.filter((e) => e.section === name).map(renderEntry);
   const files = [
     fileLists.readFiles.length ? `read: ${fileLists.readFiles.join(", ")}` : "",
     fileLists.modifiedFiles.length ? `modified: ${fileLists.modifiedFiles.join(", ")}` : "",
@@ -535,11 +534,24 @@ export async function composeHandoff({
   // Faithfulness is judged on entries that restate their source. A verbatim
   // copy cannot misstate it — even a capped one — and coverage decides
   // whether what was kept is enough.
-  const restated = entries.filter((e) => e.lossy && e.disposition !== "keep_verbatim");
+  // After budget cuts a labelled excerpt may still contain the entire source.
+  // Match its own rendered entry, never a coincidental copy elsewhere in the handoff.
+  const complete = new Set(
+    entries
+      .filter((e) =>
+        e.disposition === "excerpt"
+          ? renderEntry(e) === `[${label(e.segment)}] ${e.segment.text}`
+          : e.disposition === "keep_verbatim" && !e.lossy,
+      )
+      .map((e) => e.index),
+  );
+  const restated = entries.filter(
+    (e) => e.lossy && e.disposition !== "keep_verbatim" && !complete.has(e.index),
+  );
   const important = segments.filter(
     (segment, index) =>
       !forced.has(segment.id) &&
-      !entries.some((e) => e.index === index && e.disposition === "keep_verbatim" && !e.lossy) &&
+      !complete.has(index) &&
       ((scores[index]?.load_bearing ?? 0) >= 0.6 || (scores[index]?.decision ?? 0) >= 0.5),
   );
   if (isExpired(deadlineAt)) return outOfTime();

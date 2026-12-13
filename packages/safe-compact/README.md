@@ -44,7 +44,8 @@ The design was inspired by
    boundary, so the run is never aborted: a mid-task agent continues from the compacted context,
    and a finished turn stays finished. `ctx.compact()` (which aborts the current operation) is
    reserved for the manual `/safe-compact` command.
-3. **Score.** Each older message is scored by Jev: load-bearing, user constraint, decision,
+3. **Score.** A single user message sets the goal without a ranking request.
+   Each older message is scored by Jev: load-bearing, user constraint, decision,
    unresolved problem, recoverable, plus a keep/point/excerpt/drop choice.
 4. **Route.** Code applies hard rules: user constraints, safety rules (see [What the handoff says](#what-the-handoff-says)) and the session's first user message are
    always verbatim, and so are the newest 15 user messages (folded to one line each, at most 600
@@ -60,7 +61,8 @@ The design was inspired by
    least load-bearing entries are cut first: verbatim copies become excerpts, then plain context
    excerpts are dropped. Open problems are cut last; user constraints, the session's first user message, the newest 15 user messages and
    verification-forced copies never, so those alone can carry a handoff past the target.
-7. **Verify.** Jev checks that entries which restate their source (excerpts and decisions) are
+7. **Verify.** If a retained excerpt is the full source plus its speaker label,
+   code verifies that copy without asking Jev. Jev checks that entries which restate their source (excerpts and decisions) are
    faithful, and that important segments are still represented. A gap re-includes that segment
    verbatim and the handoff is rebuilt, except tool output that can be re-read or re-run, which comes
    back as a pointer (`path:lines`, or the command with "re-run only if safe"); a verbatim copy is taken as-is. The check runs once;
