@@ -113,23 +113,24 @@ export function segmentMessages(messages) {
   const calls = new Map();
   const segments = [];
   for (const message of messages) {
-    if (message?.role === "assistant" && Array.isArray(message.content)) {
-      for (const block of message.content) {
-        if (block?.type === "toolCall") calls.set(block.id, block);
-      }
-    }
-    const call = message?.role === "toolResult" ? calls.get(message.toolCallId) : undefined;
+    const pair = message?.role === "toolResult" ? calls.get(message.toolCallId) : undefined;
+    const call = pair?.call;
+    // Only the first result can complete a request, even if it is empty or failed.
+    const request = pair?.request;
+    if (pair) calls.set(message.toolCallId, null);
     const read = call && codemodeRead(message, call);
     const text = read?.text ?? segmentText(message);
     if (!text) continue;
     const args = call?.name === "codemode" ? (read?.args ?? {}) : (call?.arguments ?? {});
-    segments.push({
+    const tools =
+      message.role === "assistant" && Array.isArray(message.content)
+        ? message.content.filter((block) => block?.type === "toolCall")
+        : [];
+    const segment = {
       id: `s${segments.length}`,
       role: message.role,
       callOnly:
-        message.role === "assistant" &&
-        Array.isArray(message.content) &&
-        message.content.some((block) => block?.type === "toolCall") &&
+        tools.length > 0 &&
         !message.content.some((block) => block?.type !== "toolCall" && blockText(block).trim()),
       text,
       tokens: estimateTokens(text),
@@ -138,7 +139,25 @@ export function segmentMessages(messages) {
       command: typeof args.command === "string" ? args.command : undefined,
       offset: Number.isInteger(args.offset) && args.offset > 0 ? args.offset : 1,
       isError: message.isError === true,
-    });
+    };
+    if (request && call.name === message.toolName) request.resultIndex = segments.length;
+    segments.push(segment);
+    for (const block of tools) {
+      // A repeated ID may have late results: never attach them to a newer request.
+      if (calls.has(block.id)) {
+        calls.set(block.id, null);
+        continue;
+      }
+      const standalone =
+        segment.callOnly &&
+        tools.length === 1 &&
+        !segment.isError &&
+        message.stopReason !== "error" &&
+        message.stopReason !== "aborted" &&
+        typeof block.id === "string" &&
+        block.id.trim();
+      calls.set(block.id, { call: block, request: standalone ? segment : undefined });
+    }
   }
   return segments;
 }

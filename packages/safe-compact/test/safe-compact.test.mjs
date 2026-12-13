@@ -198,9 +198,12 @@ test("known rules and direct reads save judgments without losing rules or pointe
       return ask(req);
     },
   });
-  assert.equal(requests, 8, "six segments and two goal candidates; no single-window rankings");
-  assert.equal(scored.length, 6);
-  assert.equal(result.details.safeCompact.judging.requests, 6);
+  assert.equal(requests, 6, "four segments and two goal candidates; no single-window rankings");
+  assert.equal(scored.length, 4);
+  assert.equal(result.details.safeCompact.judging.requests, 4);
+  const assistants = scored.filter((s) => s.role === "assistant");
+  assert.equal(assistants.length, 1);
+  assert.match(assistants[0].text, /\.trim\(\)/);
   assert.deepEqual(
     scored.filter((s) => s.role === "toolResult").map((s) => s.tool),
     ["codemode", "read"],
@@ -212,6 +215,67 @@ test("known rules and direct reads save judgments without losing rules or pointe
   assert.match(result.summary, /native\.ts:1-1/);
   assert.match(result.summary, /src\/client\.ts:101-101/);
   assert.match(result.summary, /derived answer/);
+});
+
+test("only a standalone request with its own successful read pointer skips scoring", async () => {
+  const mixed = readCall("mixed", "mixed.ts");
+  mixed.content.push({ type: "toolCall", id: "b", name: "bash", arguments: { command: "pwd" } });
+  const scored = [];
+  const result = await composeHandoff({
+    messages: [
+      readCall("pending", "pending.ts"),
+      readCall("failed", "failed.ts"),
+      { ...readResult("failed", "permission denied\nCAUSE: permissions"), isError: true },
+      readCall("empty", "empty.ts"),
+      readResult("empty", ""),
+      readCall("missing"),
+      readResult("missing", "no path"),
+      readCall("same", "first.ts"),
+      readCall("same", "second.ts"),
+      readResult("same", "ambiguous"),
+      readCall("same", "pending-third.ts"),
+      readResult("same", "late second result"),
+      mixed,
+      readResult("mixed", "line"),
+      { ...readCall("error", "error.ts"), stopReason: "error" },
+      readResult("error", "line"),
+      readCall("ok", "ok.ts"),
+      readResult("ok", "line"),
+    ],
+    tokensBefore: 100000,
+    ask: async (req) => {
+      if (req.questions.disposition && req.state.segment.role === "assistant") {
+        scored.push(req.state.segment.text);
+      }
+      return fakeAsk()(req);
+    },
+  });
+  assert.equal(scored.length, 9);
+  assert.match(scored.join("\n"), /pending-third/);
+  assert.doesNotMatch(result.summary, /pending-third\.ts:1-1/);
+  assert.doesNotMatch(scored.join("\n"), /ok\.ts/);
+  assert.match(result.summary, /CAUSE: permissions/);
+  assert.match(result.summary, /pwd/);
+  assert.match(result.summary, /ok\.ts:1-1/);
+});
+
+test("a read alongside a decision still gets faithfulness, coverage and repair", async () => {
+  const decision = `MIDMARK ${"x".repeat(400)} keep the retry limit at three`;
+  const mixed = assistant(decision);
+  mixed.content.push(...readCall("r", "retry.ts").content);
+  const checks = [];
+  const result = await composeHandoff({
+    messages: [mixed, readResult("r", "line")],
+    tokensBefore: 100000,
+    ask: async (req) => {
+      if (req.questions.faithful) checks.push("faithful");
+      if (req.questions.covered) checks.push("covered");
+      return fakeAsk({ coverage: () => 0.1 })(req);
+    },
+  });
+  assert.deepEqual(checks.sort(), ["covered", "faithful"]);
+  assert.match(result.summary, /keep the retry limit at three/);
+  assert.match(result.summary, /retry\.ts:1-1/);
 });
 
 test("ambiguous codemode output stays unattributed and retains its own text", () => {

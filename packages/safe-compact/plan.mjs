@@ -119,6 +119,7 @@ function isOpenProblem(scores, segment) {
 function recoverableSource(scores, segment) {
   return (
     segment.role === "toolResult" &&
+    !segment.isError &&
     (scores?.recoverable ?? 0) >= 0.6 &&
     Boolean(segment.path || segment.command)
   );
@@ -127,6 +128,8 @@ function recoverableSource(scores, segment) {
 /** Route one segment. `null` scores mean scoring failed, which keeps it. */
 export function classify(scores, segment) {
   if (!scores || hardKeep(scores, segment)) return "keep_verbatim";
+  // A failed read describes the failure, not recoverable file contents.
+  if (segment.tool === "read" && segment.isError) return "keep_verbatim";
   let disposition = Object.hasOwn(DISPOSITIONS, scores.disposition)
     ? scores.disposition
     : "keep_verbatim";
@@ -162,6 +165,12 @@ function firstLine(text) {
   return excerpt(line.trim(), 80);
 }
 
+function isPointedRead(segment) {
+  return (
+    segment?.role === "toolResult" && segment.tool === "read" && segment.path && !segment.isError
+  );
+}
+
 /**
  * Score undecided segments, one request each; if none survived, surface the error so
  * the caller falls back.
@@ -179,13 +188,9 @@ async function scoreSegments({ segments, goal, ask, signal }) {
   const scores = await mapPool(segments, async (segment, index) => {
     // Other user messages still need a constraint judgment, even when pinned.
     if (isUserRule(null, segment)) return {};
-    if (
-      segment.role === "toolResult" &&
-      segment.tool === "read" &&
-      segment.path &&
-      !segment.isError
-    ) {
-      return { disposition: "point" };
+    if (isPointedRead(segment)) return { disposition: "point" };
+    if (isPointedRead(segments[segment.resultIndex])) {
+      return { disposition: "drop", confidence: 1, load_bearing: 0 };
     }
     requests++;
     try {
