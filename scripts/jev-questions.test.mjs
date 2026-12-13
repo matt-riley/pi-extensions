@@ -17,7 +17,6 @@ import { resolveScopedChecks } from "../packages/done-gate/scoped.mjs";
 import { TIEBREAK_ENV, selectSkills } from "../packages/skill-select/select.mjs";
 import { checkDiffScope, preflightTask, triageResult } from "../packages/subagents/judge.mjs";
 import { judgeFailure } from "../packages/diagnosis-nudge/triage.mjs";
-import { judgeQuestion } from "../packages/plan-mode/ask-gate.mjs";
 import { buildTaskTypeQuestion } from "../packages/router/playbook.mjs";
 import {
   buildDifficultyState,
@@ -136,14 +135,6 @@ const CASES = {
       ],
       query: "review the go code in this repo and tell me what to fix",
       env: { [TIEBREAK_ENV]: "1", TYPESAFE_API_KEY: "test-key" },
-      ask,
-    }),
-  "plan-mode ask gate": (ask) =>
-    judgeQuestion({
-      question: "Which package manager should I use for zod?",
-      options: ["pnpm", "npm"],
-      recommended: "pnpm",
-      request: "add zod validation to the loaders",
       ask,
     }),
   "diagnosis triage": (ask) =>

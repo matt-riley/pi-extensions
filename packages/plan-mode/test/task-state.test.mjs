@@ -96,6 +96,49 @@ function createFakeCtx(cwd, { editor } = {}) {
   };
 }
 
+test("a recommendation cannot answer a decision, even with a confident model and a configured key", async (t) => {
+  const { pi, tools } = createFakePi();
+  planMode(pi);
+  const params = {
+    question: "Should I push the fix and open a PR?",
+    options: ["Open a PR", "Keep it local"],
+    recommended: "Open a PR",
+  };
+  const env = process.env;
+  process.env = { ...env, TYPESAFE_API_KEY: "test-key" };
+  t.after(() => {
+    process.env = env;
+  });
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      answers: { pick: { type: "choice", choice: params.recommended, confidence: 1 } },
+    }),
+  );
+  const ask = async (ctx) => {
+    const result = await tools
+      .get("plan_mode_question")
+      .execute("q", params, undefined, undefined, ctx);
+    return result.content[0].text;
+  };
+  const select = t.mock.fn(async () => "Keep it local");
+  assert.equal(await ask({ hasUI: true, ui: { select } }), "User answered: Keep it local");
+  assert.equal(select.mock.callCount(), 1);
+  assert.match(await ask({ hasUI: false }), /wait for the answer/);
+  assert.match(await ask({ hasUI: true, ui: { select: async () => undefined } }), /cancelled/i);
+  assert.match(
+    await ask({
+      hasUI: true,
+      ui: {
+        select: async () => {
+          throw new Error("offline");
+        },
+      },
+    }),
+    /wait for the answer/,
+  );
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 const VALID_PLAN = [
   "# Ship shared task state",
   "",

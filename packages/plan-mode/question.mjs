@@ -1,9 +1,6 @@
 // question.mjs — the words around plan_mode_question that are not plan-only.
 //
-// The tool works in and out of plan mode (its execute never reads the mode), but
-// it is deferred and used to be described only inside the plan-mode prompt, so
-// during implementation the agent had no reason to look for it. Outside plan
-// mode this short section names it and says how to load it.
+// The tool is deferred, so name it and explain how to load it outside plan mode.
 
 export const QUESTION_LABEL = "Ask User Question";
 
@@ -14,7 +11,7 @@ export const QUESTION_DESCRIPTION =
 
 export const ASK_USER_PROMPT = `# Asking the user
 
-When a decision is the user's to make (a preference, a tradeoff, an assumption you cannot check) and exploring the repository cannot settle it, ask with plan_mode_question: a question, 2-4 options, and your recommended answer. If the tool is not listed, load it with tool search. Never ask for what you can discover by reading or searching. A question the context already settles may be answered from context by a judge; the result says so, and you should state that assumption.`;
+When a decision is the user's to make (a preference, a tradeoff, an assumption you cannot check) and exploring the repository cannot settle it, ask with plan_mode_question: a question, 2-4 options, and your recommended answer. If the tool is not listed, load it with tool search. Never ask for what you can discover by reading or searching. Follow established project conventions without asking. A recommendation is not permission. If the dialog returns no answer, ask in plain text and wait.`;
 
 /** The one prompt section to add: the plan prompt in plan mode, the short ask section outside. */
 export function promptSection(enabled, planPrompt) {
