@@ -203,6 +203,11 @@ function main() {
   }
 
   if (opts.feedback) {
+    report.recurring = {};
+    for (const key of Object.keys(report.suggestions)) {
+      const tasks = Object.values(report.months).reduce((sum, month) => sum + (month[key] ?? 0), 0);
+      if (tasks > 1) report.recurring[key] = tasks;
+    }
     console.log(JSON.stringify(report, null, 2));
     return;
   }

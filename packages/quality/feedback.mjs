@@ -1,19 +1,24 @@
-import { isVerifyCommand } from "../../shared/check-command.mjs";
+import { CMD_START, isVerifyCommand } from "../../shared/check-command.mjs";
 import { messageText } from "../../shared/message-text.mjs";
+import { splitSegments } from "../../shared/shell-parse.mjs";
 
 export const isUser = (entry) => entry.type === "message" && entry.message?.role === "user";
 
 // A wider net than the actual parser. A hit is a replay candidate, not proof
 // that the gate should have accepted the command or that it covered the edit.
+const RUNNER = new RegExp(
+  CMD_START +
+    String.raw`(?:npm|npx|pnpm|yarn|bun|node|go|cargo|make|mise|deno|pytest|vitest|jest|rspec|oxlint|tsc|python3?|uv|\./(?:scripts|bin)/|\.pi/verify)\b`,
+  "i",
+);
+
 function runnerFamily(command) {
-  // A grep for "test" or a file named check.mjs is not a runner invocation.
-  if (
-    !/(?:^|[;&|\n])\s*(?:rtk\s+)?(?:npm|npx|pnpm|yarn|bun|node|go|cargo|make|mise|deno|pytest|vitest|jest|rspec|oxlint|tsc|python3?|uv|\.\/(?:scripts|bin)\/|\.pi\/verify)\b/i.test(
-      command,
-    )
-  )
-    return null;
-  return family(command);
+  for (const segment of splitSegments(command)) {
+    if (!RUNNER.test(segment.trimStart())) continue;
+    const kind = family(segment);
+    if (kind) return kind;
+  }
+  return null;
 }
 
 function family(command) {
@@ -22,7 +27,7 @@ function family(command) {
   return null;
 }
 
-function observeGate(entries, aborted) {
+function observeGate(entries, aborted, replay) {
   const checks = [];
   const pending = new Map();
   let gate;
@@ -32,7 +37,9 @@ function observeGate(entries, aborted) {
     if (gate) {
       if (recognized) gate = failed ? "check-failed" : "check-passed";
     } else if (!failed && id) {
-      const kind = runnerFamily(command);
+      // Saved IDs already identify candidates, even if the discovery heuristic changes.
+      if (replay && !replay.has(id)) return;
+      const kind = replay ? (family(command) ?? "check") : runnerFamily(command);
       if (kind) checks.push({ id, kind, recognized });
     }
   }
@@ -77,7 +84,7 @@ function correctionCandidate(entry) {
   return family(text) ? "verification" : "review";
 }
 
-export function taskFeedback(entries, previous, aborted = false) {
+export function taskFeedback(entries, previous, aborted = false, replay) {
   const task = entries[0]?.id;
   if (!task) return null;
   const data = { v: 1, task };
@@ -85,7 +92,7 @@ export function taskFeedback(entries, previous, aborted = false) {
   if (correction) Object.assign(data, { correction, corrects: previous });
   if (!entries.some((e) => e.type === "custom_message" && e.customType === "done-gate"))
     return correction ? { data, checks: [] } : null;
-  const { gate, checks } = observeGate(entries, aborted);
+  const { gate, checks } = observeGate(entries, aborted, replay);
   const missed = checks.filter((check) => !check.recognized).map((check) => check.id);
   return { data: { ...data, gate, missed }, checks };
 }
