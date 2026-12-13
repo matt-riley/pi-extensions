@@ -50,6 +50,8 @@ test("keepChildExtension drops persona and interactive-only extensions and keeps
   const { keepChildExtension } = await import("../child-policy.mjs");
   const at = (resolvedPath) => ({ resolvedPath });
   assert.equal(keepChildExtension(at("/h/.pi/agent/extensions/lore/lore-pi.ts")), false);
+  assert.equal(keepChildExtension(at("/h/.pi/agent/extensions/lore-v2/index.ts")), false);
+  assert.equal(keepChildExtension(at("/h/.pi/agent/extensions/lore-tools/index.ts")), true);
   assert.equal(keepChildExtension(at("/x/pi-extensions/packages/plan-mode/index.ts")), false);
   assert.equal(keepChildExtension(at("/x/pi-extensions/packages/diagnosis-nudge/index.ts")), false);
   // The router registers the virtual model a child inherits, so it must load;

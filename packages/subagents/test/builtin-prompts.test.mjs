@@ -29,6 +29,19 @@ for (const name of ["scout", "oracle"]) {
   });
 }
 
+test("/ship distinguishes self-verification from a verdict and requires explicit authorization", () => {
+  const ship = readFileSync(new URL("../../../prompts/ship.md", import.meta.url), "utf8");
+  assert.ok(ship.includes("Report self-verification as evidence, not an independent verdict."));
+  assert.ok(
+    ship.includes(
+      "Only commit or push to a target the user explicitly authorised for that action.",
+    ),
+  );
+  assert.ok(
+    ship.includes("This does not authorise opening a PR, merging, publishing or deploying."),
+  );
+});
+
 test("oracle checks the brief's claims against the code", () => {
   assert.match(prompt("oracle"), /check each claim/i);
 });

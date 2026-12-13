@@ -41,7 +41,7 @@ export function createChildPolicyExtension({ allowlistBash = false, blockWriters
 // inheriting children get the base model without judging; pinned or
 // cross-family physical models are kept as-is.
 const CHILD_EXCLUDED =
-  /[\\/](?:extensions[\\/]lore|packages[\\/](?:prompt-coach|skill-select|plan-mode|diagnosis-nudge))[\\/]/;
+  /[\\/](?:extensions[\\/]lore(?:-v2)?|packages[\\/](?:prompt-coach|skill-select|plan-mode|diagnosis-nudge))[\\/]/;
 
 export function keepChildExtension(extension) {
   const where = `${extension?.resolvedPath ?? extension?.path ?? ""}`;

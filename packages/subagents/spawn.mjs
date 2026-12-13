@@ -21,7 +21,8 @@ import {
   turnAction,
 } from "./result.mjs";
 import { revisionSnapshot } from "../../shared/revision.mjs";
-import { assessEvidence, collectEvidence } from "./evidence.mjs";
+import { parseVerifierVerdict } from "../../shared/verdict.mjs";
+import { assessEvidence, collectEvidence, sameRevision } from "./evidence.mjs";
 import { formatLastTool } from "./widget.mjs";
 
 const WRAP_MESSAGE = "Wrap up immediately — provide your final answer now.";
@@ -238,11 +239,21 @@ export async function runChild({
       status: finalStatus,
       transcriptSaved,
     });
+    let text =
+      clean && lastText.trim() ? lastText : buildPartialReport(messages, toolTrace) || lastText;
+    if (
+      clean &&
+      agent?.name === "verifier" &&
+      !sameRevision(assessment.before, assessment.revision) &&
+      parseVerifierVerdict(text) === "verified"
+    ) {
+      // The parent records this verdict even without acceptance commands. Quote the rejected claim.
+      text = `## Verdict\npartially verified — revision changed or unavailable. Rerun on the final state.\n\nRejected report:\n${text.replace(/^/gm, "> ")}`;
+    }
     return {
       status: finalStatus,
       assessment,
-      text:
-        clean && lastText.trim() ? lastText : buildPartialReport(messages, toolTrace) || lastText,
+      text,
       turns,
       tokens,
       toolUses,
