@@ -21,6 +21,7 @@ import {
 const SAVED = {
   PI_SUBAGENT_CHILD: process.env.PI_SUBAGENT_CHILD,
   PI_ROUTER_PLAYBOOKS: process.env.PI_ROUTER_PLAYBOOKS,
+  PI_ROUTER_PRESENTATION: process.env.PI_ROUTER_PRESENTATION,
   PI_ROUTER: process.env.PI_ROUTER,
   PI_ROUTER_SHARE: process.env.PI_ROUTER_SHARE,
 };
@@ -172,6 +173,30 @@ test("a bug report gets the bug playbook in the system prompt", async () => {
   assert.deepEqual(Object.keys(h.asks[0].questions), ["task_type"]);
   assert.deepEqual(h.statuses.at(-1), { id: "playbook", text: "playbook: bug" });
   assert.equal(h.entries.at(-1).customType, "router-playbook");
+});
+
+test("PR monitoring can start after opening a PR without authorizing publication", async () => {
+  const h = harness({
+    answers: ({ state }) => ({
+      task_type: choice(state.prompt === "open a PR" ? "pr" : "babysit", 0.9),
+    }),
+  });
+  const opening = await h.start("open a PR");
+  assert.match(opening, /Confirm explicit user authorization for each action and target/);
+  assert.match(opening, /Opening a PR is not permission to merge\./);
+  h.setBranch([user("open a PR"), assistant("Opened #42")]);
+  const section = await h.start("Watch PR #42");
+  assert.match(section, /^## Playbook: babysit a pull request/);
+  assert.match(h.asks.at(-1).questions.task_type.criteria.babysit, /Not opening or reviewing a PR/);
+  assert.match(
+    section,
+    /Do not commit, push, post replies or merge without explicit user authorization for the action and target\./,
+  );
+  assert.match(section, /`ready` is not permission to merge\./);
+  assert.equal(taskTypeFromAnswer(choice("babysit", 0.3)), NO_PLAYBOOK);
+  await h.playbook("perf");
+  assert.match(await h.start("Babysit this PR"), /^## Playbook: performance/);
+  assert.equal(h.asks.length, 2);
 });
 
 test("none, an unsure answer, or a dead judge inject nothing", async () => {
@@ -381,6 +406,52 @@ test("presentation is batched on a new task and judged afresh on a continuation"
   assert.deepEqual(Object.keys(h.asks[1].questions), ["presentation"]);
   assert.match(h.presentation(), /reply in the conversation/);
   assert.equal(h.asks.length, 2);
+});
+
+test("plain continuations and explicit formats don't need a presentation judgment", async () => {
+  const h = harness({ mode: "tui", tools: ["present_response"], fail: true });
+  await h.start("Explain the cache in plain text.");
+  assert.deepEqual(Object.keys(h.asks[0].questions), ["task_type"]);
+  assert.match(h.presentation(), /reply in the conversation/);
+  h.setBranch([user("Explain the cache in plain text."), assistant()]);
+  for (const prompt of ["OK!", "thanks", "go ahead", "continue", "keep going", "plain text only"]) {
+    await h.start(prompt);
+    assert.match(h.presentation(), /reply in the conversation/, prompt);
+  }
+  await h.start("Show me a preview.");
+  assert.match(h.presentation(), /use present_response/);
+  assert.equal(h.asks.length, 1);
+  for (const prompt of [
+    "compare these",
+    "fix preview",
+    "plain text or a preview?",
+    "don't show it in a pane",
+  ]) {
+    await h.start(prompt);
+    assert.ok(h.asks.at(-1).questions.presentation, prompt);
+    assert.equal(h.presentation(), undefined);
+  }
+  assert.equal(h.asks.length, 5);
+});
+
+test("explicit preview keeps task and difficulty routing and respects presentation opt-out", async () => {
+  const prompt = "Show me an interactive preview of the new homepage";
+  const options = {
+    selected: { provider: "router", id: "auto" },
+    mode: "tui",
+    tools: ["present_response"],
+    answers: () => ({ task_type: choice("feature"), difficulty: { type: "score", score: 1 } }),
+  };
+  const h = harness(options);
+  assert.match(await h.start(prompt), /Playbook: feature/);
+  assert.deepEqual(Object.keys(h.asks[0].questions), ["task_type", "difficulty"]);
+  assert.match(h.presentation(), /use present_response/);
+  await h.route(prompt, [user(prompt)]);
+  assert.equal(h.asks.length, 1);
+  process.env.PI_ROUTER_PRESENTATION = "off";
+  const off = harness(options);
+  await off.start(prompt);
+  assert.equal(off.presentation(), undefined);
 });
 
 test("an uncertain presentation judgment injects no instruction", async () => {

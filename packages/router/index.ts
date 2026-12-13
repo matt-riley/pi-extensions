@@ -57,9 +57,14 @@ import {
   buildTaskTypeQuestion,
   loadPlaybook,
   NO_PLAYBOOK,
+  startsPrTask,
   taskTypeFromAnswer,
 } from "./playbook.mjs";
-import { presentationGuidance, presentationQuestion } from "./presentation.mjs";
+import {
+  localPresentationGuidance,
+  presentationGuidance,
+  presentationQuestion,
+} from "./presentation.mjs";
 import { createPlaybookPin } from "./playbook-pin.mjs";
 import {
   buildDifficultyState,
@@ -643,7 +648,7 @@ export default function piRouterExtension(
     // skips the judgment, and never applies in a subagent child.
     const pin: string | undefined = isSubagentChild ? undefined : playbookPin.pinned;
 
-    const judgePresentation =
+    const usePresentation =
       config.enabled &&
       presentationEnabled &&
       !isSubagentChild &&
@@ -651,11 +656,10 @@ export default function piRouterExtension(
       pi.getActiveTools?.().includes("present_response");
     const usePlaybook =
       pin !== undefined || (config.enabled && playbooksEnabled && !isSubagentChild);
-    if (usePlaybook || judgePresentation) {
+    if (usePlaybook || usePresentation) {
       const epoch = generation;
-      const prompt = String(event?.prompt ?? "")
-        .trim()
-        .slice(0, 2000);
+      const fullPrompt = String(event?.prompt ?? "").trim();
+      const prompt = fullPrompt.slice(0, 2000);
       if (!prompt) return;
 
       const forcedPending =
@@ -676,10 +680,13 @@ export default function piRouterExtension(
         baseline: stuckBaseline(ctx),
       });
 
-      const refresh = usePlaybook && (boundary.route || playbook === undefined);
+      const newTask = boundary.route || playbook === undefined;
+      const refresh = usePlaybook && (newTask || (pin === undefined && startsPrTask(prompt)));
       const judgeTask = refresh && pin === undefined;
       const judgeDifficulty =
-        judgeTask && !forcedPending && modelKey(ctx?.model ?? null) === VIRTUAL_KEY;
+        judgeTask && newTask && !forcedPending && modelKey(ctx?.model ?? null) === VIRTUAL_KEY;
+      let guidance = usePresentation && localPresentationGuidance(fullPrompt);
+      const judgePresentation = usePresentation && !guidance;
       let type = pin ?? NO_PLAYBOOK;
       if (judgeTask || judgePresentation) {
         try {
@@ -699,8 +706,7 @@ export default function piRouterExtension(
           if (!config.enabled || epoch !== generation) return;
           if (judgeTask) type = taskTypeFromAnswer(result?.answers?.task_type);
           if (judgeDifficulty && result?.answers) pending = { prompt, answers: result.answers };
-          const guidance = judgePresentation && presentationGuidance(result?.answers?.presentation);
-          if (guidance) event.systemPromptOptions.sections.router_presentation = guidance;
+          if (judgePresentation) guidance = presentationGuidance(result?.answers?.presentation);
         } catch {
           // Missing judgments leave presentation to the model and task type at its default.
         }
@@ -723,6 +729,7 @@ export default function piRouterExtension(
       }
 
       // Pi 1.2+: a prompt section, not a full `systemPrompt` replacement.
+      if (guidance) event.systemPromptOptions.sections.router_presentation = guidance;
       if (usePlaybook && playbook?.text)
         event.systemPromptOptions.sections.router_playbook = playbook.text;
     }

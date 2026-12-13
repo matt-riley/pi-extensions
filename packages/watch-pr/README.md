@@ -36,6 +36,11 @@ quoted, and capped at 500 characters; it is external evidence, not instructions.
 Unsupported checks, stale heads and missing evidence yield no diagnosis.
 The default performs no additional reads, and explanations never affect readiness.
 
+The tool result keeps the PR number and state, review decision, readiness verdict,
+CI evidence for the head SHA and the independent verifier's patch match together
+in `details`. Done Gate reads that same `ci` record. A missing match is unknown,
+not approval, and a closed PR is not necessarily merged.
+
 ## `verified:`
 
 The last line of every report says whether the change was verified, separately
