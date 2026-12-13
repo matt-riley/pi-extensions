@@ -272,9 +272,10 @@ because a prompt alone does not tell them apart: `hillclimb`, `prototype`,
 (figure it out). Argument parsing and pin state live in
 [`playbook-pin.mjs`](./playbook-pin.mjs).
 
-- **One judgement per task.** Follow-ups keep the task's playbook until the next
-  task boundary. A direct request like “open a PR” or “watch PR #42” can select `pr` or `babysit` even
-  on a short follow-up. Monitoring defaults to a read-only check and grants no permission
+- **Reuse the task playbook.** Direct requests like “open a PR” or “watch PR #42”
+  select `pr` or `babysit` locally, including on short follow-ups. A fresh “done”
+  selects no playbook. These prompts skip presentation and task-type judgments,
+  not automatic model difficulty routing. Compound requests still use judgment. Monitoring defaults to a read-only check and grants no permission
   to commit, push, post replies or merge.
 - **Nothing when unsure.** `none`, a chosen type below 0.5 probability, a
   missing key or a failed call all inject nothing. A wrong playbook costs more

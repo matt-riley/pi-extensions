@@ -177,9 +177,9 @@ test("a bug report gets the bug playbook in the system prompt", async () => {
 
 test("PR monitoring can start after opening a PR without authorizing publication", async () => {
   const h = harness({
-    answers: ({ state }) => ({
-      task_type: choice(state.prompt === "open a PR" ? "pr" : "babysit", 0.9),
-    }),
+    mode: "tui",
+    tools: ["present_response"],
+    fail: true,
   });
   const opening = await h.start("open a PR");
   assert.match(opening, /Confirm explicit user authorization for each action and target/);
@@ -187,7 +187,7 @@ test("PR monitoring can start after opening a PR without authorizing publication
   h.setBranch([user("open a PR"), assistant("Opened #42")]);
   const section = await h.start("Watch PR #42");
   assert.match(section, /^## Playbook: babysit a pull request/);
-  assert.match(h.asks.at(-1).questions.task_type.criteria.babysit, /Not opening or reviewing a PR/);
+  assert.match(buildTaskTypeQuestion().criteria.babysit, /Not opening or reviewing a PR/);
   assert.match(
     section,
     /Do not commit, push, post replies or merge without explicit user authorization for the action and target\./,
@@ -196,7 +196,31 @@ test("PR monitoring can start after opening a PR without authorizing publication
   assert.equal(taskTypeFromAnswer(choice("babysit", 0.3)), NO_PLAYBOOK);
   await h.playbook("perf");
   assert.match(await h.start("Babysit this PR"), /^## Playbook: performance/);
-  assert.equal(h.asks.length, 2);
+  assert.equal(h.asks.length, 0);
+});
+
+test("explicit PR actions preserve difficulty and defer compound requests to judgment", async () => {
+  const h = harness({
+    selected: { provider: "router", id: "auto" },
+    mode: "tui",
+    tools: ["present_response"],
+    answers: () => ({ task_type: choice("feature", 0.9) }),
+  });
+  await h.start("Please create a pull request.");
+  assert.deepEqual(Object.keys(h.asks[0].questions), ["difficulty"]);
+  await h.start("Watch PR #42 and show a preview");
+  assert.ok(h.asks.at(-1).questions.task_type);
+  assert.ok(h.asks.at(-1).questions.presentation);
+});
+
+test("a fresh done acknowledgement does not select an autonomous playbook", async () => {
+  const h = harness({
+    mode: "tui",
+    tools: ["present_response"],
+    answers: () => ({ task_type: choice("autonomous", 0.99) }),
+  });
+  assert.equal(await h.start("Done!"), undefined);
+  assert.equal(h.asks.length, 0);
 });
 
 test("none, an unsure answer, or a dead judge inject nothing", async () => {

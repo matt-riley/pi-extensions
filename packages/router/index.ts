@@ -58,6 +58,7 @@ import {
   loadPlaybook,
   NO_PLAYBOOK,
   startsPrTask,
+  localTaskType,
   taskTypeFromAnswer,
 } from "./playbook.mjs";
 import {
@@ -682,13 +683,18 @@ export default function piRouterExtension(
 
       const newTask = boundary.route || playbook === undefined;
       const refresh = usePlaybook && (newTask || (pin === undefined && startsPrTask(prompt)));
-      const judgeTask = refresh && pin === undefined;
+      const local = localTaskType(fullPrompt);
+      const judgeTask = refresh && pin === undefined && local === undefined;
       const judgeDifficulty =
-        judgeTask && newTask && !forcedPending && modelKey(ctx?.model ?? null) === VIRTUAL_KEY;
+        refresh &&
+        pin === undefined &&
+        newTask &&
+        !forcedPending &&
+        modelKey(ctx?.model ?? null) === VIRTUAL_KEY;
       let guidance = usePresentation && localPresentationGuidance(fullPrompt);
-      const judgePresentation = usePresentation && !guidance;
-      let type = pin ?? NO_PLAYBOOK;
-      if (judgeTask || judgePresentation) {
+      const judgePresentation = usePresentation && !guidance && local === undefined;
+      let type = pin ?? local ?? NO_PLAYBOOK;
+      if (judgeTask || judgePresentation || judgeDifficulty) {
         try {
           const result = await judge({
             state: buildDifficultyState({
