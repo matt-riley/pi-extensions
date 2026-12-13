@@ -23,7 +23,13 @@ import {
   MAX_CARRIED_RULES,
   withoutRules,
 } from "./handoff-rules.mjs";
-import { estimateTokens, messageText, segmentMessages, splitSpans } from "./segment.mjs";
+import {
+  estimateTokens,
+  messageText,
+  segmentMessages,
+  segmentText,
+  splitSpans,
+} from "./segment.mjs";
 
 const MAX_SEGMENTS = 400;
 const VERBATIM_MAX = 4000;
@@ -642,7 +648,7 @@ const summarizableMessages = (entries, startIndex, cutIndex) => {
   for (let i = startIndex; i < cutIndex; i++) {
     if (entries[i]?.sourceEntry?.type === "compaction") continue;
     for (const message of entries[i]?.messages ?? []) {
-      if (message?.role !== "system" && messageText(message).trim()) count++;
+      if (message?.role !== "system" && segmentText(message)) count++;
     }
   }
   return count;
