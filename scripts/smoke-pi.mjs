@@ -41,9 +41,17 @@ const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-  if (req.url === "/v1/systemone" && ["semantic", "injection", "jobs"].includes(phase)) {
+  if (req.url === "/v1/systemone" && ["semantic", "injection", "jobs", "triage"].includes(phase)) {
     judgmentRequests.push(body);
     const answers = {};
+    if (body.questions?.failure_class)
+      answers.failure_class = {
+        type: "choice",
+        choice: "user_error",
+        confidence: 0.99,
+        probabilities: { user_error: 0.99 },
+      };
+    if (body.questions?.leaks_secret) answers.leaks_secret = { type: "noul", noul: 0.01 };
     if (body.questions?.watch_0) answers.watch_0 = { type: "noul", noul: 0.96 };
     if (body.questions?.implements) answers.implements = { type: "noul", noul: 0.95 };
     if (body.questions?.injection) answers.injection = { type: "noul", noul: 0.99 };
@@ -560,6 +568,40 @@ export default function (pi) {
   assert.equal(await readFile(path.join(cwd, "existing file.md"), "utf8"), plainDoc);
   console.log("ok: /deslop reads and rewrites an existing file in the real host (scripted model)");
   const codeTool = (code) => ({ name: "codemode", arguments: { code } });
+  phase = "triage";
+  const triageCount = () => judgmentRequests.filter((r) => r.questions?.failure_class).length;
+  const beforeTriage = triageCount();
+  const nestedFailure = codeTool(
+    'await tools.edit({path:"NESTED_ERROR.missing",edits:[{oldText:"a",newText:"b"}]});',
+  );
+  scripted = [nestedFailure];
+  const nested = await prompt("SMOKE_TRIAGE: propagate a failed nested tool.");
+  const failure = nested.find((e) => e.type === "message_end" && e.message?.role === "toolResult");
+  assert.equal(triageCount() - beforeTriage, 1);
+  assert.equal(
+    JSON.stringify(failure?.message.content).match(/Failure triage: invocation/g)?.length,
+    1,
+  );
+  scripted = [nestedFailure];
+  const repeat = await prompt("SMOKE_TRIAGE: repeat the same nested failure.");
+  const repeated = repeat.find((e) => e.type === "message_end" && e.message?.role === "toolResult");
+  assert.equal(failure?.message.isError, true);
+  assert.equal(repeated?.message.isError, true);
+  assert.match(JSON.stringify(repeated?.message.content), /NESTED_ERROR/);
+  assert.equal(triageCount() - beforeTriage, 1, "the repeated error needs no new judgment");
+  scripted = [
+    codeTool('text("EXTRA_OUTPUT"); await tools.bash({command:"printf OTHER_ERROR; exit 2"});'),
+  ];
+  await prompt("SMOKE_TRIAGE: include independent output before the error.");
+  assert.equal(triageCount() - beforeTriage, 3);
+  scripted = [
+    codeTool(
+      'try { await tools.bash({command:"printf CAUGHT; exit 3"}); } catch { throw new Error("NEW_FAILURE"); }',
+    ),
+  ];
+  await prompt("SMOKE_TRIAGE: replace the nested failure with a script error.");
+  assert.equal(triageCount() - beforeTriage, 5);
+  console.log("ok: diagnosis triages a nested failure once and checks additional script output");
   phase = "watch-pr";
   const pullRequest = {
     number: 7,

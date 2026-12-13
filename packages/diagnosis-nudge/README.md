@@ -66,6 +66,9 @@ not be quoted again. Advice appears only at 0.6 confidence or above: below
 that, wrong advice is worse than none. The triage runs once per distinct
 failure excerpt (up to 2,000 characters around a diagnostic, or the head and tail if none is recognized), at most 30 times a session, takes a 2.5s deadline of its own, and any
 failure of the judgment leaves the deterministic nudge exactly as it was.
+When codemode only repeats a single nested error with its advice, it gets no
+second judgment. The same applies to an exact retry without the advice.
+Extra script output or a different error still gets checked.
 
 A redaction is a leak signal in its own right: the redactor knows it replaced
 a credential before the request left, and the model answering "does this

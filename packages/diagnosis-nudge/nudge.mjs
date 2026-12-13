@@ -59,6 +59,7 @@ export function createNudgeState() {
     unaddressed: false,
     nudged: false,
     seen: new Set(),
+    echo: null,
     judged: 0,
     readOnly: 0,
     stalled: false,
@@ -69,6 +70,7 @@ export function resetNudgeState(state) {
   state.unaddressed = false;
   state.nudged = false;
   state.seen.clear();
+  state.echo = null;
   state.judged = 0;
   state.readOnly = 0;
   state.stalled = false;
