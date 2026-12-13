@@ -97,7 +97,17 @@ export default function piWatchPrExtension(pi: ExtensionAPI) {
           lines.push(verifiedLine(recorded, current));
           return {
             content: [{ type: "text", text: `${verdict}\n${lines.join("\n")}` }],
-            details: { ci: snap.note ? undefined : ciEvidence(snap.pr) },
+            details: {
+              verdict,
+              pr: snap.pr.number,
+              state: snap.pr.state,
+              review: snap.note ? undefined : snap.pr.reviewDecision,
+              ci: snap.note ? undefined : ciEvidence(snap.pr),
+              verification: {
+                verdict: recorded?.verdict ?? "unknown",
+                matchesPatch: recorded?.patchId && current ? recorded.patchId === current : null,
+              },
+            },
           };
         }
         await sleep(POLL_MS, signal);

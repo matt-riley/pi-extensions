@@ -87,7 +87,8 @@ format is already the Agent Skills standard, so nothing else is needed.
 
 ## TypeSafe selection
 
-Lexical ranking is deterministic and offline, but it only sees words. When a TypeSafe
+An exact skill name (ignoring case and surrounding whitespace) returns that skill
+locally. For other queries, lexical ranking only sees words. When a TypeSafe
 key is reachable (`TYPESAFE_API_KEY`, `LORE_TYPESAFE_API_KEY`, or `typesafe.apiKey` in the
 lore config) one Choice question re-ranks the result **by intent**:
 

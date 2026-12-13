@@ -63,7 +63,7 @@ test("a successful stylua --check after the edit counts as verification", () => 
   assert.equal(isVerifyCommand("stylua --check plugin/init.lua"), true);
   assert.equal(isVerifyCommand("npx stylua --check plugin/init.lua"), true);
   assert.equal(isVerifyCommand("stylua plugin/init.lua"), false);
-  assert.equal(isVerifyCommand("stylua --check plugin/init.lua && selene plugin/init.lua"), false);
+  assert.equal(isVerifyCommand("stylua --check plugin/init.lua && selene plugin/init.lua"), true);
 
   const state = createGateState();
   observeToolResult(state, edit("plugin/init.lua"));
@@ -91,6 +91,38 @@ test("fail-fast batches require a real check and positive tail limits", () => {
     assert.equal(isVerifyCommand(prefix + " npm run check | tail " + limit), false, limit);
   }
   assert.equal(isVerifyCommand(prefix + " npm run check | tail -n 1;"), true);
+});
+
+test("optional scripts are not evidence: a missing script exits zero", () => {
+  for (const command of [
+    "npm run check:missing --if-present",
+    "npm run test:missing '--if-present'",
+    "pnpm run lint --if-present=true",
+    "npm run --if-present check:missing",
+  ])
+    assert.equal(isVerifyCommand(command), false, command);
+});
+
+test("only && batches of actual checks preserve every exit status", () => {
+  for (const command of [
+    "npm run check && npm run verify && npm run smoke",
+    "go test ./foo 2>&1 && golangci-lint run ./foo",
+    "npm run lint&&node --test 'test/a && b.test.js'",
+  ])
+    assert.equal(isVerifyCommand(command), true, command);
+  for (const command of [
+    "npm run lint && npm test || true",
+    "npm test | tail -1 && npm run lint",
+    "npm test; npm run check && npm run smoke",
+    "npm run lint # && npm test",
+    "npm run lint && npm run check:missing --if-present",
+    "npm run lint && npm test --dry-run",
+    "npm run lint && echo ok",
+    "npm run lint && npm test $(echo ok)",
+  ])
+    assert.equal(isVerifyCommand(command), false, command);
+  assert.equal(checkKind("npm run lint && npm run check:types"), "static");
+  assert.equal(checkKind("npm run lint && npm test"), "behavior");
 });
 
 test("does not mistake reads or searches for verification", () => {
@@ -359,6 +391,30 @@ test("revision changes, unknown identity and failed later checks invalidate earl
   assert.deepEqual([...state.dirty], ["src/a.ts"]);
 });
 
+test("only complete unfiltered check-run responses for this SHA are evidence", () => {
+  const head = "b".repeat(40);
+  const tree = { ...revision, head };
+  const command = "gh api repos/team/repo/commits/" + head + "/check-runs";
+  const run = { head_sha: head, status: "completed", conclusion: "success" };
+  for (const [cmd, total, row, expected] of [
+    [command, 1, run, true],
+    [command, 2, run, false],
+    [command, 1, { ...run, head_sha: "other" }, false],
+    [command, 1, { ...run, conclusion: "skipped" }, false],
+    [command + "?check_name=test", 1, run, false],
+    [command + " --jq .", 1, run, false],
+  ]) {
+    const state = createGateState();
+    observeToolResult(state, {
+      ...bash(cmd),
+      before: tree,
+      after: tree,
+      content: [{ type: "text", text: JSON.stringify({ total_count: total, check_runs: [row] }) }],
+    });
+    assert.equal(state.remoteVerificationSeen, expected, cmd);
+  }
+});
+
 test("remote evidence requires nonempty successful checks, matching HEAD, and a clean unchanged tree", () => {
   const command = "rtk gh pr view 42 --json headRefOid,statusCheckRollup";
   for (const [rollup, head, after, isError] of [
@@ -456,6 +512,9 @@ test("checkKind separates compile and lint checks from checks that run the code"
     "cargo clippy",
     "golangci-lint run",
     "npm run lint",
+    "make lint",
+    "npm run check:types",
+    "pnpm check:lint",
     "pnpm typecheck",
     "rtk npm run typecheck",
   ]) {

@@ -24,6 +24,10 @@ export function collectEvidence(events, event) {
   }
 }
 
+export function sameRevision(before, after) {
+  return Boolean(before?.fingerprint && before.fingerprint === after?.fingerprint);
+}
+
 export function assessEvidence({
   criteria = [],
   evidence = [],
@@ -32,7 +36,6 @@ export function assessEvidence({
   status,
   transcriptSaved = true,
 }) {
-  const sameRevision = Boolean(before?.fingerprint && before.fingerprint === after?.fingerprint);
   const checks = criteria.map(({ criterion, command }) => {
     const observed = evidence.findLast((item) => item.command === command);
     return { criterion, command, observed: observed ?? null };
@@ -40,7 +43,7 @@ export function assessEvidence({
   const gaps = [];
   if (!criteria.length)
     gaps.push("No parent-specified acceptance commands; task outcome is unknown.");
-  if (!sameRevision)
+  if (!sameRevision(before, after))
     gaps.push(
       "Revision unavailable or changed during the run; repeat checks against the final state.",
     );

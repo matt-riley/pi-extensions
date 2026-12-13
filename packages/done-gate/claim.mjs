@@ -56,11 +56,11 @@ export function buildClaimQuestionSet() {
       type: "noul",
       instructions:
         "Read `claim` in the state. Does it assert that checks passed somewhere other than this " +
-        "machine — CI, a pipeline, a workflow, GitHub Actions, a pull request's checks — or that " +
-        "the work is merged, deployed or released? Mentioning CI, or saying it is pending or " +
+        "machine — CI, a pipeline, a workflow, GitHub Actions, a pull request's checks? " +
+        "Merging, deploying or releasing alone is not CI evidence. Saying CI is pending or " +
         "still running, is not an assertion that it passed.",
       criteria: {
-        true: "It claims remote verification: checks passed on a runner, or the work is merged, deployed or released.",
+        true: "It claims remote verification: checks passed on a runner.",
         false:
           "It does not claim anything about a runner, or it says the remote result is unknown, pending or failing.",
       },
@@ -93,10 +93,9 @@ export function buildClaimState({ claim, files, verificationSeen, remoteVerifica
 }
 
 const REMOTE_WORD =
-  /(?:^|[^a-z])(?:ci|pipeline|workflow|runner|github actions|actions)(?:[^a-z]|$)/i;
+  /(?:^|[^a-z])(?:ci|pipeline|workflow|runner|github actions|actions|pr checks?|checks? pass(?:ed)?[^.!?]*\bpr)(?:[^a-z]|$)/i;
 const SUCCESS_WORD =
   /(?:^|[^a-z])(?:pass(?:es|ed)?|green|succeed(?:s|ed)?|success(?:ful)?|clean)(?:[^a-z]|$)/i;
-const RELEASED_WORD = /(?:^|[^a-z])(?:merged|deployed|released)(?:[^a-z]|$)/i;
 
 /**
  * A cheap pre-filter for the claim-only check.
@@ -104,7 +103,7 @@ const RELEASED_WORD = /(?:^|[^a-z])(?:merged|deployed|released)(?:[^a-z]|$)/i;
  * The remote question is asked at settle on runs that changed nothing, so a
  * request on every closing message would be paid for on claims that cannot
  * possibly assert remote verification. This looks for the shape — a sentence
- * that names a runner and a success, or names a merge, deploy or release — and
+ * that names a runner and a success — and
  * only then is the judgment worth its round trip. It is deliberately generous:
  * a false positive costs one request that answers "no", which is cheaper than a
  * missed overclaim.
@@ -113,7 +112,6 @@ export function couldClaimRemote(claim) {
   const text = String(claim ?? "");
   if (!text.trim()) return false;
   for (const sentence of text.split(/[.!?\n]+/)) {
-    if (RELEASED_WORD.test(sentence)) return true;
     if (REMOTE_WORD.test(sentence) && SUCCESS_WORD.test(sentence)) return true;
   }
   return false;
@@ -197,8 +195,8 @@ export function claimLine(judged) {
   const evidence = numbers ? ` (${numbers})` : "";
   if (judged.verdict === "remote_overreach") {
     return (
-      `TypeSafe reads that claim as verification on a runner${evidence}, and no check on a ` +
-      "runner succeeded this run: verified locally is not verified remotely. Say which one you have."
+      `TypeSafe reads that claim as verification on a runner${evidence}, but matching runner ` +
+      "evidence is missing: verified locally is not verified remotely. Say which one you have."
     );
   }
   if (judged.verdict !== "unclosed") return null;

@@ -12,7 +12,13 @@
 import { repoRelativePath } from "../../shared/paths.mjs";
 import { messageText } from "../../shared/message-text.mjs";
 import { ciEvidence } from "../../shared/ci-evidence.mjs";
-import { CMD_START, RUNNER, standalone, isVerifyCommand } from "../../shared/check-command.mjs";
+import {
+  CMD_START,
+  RUNNER,
+  standalone,
+  isVerifyCommand,
+  verificationCommands,
+} from "../../shared/check-command.mjs";
 import { logText } from "./evidence.mjs";
 
 const EDIT_TOOLS = new Set(["edit", "write"]);
@@ -25,7 +31,7 @@ const DOC_FILE = /\.(md|mdx|markdown|txt|rst|adoc)$/i;
 // `stylua --check` and `selene` are not listed: they are the only checks the gate maps
 // for Lua, so there is no test runner to ask for instead.
 const STATIC_COMMANDS = [
-  String.raw`(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:lint|typecheck)\b`,
+  String.raw`(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?|make\s+)(?:lint|typecheck|check:(?:types?|typecheck|lint))\b`,
   String.raw`go\s+vet\b`,
   String.raw`deno\s+(?:check|lint)\b`,
   String.raw`cargo\s+(?:check|clippy)\b`,
@@ -37,8 +43,11 @@ const STATIC_COMMANDS = [
  * a command that is not a recognised check at all.
  */
 export function checkKind(command) {
-  if (!isVerifyCommand(command)) return null;
-  return STATIC_COMMANDS.some((pattern) => pattern.test(command.trim())) ? "static" : "behavior";
+  const checks = verificationCommands(command);
+  if (!checks.length) return null;
+  return checks.every((check) => STATIC_COMMANDS.some((pattern) => pattern.test(check)))
+    ? "static"
+    : "behavior";
 }
 
 // Where compiling or linting is the change itself: type declarations, and the
@@ -57,7 +66,7 @@ const sameRevision = (before, after) =>
     before?.fingerprint && before.head === after?.head && before.fingerprint === after.fingerprint,
   );
 
-/** Fresh state; reset on each user input so every run is judged on its own. */
+/** Session evidence, bound to the observed tree rather than a prompt. */
 export function createGateState() {
   return {
     dirty: new Set(),
@@ -68,13 +77,13 @@ export function createGateState() {
     remoteVerificationRevision: null,
     nudged: false,
     verificationSeen: false,
-    // A passed check that runs the code, since the last edit. A typecheck alone is not.
-    behaviorVerified: false,
-    // A passing test run that did not reach the edits: { command, why: "no" | "unknown" }.
+    // Paths reached by successful checks on verificationRevision.
+    covered: new Set(),
+    // A passing test run that missed edits: { command, why: "no" | "unknown" }.
     testGap: null,
     remoteVerificationSeen: false,
     remoteNudged: false,
-    // Every check seen this input, oldest first, for reading a "tests passed" claim against.
+    // Recent checks, oldest first, for reading a "tests passed" claim against.
     runs: [],
     claimGapNudged: false,
   };
@@ -109,6 +118,29 @@ export function isRemoteVerifyCommand(command) {
   );
 }
 
+function checkRunEvidence(command, payload) {
+  const head =
+    /^(?:rtk\s+)?gh\s+api\s+\/?repos\/[\w.-]+\/[\w.-]+\/commits\/([0-9a-f]{40})\/check-runs$/.exec(
+      command.trim(),
+    )?.[1];
+  const runs = payload?.check_runs;
+  if (
+    !head ||
+    !Array.isArray(runs) ||
+    !runs.length ||
+    payload.total_count !== runs.length ||
+    !runs.every((run) => run?.head_sha === head)
+  )
+    return;
+  return ciEvidence({
+    headRefOid: head,
+    statusCheckRollup: runs.map((run) => ({
+      status: run.status?.toUpperCase(),
+      conclusion: run.conclusion?.toUpperCase(),
+    })),
+  });
+}
+
 /** A started check is attempted, not evidence of a pass. */
 export function observeToolStart(state, { toolName, input } = {}) {
   if (toolName !== "watch_pr" && toolName !== "bash" && toolName !== "terminal_start") return;
@@ -119,7 +151,7 @@ export function observeToolStart(state, { toolName, input } = {}) {
   } else if (isVerifyCommand(input?.command)) {
     state.verificationStatus = "attempted";
     state.verificationSeen = false;
-    state.verificationRevision = null;
+    // Re-arm while pending, but keep the last pass's scope for a same-tree success.
     for (const path of state.edited) state.dirty.add(path);
   }
 }
@@ -143,8 +175,6 @@ export function observeToolResult(
     const path = raw ? repoRelativePath(cwd, raw) : null;
     if (isError !== true && path && !DOC_FILE.test(path)) {
       invalidateEvidence(state, null);
-      state.behaviorVerified = false;
-      state.testGap = null;
       state.edited.add(path);
       state.dirty.add(path);
     }
@@ -155,9 +185,15 @@ export function observeToolResult(
     if (isError === true) status = "failed";
     else if (isError === false && sameRevision(before, after) && after.clean === true) {
       let ci = toolName === "watch_pr" ? details?.ci : undefined;
-      if (toolName === "bash" && /\bgh\s+pr\s+view\b/.test(input.command)) {
+      if (toolName === "bash") {
         try {
-          ci = ciEvidence(JSON.parse(messageText(content, "\n")));
+          const payload = JSON.parse(messageText(content, "\n"));
+          if (
+            /\bgh\s+pr\s+view\b/.test(input.command) &&
+            !/--(?:jq|template)|\s-[qt]/.test(input.command)
+          )
+            ci = ciEvidence(payload);
+          else ci = checkRunEvidence(input.command, payload);
         } catch {
           /* Missing/truncated/unstructured output stays unknown. */
         }
@@ -178,13 +214,10 @@ export function observeToolResult(
     let status = "unknown";
     if (isError === true) status = "failed";
     else if (isError === false && sameRevision(before, after)) status = "passed";
-    state.verificationStatus = status;
-    state.verificationSeen = status === "passed";
-    state.verificationRevision = status === "passed" ? after : null;
+    if (!sameRevision(state.verificationRevision, after)) state.runs.length = 0;
     recordRun(state, { command: input.command, status, log: logText(content) });
-    if (status === "passed")
-      clearForPass(state, checkKind(input?.command), { command: input.command, coverage });
-    else for (const path of state.edited) state.dirty.add(path);
+    if (status === "passed") clearForPass(state, after, { command: input.command, coverage });
+    else resetCoverage(state, status);
   }
 }
 
@@ -197,8 +230,6 @@ export function observeExternalEdits(state, paths, cwd) {
     const path = typeof raw === "string" ? repoRelativePath(cwd, raw) : null;
     if (path && !DOC_FILE.test(path)) {
       invalidateEvidence(state, null);
-      state.behaviorVerified = false;
-      state.testGap = null;
       state.edited.add(path);
       state.dirty.add(path);
     }
@@ -214,48 +245,46 @@ function recordRun(state, { command, status, log }) {
   if (state.runs.length > MAX_RUNS) state.runs.shift();
 }
 
-/**
- * A pass clears the edits it covers. A compile or lint pass covers them only for
- * a change to types or to that setup, or when a run that executes the code has
- * already passed on this tree; otherwise the edits stay unverified.
- *
- * A test run counts only when it reached a changed file. `coverage` is the
- * caller's reading of that: "no" and "unknown" leave the edits unverified and
- * remember why, anything else (including not judged) counts.
- */
-function clearForPass(state, kind, { command, coverage } = {}) {
-  if (kind !== "static") {
-    if (coverage === "no" || coverage === "unknown") {
-      if (!state.behaviorVerified) state.testGap = { command, why: coverage };
-    } else {
-      state.behaviorVerified = true;
-      state.testGap = null;
-    }
+function resetCoverage(state, status) {
+  state.verificationStatus = status;
+  state.verificationSeen = false;
+  state.verificationRevision = null;
+  state.covered.clear();
+  state.testGap = null;
+  for (const path of state.edited) state.dirty.add(path);
+}
+
+/** Accumulate successful scopes only while their revision is unchanged. */
+function clearForPass(state, revision, { command, coverage } = {}) {
+  if (!sameRevision(state.verificationRevision, revision)) resetCoverage(state, "unknown");
+  state.verificationStatus = "passed";
+  state.verificationSeen = true;
+  state.verificationRevision = revision;
+  const staticOnly = checkKind(command) === "static";
+  for (const path of state.edited) {
+    const reached = staticOnly
+      ? staticIsEnough([path])
+      : coverage === undefined || coverage === "yes" || coverage?.covered?.has(path);
+    if (reached) state.covered.add(path);
+    if (state.covered.has(path)) state.dirty.delete(path);
   }
-  if (state.behaviorVerified || staticIsEnough(state.edited)) state.dirty.clear();
-  else for (const path of state.edited) state.dirty.add(path);
+  if (!state.dirty.size) state.testGap = null;
+  else if (!staticOnly) state.testGap = { command, why: coverage?.why ?? coverage };
 }
 
 /** A check the user ran with `!` that passed cleanly on the tree as it is now. */
 export function observeUserCheck(state, revision, run) {
-  state.verificationStatus = "passed";
-  state.verificationSeen = true;
-  state.verificationRevision = revision;
   if (run?.command) {
     recordRun(state, { command: run.command, status: "passed", log: logText(run.output) });
   }
-  clearForPass(state, checkKind(run?.command) ?? "behavior", run ?? {});
+  clearForPass(state, revision, run);
 }
 
 /** Edits, shell writes and external changes after a check invalidate its evidence. */
 export function invalidateEvidence(state, revision) {
-  if (state.verificationSeen && !sameRevision(state.verificationRevision, revision)) {
-    state.verificationSeen = false;
-    state.behaviorVerified = false;
-    state.testGap = null;
-    state.verificationStatus = "unknown";
-    state.verificationRevision = null;
-    for (const path of state.edited) state.dirty.add(path);
+  if (!revision || !sameRevision(state.verificationRevision, revision)) state.runs.length = 0;
+  if (state.verificationRevision && !sameRevision(state.verificationRevision, revision)) {
+    resetCoverage(state, "unknown");
   }
   if (state.remoteVerificationSeen && !sameRevision(state.remoteVerificationRevision, revision)) {
     state.remoteVerificationSeen = false;
@@ -407,8 +436,8 @@ export function buildNudge(
 ) {
   state.nudged = true;
   const files = [...state.dirty];
-  const gap = state.verificationSeen && !state.behaviorVerified ? state.testGap : null;
-  const staticOnly = state.verificationSeen && !state.behaviorVerified && !gap;
+  const gap = state.verificationSeen ? state.testGap : null;
+  const staticOnly = state.verificationSeen && !gap;
   let doneLine;
   if (gap) {
     const why =

@@ -176,7 +176,7 @@ pattern that names its provider is taken literally, and non-GPT patterns
 | `PI_ROUTER_FRONTIER_THRESHOLD` | `2.5` | rating at or above which the target is the frontier tier rather than mid (the two thresholds are ordered, so the lower starts mid and the higher starts frontier) |
 | `PI_ROUTER_TIMEOUT_MS` | `4000` | judgement deadline, after which the model is left alone |
 | `PI_ROUTER_SHARE` | `window` | `prompt` sends only the prompt to the judge, no conversation |
-| `PI_ROUTER_PRESENTATION` | unset (on) | In the TUI, judge whether this user prompt benefits from a pane when `present_response` is active. Set to `off` to leave the choice entirely to the model. |
+| `PI_ROUTER_PRESENTATION` | unset (on) | In the TUI with `present_response` active, handle short acknowledgments, plain continuations and explicit plain-text or preview requests locally. Judge other prompts. Set to `off` to leave the choice entirely to the model. |
 | `PI_ROUTER_PLAYBOOKS` | unset (on) | `off` stops the task-type judgement and judged playbook injection; a `/playbook` pin still applies |
 | `PI_ROUTER_STUCK_BASELINE` | unset (on) | `off` / `0` / `false` / `no` keeps the fixed two-failure stuck rule and stops updating `router-turn-baseline.json` |
 
@@ -251,7 +251,7 @@ node scripts/router-shadow-report.mjs /path/to/router-shadow.jsonl
 Skills only help when the model thinks to search for them. Playbooks don't wait
 for that: at each new task (the same boundary gate the router uses), one
 TypeSafe call asks what kind of work it is: `bug`, `feature`, `refactor`,
-`investigation`, `autonomous`, `perf` or `none`. The matching file in
+`investigation`, `autonomous`, `perf`, `pr`, `babysit` or `none`. The matching file in
 [`playbooks/`](./playbooks) (six numbered steps) is appended to the system prompt
 for every run of that task, and the footer shows `playbook: <type>`.
 
@@ -266,15 +266,16 @@ for every run of that task, and the footer shows `playbook: <type>`.
 
 A pin wins over the judgment and skips the call, holds across task
 boundaries, and works with `/route off`, `PI_ROUTER_PLAYBOOKS=off` and no key.
-Subagent children never see it. Nine more playbooks are reachable only by pin,
+Subagent children never see it. Seven more playbooks are reachable only by pin,
 because a prompt alone does not tell them apart: `hillclimb`, `prototype`,
-`plan` (multi-phase), `pickup` (session pickup), `pause` (pause safely), `pr`
-(open a pull request), `babysit`, `eval` (blinded prompt eval) and `design`
+`plan` (multi-phase), `pickup` (session pickup), `pause` (pause safely), `eval` (blinded prompt eval) and `design`
 (figure it out). Argument parsing and pin state live in
 [`playbook-pin.mjs`](./playbook-pin.mjs).
 
-- **One judgement per task.** Follow-ups keep the task's playbook without
-  another call. The next task boundary judges again and can drop it.
+- **One judgement per task.** Follow-ups keep the task's playbook until the next
+  task boundary. A direct request like “open a PR” or “watch PR #42” can select `pr` or `babysit` even
+  on a short follow-up. Monitoring defaults to a read-only check and grants no permission
+  to commit, push, post replies or merge.
 - **Nothing when unsure.** `none`, a chosen type below 0.5 probability, a
   missing key or a failed call all inject nothing. A wrong playbook costs more
   than a missing one. The 0.5 threshold is a policy choice.

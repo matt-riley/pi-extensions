@@ -136,6 +136,108 @@ test("segmentMessages pairs tool results with their call's path and offset", () 
   assert.equal(segments[1].tool, "read");
 });
 
+function codemodeRead(code, output) {
+  const call = { type: "toolCall", id: "c1", name: "codemode", arguments: { code } };
+  const read = {
+    id: "c1/1",
+    name: "read",
+    status: "ok",
+    arguments: { path: "src/client.ts", offset: 101 },
+  };
+  return [
+    { role: "assistant", content: [call] },
+    {
+      role: "toolResult",
+      toolCallId: "c1",
+      toolName: "codemode",
+      isError: false,
+      nestedCalls: { complete: true, calls: [read] },
+      content: [
+        { type: "text", text: "Script completed\nWall time 0.1 seconds\nOutput:\n" },
+        { type: "text", text: output },
+      ],
+    },
+  ];
+}
+
+const readScript = 'await tools.read({ path: "src/client.ts", offset: 101 })';
+
+test("a direct codemode read points into the file, not the script header or read footer", async () => {
+  const output = `\n${"line\n".repeat(24)}function retry() {}\n\n[8 more lines in file. Use offset=127 to continue.]`;
+  for (const code of [`return ${readScript};`, `text(${readScript})`]) {
+    const result = await composeHandoff({
+      messages: [user("fix retry"), ...codemodeRead(code, output)],
+      tokensBefore: 100000,
+      ask: fakeAsk(),
+    });
+    assert.match(result.summary, /src\/client\.ts:126-126 \(starts: "function retry\(\) \{\}"\)/);
+    assert.doesNotMatch(result.summary, /Script completed|more lines in file/);
+  }
+});
+
+test("known rules and direct reads save judgments without losing rules or pointers", async () => {
+  const rule = "Never deploy to production.";
+  const preference = "ALWAYS use tabs";
+  const scored = [];
+  let requests = 0;
+  const ask = fakeAsk();
+  const result = await composeHandoff({
+    messages: [
+      user(rule),
+      user(preference),
+      readCall("r", "native.ts"),
+      readResult("r", "retry here"),
+      ...codemodeRead(`return ${readScript}`, "retry there"),
+      ...codemodeRead(`return (${readScript}).trim()`, "derived answer"),
+      { ...readResult("r", "permission denied"), isError: true },
+    ],
+    tokensBefore: 100000,
+    ask: async (req) => {
+      requests++;
+      if (req.questions.disposition) scored.push(req.state.segment);
+      return ask(req);
+    },
+  });
+  assert.equal(requests, 8, "six segments and two goal candidates; no single-window rankings");
+  assert.equal(scored.length, 6);
+  assert.equal(result.details.safeCompact.judging.requests, 6);
+  assert.deepEqual(
+    scored.filter((s) => s.role === "toolResult").map((s) => s.tool),
+    ["codemode", "read"],
+  );
+  assert.match(
+    result.summary,
+    /## Standing rules[^\n]*\n- Never deploy to production\.\n- ALWAYS use tabs/,
+  );
+  assert.match(result.summary, /native\.ts:1-1/);
+  assert.match(result.summary, /src\/client\.ts:101-101/);
+  assert.match(result.summary, /derived answer/);
+});
+
+test("ambiguous codemode output stays unattributed and retains its own text", () => {
+  const direct = `return ${readScript}`;
+  for (const [code, change] of [
+    [`return (${readScript}).toUpperCase()`],
+    [`text(${readScript}); return "another result"`],
+    [`${readScript}; return "unrelated"`],
+    [direct, (m) => (m.nestedCalls.complete = false)],
+    [direct, (m) => m.nestedCalls.calls.push({ name: "read", status: "ok" })],
+    [direct, (m) => (m.nestedCalls.calls[0].status = "error")],
+    [direct, (m) => (m.nestedCalls.calls[0].arguments.offset = -1)],
+    [direct, (m) => (m.isError = true)],
+    [direct, (m) => m.content.push({ type: "text", text: "extra" })],
+    [direct, (m) => (m.content[1].text = "==> text 1/2 <==\nanswer\n==> text 2/2 <==\nextra")],
+    [direct, (m) => (m.details = { fullOutputPath: "/tmp/spill" })],
+  ]) {
+    const [call, result] = codemodeRead(code, "answer");
+    change?.(result);
+    const [, segment] = segmentMessages([call, result]);
+    assert.equal(segment.tool, "codemode");
+    assert.equal(segment.path, undefined);
+    assert.match(segment.text, /answer/);
+  }
+});
+
 test("estimateTokens is a calibrated estimate, not chars/4", () => {
   // Words cost one per six letters and any other symbol nine tenths, so code
   // and JSON estimate above the chars/4 rule this replaced, which undercounted
@@ -412,6 +514,19 @@ test("a failed segment request is counted, and what it lost is kept, not dropped
   assert.ok(result.details.safeCompact.judging.requests > 0);
 });
 
+test("a deterministic rule cannot hide the failure of every requested score", async () => {
+  await assert.rejects(
+    composeHandoff({
+      messages: [user("Never deploy to production."), assistant("investigating")],
+      tokensBefore: 100000,
+      ask: async () => {
+        throw new Error("offline");
+      },
+    }),
+    /offline/,
+  );
+});
+
 test("an expired clock refuses the handoff instead of shipping half a judgment", async () => {
   const reasons = [];
   const result = await composeHandoff({
@@ -509,6 +624,31 @@ test("a coverage failure re-includes the segment verbatim in the rebuilt handoff
   assert.match(result.summary, /MIDMARK/);
   assert.equal(result.details.safeCompact.rounds, 2);
   assert.equal(result.details.safeCompact.forced, 1);
+});
+
+test("forcing 14 outputs cannot evict an exact fact or a verified excerpt on rebuild", async () => {
+  const fact = "MIDMARK the retry limit is three";
+  const messages = [
+    user("fix retry"),
+    assistant(fact),
+    assistant(`MIDMARK retain the backoff ${"a".repeat(400)}`),
+    ...Array.from({ length: 14 }, (_, i) => bashResult(`output ${i} ${"z".repeat(3000)}`)),
+  ];
+  const ask = fakeAsk({ faithful: ({ source }) => (source.startsWith("output") ? 0.1 : 0.9) });
+  const result = await composeHandoff({ messages, tokensBefore: 20000, ask });
+  assert.equal(result.details.safeCompact.forced, 14);
+  assert.ok(result.summary.includes(fact));
+  assert.match(result.summary, /retain the backoff/);
+
+  const reasons = [];
+  const tooLarge = await composeHandoff({
+    messages,
+    tokensBefore: 10000,
+    ask,
+    onRejected: (reason) => reasons.push(reason),
+  });
+  assert.equal(tooLarge, null);
+  assert.match(reasons[0], /60% of 10000 replaced tokens/);
 });
 
 test("a huge flagged segment is re-included as a capped verbatim excerpt, not re-flagged forever", async () => {

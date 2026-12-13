@@ -2,13 +2,15 @@
 // completion, timeout, abort, error, turn budget and child env — is covered
 // without starting a real session.
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after, before } from "node:test";
 
 import { CHILD_ENV } from "../child-env.mjs";
+import { verdictEntry } from "../../../shared/verdict.mjs";
 
 const SDK = "@earendil-works/pi-coding-agent";
 const SDK_FAKE = `data:text/javascript,${encodeURIComponent(`
@@ -119,6 +121,44 @@ test("a read-only agent gets the bash allowlist and blocked writers; a writer do
   await runChild({ cwd, agent: worker, task: "t", maxTurns: 5 });
   assert.deepEqual(globalThis.__sdk.sessionOptions.tools, ["read", "edit"]);
   assert.match(globalThis.__sdk.loaderOptions.systemPromptOverride(), /write-capable/);
+});
+
+test("a verifier can verify a dirty patch but not a revision it changed", async () => {
+  const repo = await mkdtemp(path.join(cwd, "target-"));
+  const git = (...args) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
+  git("init", "-b", "main");
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.test");
+  const target = path.join(repo, "target");
+  await writeFile(target, "original");
+  git("add", "target");
+  git("-c", "commit.gpgsign=false", "commit", "-m", "fixture");
+  await writeFile(target, "dirty");
+
+  const verify = async (change) => {
+    install(async (session) => {
+      await change?.();
+      turn(session, "## Verdict\n**verified**\n\n## Evidence\nTests passed.");
+    });
+    const result = await runChild({ cwd: repo, agent: { name: "verifier" }, task: "verify" });
+    assert.equal(result.status, "completed");
+    return verdictEntry({ text: result.text, cwd: repo, head: result.assessment.revision?.head });
+  };
+  const stable = await verify();
+  assert.equal(stable.verdict, "verified");
+  assert.ok(stable.patchId);
+  assert.equal((await verify(() => writeFile(target, "fixed"))).verdict, "partially verified");
+  assert.equal((await verify(() => git("add", "target"))).verdict, "partially verified");
+  const untracked = path.join(repo, "new");
+  assert.equal((await verify(() => writeFile(untracked, "new"))).verdict, "partially verified");
+});
+
+test("an unavailable fingerprint rules out a verifier pass but does not rewrite worker reports", async () => {
+  const report = "## Verdict\nverified";
+  install((session) => turn(session, report));
+  const run = (name) => runChild({ cwd, agent: { name }, task: "t" });
+  assert.match((await run("verifier")).text, /partially verified.*revision/i);
+  assert.equal((await run("worker")).text, report);
 });
 
 test("a prompt that throws becomes an error result, not a rejection", async () => {

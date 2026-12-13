@@ -59,7 +59,9 @@ export async function selectSkills({
   signal,
 } = {}) {
   const text = String(query ?? "").trim();
-  const lexical = rankSkills(skills, text, { limit: Math.max(limit, POOL) });
+  const lower = text.toLowerCase();
+  const exact = text && skills.find((entry) => entry.name.toLowerCase() === lower);
+  const lexical = rankSkills(exact ? [exact] : skills, text, { limit: Math.max(limit, POOL) });
   const fallback = (reason, extra = {}) => ({
     matches: lexical.slice(0, limit),
     note: null,
@@ -67,6 +69,7 @@ export async function selectSkills({
     ...extra,
   });
   if (!text) return fallback("no_query");
+  if (exact) return fallback("exact_name");
   if (!tiebreakEnabled(env)) return fallback("disabled");
 
   // Lexical can be confidently wrong ("build" in a name), so it only orders the

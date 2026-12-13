@@ -45,14 +45,21 @@ The design was inspired by
    and a finished turn stays finished. `ctx.compact()` (which aborts the current operation) is
    reserved for the manual `/safe-compact` command.
 3. **Score.** A single user message sets the goal without a ranking request.
-   Each older message is scored by Jev: load-bearing, user constraint, decision,
+   Known user safety rules and successful file reads with a path need no segment judgment.
+   Jev still scores other messages (including pinned user messages, to catch lasting rules): load-bearing, user constraint, decision,
    unresolved problem, recoverable, plus a keep/point/excerpt/drop choice.
 4. **Route.** Code applies hard rules: user constraints, safety rules (see [What the handoff says](#what-the-handoff-says)) and the session's first user message are
    always verbatim, and so are the newest 15 user messages (folded to one line each, at most 600
-   characters, no model call: the newest asks are the instructions still in force), and uncertain or load-bearing content is never dropped outright. Open problems are kept verbatim when there is
+   characters: the newest asks are the instructions still in force), and uncertain or load-bearing content is never dropped outright. Open problems are kept verbatim when there is
    room. Tool output is excerpted unless it is an error, because it can be re-run or re-read.
 5. **Select.** Jev picks decision sentences and the relevant line windows of large file reads.
-   Output is copied spans and `path:start-end` pointers, never generated prose.
+   A single file window needs no ranking. Output is copied spans and `path:start-end` pointers, never generated prose.
+   A codemode result counts as a read only for a matching direct `return await tools.read({...})`
+   or `text(await tools.read({...}))` script, one complete successful nested read, and Pi's
+   separate success header and single text output. Transforms, variables, extra output, spills,
+   missing metadata and unrecognized formats stay ordinary tool output. The file list can still
+   name files touched by those scripts; it does not attribute their output to any file.
+   Pointers refer to the read at the time, not a saved revision of the file.
 6. **Fit.** The handoff ends with a fixed line code writes, never the model: the verbatim
    pre-compaction transcript and how to search it, because a handoff is a note plus a way to check
    it. (Measured on cross-session capsules, one search of the transcript a capsule replaced was
@@ -65,9 +72,10 @@ The design was inspired by
    code verifies that copy without asking Jev. Jev checks that entries which restate their source (excerpts and decisions) are
    faithful, and that important segments are still represented. A gap re-includes that segment
    verbatim and the handoff is rebuilt, except tool output that can be re-read or re-run, which comes
-   back as a pointer (`path:lines`, or the command with "re-run only if safe"); a verbatim copy is taken as-is. The check runs once;
-   a re-ask against the rebuilt handoff can only flip a settled answer into forcing another
-   segment, never uncover a gap the first pass missed.
+   back as a pointer (`path:lines`, or the command with "re-run only if safe"); a verbatim copy is taken as-is. The check runs once.
+   Repairs replace only flagged entries, without fitting the verified draft a second time.
+   They can exceed the target; the final 60% limit still applies. Forced copies are capped
+   at 4,000 characters, so a detail in the middle of a longer source can still be missing.
 8. **Commit or fall back.** On the boundary path a handoff that cannot be verified or would still
    be 60% of the summarized span is not committed. The next attempt waits until the context has
    grown another 10K tokens, so a rejection is not rebuilt at every turn; a rejection at the hard
@@ -166,8 +174,8 @@ read the same usage numbers and neither writes to the other.
 
 ## What a compaction costs
 
-Every judgment is one request, so a 58-segment span is 58 scoring requests plus one per verification
-item. Scoring and verification always run to completion; the selections that turn a big tool result
+Each segment that needs scoring costs one judgment request, plus one per verification
+item. `judging.requests` counts these, not goal or window rankings. Scoring and verification always run to completion; the selections that turn a big tool result
 into a pointer instead of a copy are an enrichment, and stop being asked for 20 seconds in. If the
 handoff has still not finished at 90 seconds, or a phase would start after the clock is up, it is
 discarded and pi's native summary runs. The compaction

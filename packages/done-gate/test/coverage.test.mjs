@@ -61,6 +61,43 @@ test("a test file that imports a changed file counts", async () => {
   assert.equal(await run("node --test test/gate.test.mjs"), "yes");
 });
 
+test("a scoped run reports just the paths it covered, including the test itself", async () => {
+  const edited = ["src/gate.mjs", "src/other.mjs", "test/gate.test.mjs", "config.json"];
+  assert.deepEqual(await run("node --test test/gate.test.mjs", { edited }), {
+    covered: new Set(["src/gate.mjs", "test/gate.test.mjs", "config.json"]),
+    why: "no",
+  });
+  assert.deepEqual(
+    await run("go test ./a", { ...world({}, ["a/x_test.go"]), edited: ["a/x.go", "b/y.go"] }),
+    {
+      covered: new Set(["a/x.go"]),
+      why: "no",
+    },
+  );
+});
+
+test("a targeted npm test does not reach a sibling with the same file name", async () => {
+  const files = {
+    "package.json": JSON.stringify({ scripts: { test: "node --test" } }),
+    "a/core.test.js": 'import "./core.js";',
+    "b/core.test.js": 'import "./core.js";',
+  };
+  const result = await run("npm test -- a/core.test.js", {
+    ...world(files, Object.keys(files)),
+    edited: ["a/core.js", "b/core.js", "core.js"],
+  });
+  assert.deepEqual(result, { covered: new Set(["a/core.js"]), why: "no" });
+});
+
+test("a batch combines test scopes without promoting a lint or scoped run to a repo gate", async () => {
+  const a = "node --test test/gate.test.mjs";
+  const b = "node --test test/other.test.mjs";
+  assert.equal(await run(`npm run lint && ${b}`), "no");
+  assert.equal(await run(`${b} && npm run check:types`), "no");
+  assert.equal(await run(`${a} && ${b}`, { edited: ["src/gate.mjs", "src/other.mjs"] }), "yes");
+  assert.equal(await run(`${b} && npm run check`), "yes");
+});
+
 test("a test file that only names a changed file counts", async () => {
   assert.equal(await run("node --test test/names.test.mjs"), "yes");
 });
@@ -88,6 +125,8 @@ test("files named in the log count when the command names none", async () => {
 
 test("a bare run and a directory run take every test file under it", async () => {
   assert.equal(await run("node --test"), "yes");
+  assert.equal(await run("npx vitest run missing"), "unknown");
+  assert.equal(await run("node --test absent/"), "unknown");
   assert.equal(await run("node --test test/"), "yes");
   assert.equal(await run("node --test 'test/*.test.mjs'"), "yes");
   assert.equal(await run("node --test", { edited: ["src/untested.mjs"] }), "no");
@@ -124,6 +163,8 @@ test("go test covers the packages it names: a _test.go beside the changed file i
   const go = world({}, ["pkg/foo/a_test.go", "pkg/bar/b_test.go", "root_test.go"]);
   const at = (command, edited) => run(command, { ...go, edited });
   assert.equal(await at("go test ./pkg/foo", ["pkg/foo/a.go"]), "yes");
+  assert.equal(await at("go test -C pkg ./...", ["root.go"]), "no");
+  assert.equal(await at("go test -C pkg ./foo", ["pkg/foo/a.go"]), "yes");
   assert.equal(await at("go test ./pkg/foo/...", ["pkg/foo/a.go"]), "yes");
   assert.equal(await at("go test ./...", ["pkg/bar/b.go"]), "yes");
   assert.equal(await at("go test ./pkg/foo", ["pkg/bar/b.go"]), "no");
@@ -180,6 +221,8 @@ test("testReach resolves relative imports against the test file", () => {
   assert.equal(at('import "../src/x";', "src/x.mjs"), "imports");
   assert.equal(at('import "../src";', "src/index.ts"), "imports");
   assert.equal(at('import "../src/x.ts";', "src/y.ts"), null);
+  assert.equal(at('import "./src/x.ts";', "src/x.ts"), null);
+  assert.equal(at('import "./x.ts";', "x.ts"), null);
   assert.equal(at('import "../src/xy.ts";', "src/x.ts"), null);
 });
 

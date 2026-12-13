@@ -79,7 +79,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
   // the run passed comes from the message Pi saves when it finishes.
   const userRuns: { command: string; at: number; before: any }[] = [];
   // emphasis reads this to mark a [[Done]] written over edits no check covered.
-  const publish = () => noteUncheckedEdits(state.dirty.size > 0);
+  const publish = () => noteUncheckedEdits(!followUp && state.dirty.size > 0);
 
   // null means git could not answer — no repo, no HEAD, git missing. That is
   // not the same as "nothing changed", so callers must not read it as one.
@@ -161,6 +161,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
 
   pi.on("session_start", async () => {
     generation++;
+    followUp = false;
     userRuns.length = 0;
     checks.clear();
     backgroundChecks.clear();
@@ -169,14 +170,21 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
     publish();
   });
 
+  // A new prompt is not a new revision. Keep outstanding jobs and scopes,
+  // but do not repeat a prior task's reminder on an unrelated question.
+  let followUp = false;
   pi.on("input", async () => {
-    generation++;
-    checks.clear();
-    backgroundChecks.clear();
-    resetGateState(state);
+    followUp = true;
+    state.nudged = state.remoteNudged = state.claimGapNudged = false;
     lastClaim = undefined;
-    publish();
+    noteUncheckedEdits(false);
   });
+
+  function startEdits() {
+    if (followUp) resetGateState(state);
+    followUp = false;
+    backgroundChecks.clear();
+  }
 
   // Track edits made directly in the parent working tree by non-worktree subagents.
   pi.events?.on?.("subagents:workspace_changed", (payload: unknown) => {
@@ -185,6 +193,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
     const cwd = "cwd" in payload && typeof payload.cwd === "string" ? payload.cwd : undefined;
     if (files.length === 0) return;
     if (typeof gateModule.observeExternalEdits === "function") {
+      startEdits();
       gateModule.observeExternalEdits(state, files, cwd);
       publish();
     }
@@ -241,6 +250,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
       if (epoch !== generation) return;
       const completed = completedJobCheck(event, ctx.cwd, await snapshot(ctx.cwd ?? process.cwd()));
       if (!completed || epoch !== generation) return;
+      followUp = false;
       backgroundChecks.delete(id); // Reading an old result again cannot re-verify a later edit.
       const coverage = await reach(
         completed.input.command,
@@ -251,6 +261,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
       observeToolResult(state, { ...completed, coverage });
       return;
     }
+    if (["edit", "write"].includes(event.toolName) && !event.isError) startEdits();
     const check = checks.get(event.toolCallId);
     checks.delete(event.toolCallId);
     const after = check ? await snapshot(ctx.cwd ?? process.cwd()) : null;
@@ -260,6 +271,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
         ? await reach(event.input?.command, messageText(event.content), ctx.cwd ?? process.cwd())
         : undefined;
     if (check && check.generation !== generation) return;
+    if (check && isVerifyCommand(event.input?.command)) followUp = false;
     observeToolResult(state, {
       coverage,
       before: check?.before,
@@ -299,7 +311,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
     if (state.verificationSeen || state.remoteVerificationSeen) {
       invalidateEvidence(state, await snapshot(ctx.cwd ?? process.cwd()));
     }
-    const needsVerify = shouldNudge(state, event?.outcome);
+    const needsVerify = !followUp && shouldNudge(state, event?.outcome);
     // A run that changed nothing can still claim "CI is green" after checking
     // only this machine. The claim is the whole trigger here, so it is read
     // before anything is asked: no claim of remote success, no request.

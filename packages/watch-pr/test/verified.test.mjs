@@ -135,7 +135,7 @@ test("watch_pr adds a verified line outside its verdict, and catches an amended 
   git("commit", "-qam", "feature");
   const branch = [{ type: "custom", customType: VERDICT_ENTRY, data: recorded }];
 
-  async function read() {
+  async function read(matchesPatch) {
     const head = git("rev-parse", "HEAD");
     const pr = {
       number: 7,
@@ -170,17 +170,24 @@ test("watch_pr adds a verified line outside its verdict, and catches an amended 
       cwd,
       sessionManager: { getBranch: () => branch },
     });
-    assert.deepEqual(result.details?.ci, { headRefOid: head, status: "passed" });
+    assert.deepEqual(result.details, {
+      verdict: "ready",
+      pr: 7,
+      state: "OPEN",
+      review: "APPROVED",
+      ci: { headRefOid: head, status: "passed" },
+      verification: { verdict: "verified", matchesPatch },
+    });
     return result.content[0].text.split("\n");
   }
 
-  const fresh = await read();
+  const fresh = await read(true);
   assert.equal(fresh[0], "ready", "the five-verdict contract is unchanged");
   assert.match(fresh.at(-1), /^verified: yes \(patch unchanged since dirty\)$/);
 
   write("a.txt", "1\n2\n3\nverified change\nunverified extra\n");
   git("commit", "-q", "--amend", "-am", "feature");
-  const amended = await read();
+  const amended = await read(false);
   assert.equal(amended[0], "ready", "CI being green does not make it verified");
   assert.match(amended.at(-1), /^verified: stale \(patch changed since dirty\)$/);
 });

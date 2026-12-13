@@ -51,6 +51,59 @@ export function segmentText(message) {
   return messageText(message).trim();
 }
 
+// nestedCalls records what ran, not what the script printed. Only accept a
+// direct pass-through of one successful read, never arbitrary JavaScript.
+function codemodeRead(message, call) {
+  const nested = message.nestedCalls;
+  if (
+    call.name !== "codemode" ||
+    !call.id ||
+    message.toolName !== "codemode" ||
+    message.isError ||
+    message.details?.fullOutputPath ||
+    nested?.complete !== true ||
+    nested.calls?.length !== 1
+  )
+    return;
+  const read = nested.calls[0];
+  const args = read?.arguments;
+  if (
+    read?.name !== "read" ||
+    read.status !== "ok" ||
+    typeof args?.path !== "string" ||
+    !args.path.trim() ||
+    (args.offset !== undefined && (!Number.isSafeInteger(args.offset) || args.offset < 1))
+  )
+    return;
+  const code = call.arguments?.code;
+  if (
+    typeof code !== "string" ||
+    (!/^return[ \t]+(?:await\s+)?tools\.read\(\s*\{[^()]*\}\s*\)\s*;?$/.test(code.trim()) &&
+      !/^text\(\s*await\s+tools\.read\(\s*\{[^()]*\}\s*\)\s*\)\s*;?$/.test(code.trim()))
+  )
+    return;
+  const content = message.content;
+  if (!Array.isArray(content) || content.length !== 2) return;
+  const [header, output] = content;
+  if (
+    header?.type !== "text" ||
+    !/^Script completed\nWall time [\d.]+ seconds\nOutput:\n$/.test(header.text) ||
+    output?.type !== "text" ||
+    typeof output.text !== "string" ||
+    /^(?:==> text \d+\/\d+ <==|<console_output>|Warning: truncated output)/m.test(output.text)
+  )
+    return;
+  // Preserve leading blank lines for window offsets; Pi's continuation
+  // notice and the script header are not lines in the file.
+  const text = output.text
+    .replace(
+      /\n\n\[(?:\d+ more lines in file|Showing lines [^\n]+)\. Use offset=\d+ to continue\.\]$/,
+      "",
+    )
+    .trimEnd();
+  if (text) return { args, text };
+}
+
 /**
  * One segment per non-empty message. Tool results inherit the path and read
  * offset from the tool call that produced them, so a later pointer can name a
@@ -65,16 +118,17 @@ export function segmentMessages(messages) {
         if (block?.type === "toolCall") calls.set(block.id, block);
       }
     }
-    const text = segmentText(message);
+    const call = message?.role === "toolResult" ? calls.get(message.toolCallId) : undefined;
+    const read = call && codemodeRead(message, call);
+    const text = read?.text ?? segmentText(message);
     if (!text) continue;
-    const call = message.role === "toolResult" ? calls.get(message.toolCallId) : undefined;
-    const args = call?.arguments ?? {};
+    const args = call?.name === "codemode" ? (read?.args ?? {}) : (call?.arguments ?? {});
     segments.push({
       id: `s${segments.length}`,
       role: message.role,
       text,
       tokens: estimateTokens(text),
-      tool: message.toolName ?? call?.name,
+      tool: read ? "read" : (message.toolName ?? call?.name),
       path: typeof args.path === "string" ? args.path : undefined,
       command: typeof args.command === "string" ? args.command : undefined,
       offset: Number.isInteger(args.offset) && args.offset > 0 ? args.offset : 1,
