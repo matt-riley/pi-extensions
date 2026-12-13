@@ -38,6 +38,12 @@ function harness(t) {
   return {
     jobs,
     cwd,
+    watch: async () => {
+      const event = { toolName: "watch_pr", toolCallId: String(++id), input: {} };
+      await handlers.tool_call(event, ctx);
+      const ci = { headRefOid: git("rev-parse", "HEAD").trim(), status: "passed" };
+      await handlers.tool_result({ ...event, details: { ci }, isError: false }, ctx);
+    },
     background: async (command = "node --test --test-isolation=none") => {
       const event = { toolName: "terminal_start", toolCallId: String(++id), input: { command } };
       await handlers.tool_call(event, ctx);
@@ -81,6 +87,43 @@ function harness(t) {
     reset: () => handlers.input({}, ctx),
   };
 }
+
+test("a matching watch_pr backs a CI check claim, not a local test claim", async (t) => {
+  const h = harness(t);
+  await h.edit();
+  await h.watch();
+  await h.say("CI checks passed.");
+  assert.equal(await h.settle(), undefined);
+  await h.say("CI checks passed. Local tests passed.");
+  assert.match((await h.settle()).entries[0].content, /no check was recorded/);
+});
+
+test("fail-fast repo checks piped to tail count only after successful completion", async (t) => {
+  const h = harness(t);
+  const command =
+    "set -eo pipefail; npm run check 2>&1 |tail -25; npm run verify 2>&1 |tail -6; npm run smoke 2>&1 |tail -9";
+  for (const fail of [false, true]) {
+    await h.reset();
+    writeFileSync(
+      join(h.cwd, "package.json"),
+      JSON.stringify({
+        scripts: {
+          check: fail ? "exit 1" : "echo ok",
+          verify: "echo verified",
+          smoke: "echo smoke",
+        },
+      }),
+    );
+    await h.edit();
+    const id = await h.background(command);
+    await h.readJob(id);
+    assert.equal(h.jobs.evidence(id).exit_code, fail ? 1 : 0);
+    await h.say("Tests passed.");
+    const result = await h.settle();
+    if (fail) assert.match(result.entries.at(-1).content, /failed/);
+    else assert.equal(result, undefined);
+  }
+});
 
 test("completed untouched background checks clear edits, but an old read cannot clear a new edit", async (t) => {
   const h = harness(t);

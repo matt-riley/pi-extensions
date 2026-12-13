@@ -97,6 +97,13 @@ test("does not mistake reads or searches for verification", () => {
     "npm test; echo done",
     "npm test &",
     "npm test | cat",
+    "set -e; npm run check | tail -10",
+    "set -o pipefail; npm run check | tail -10; npm run smoke",
+    "set -eo pipefail; npm run check | tail -10 || true",
+    "set -eo pipefail; npm run check; echo done",
+    "set -eo pipefail; npm run check --dry-run",
+    "set -eo pipefail; npm run check | tail -10; npm run smoke:publish",
+    "set -eo pipefail; npm run check &",
     "echo $(npm test)",
     "cd missing && npm test",
     "npm test -- --listTests",
@@ -372,6 +379,37 @@ test("remote evidence requires nonempty successful checks, matching HEAD, and a 
   const state = createGateState();
   observeToolResult(state, { ...bash(command), content: [{ type: "text", text: "not JSON" }] });
   assert.equal(state.remoteVerificationStatus, "unknown");
+});
+
+test("watch_pr evidence is remote only, and missing, stale or failed reads revoke it", () => {
+  const state = createGateState();
+  const watch = {
+    toolName: "watch_pr",
+    before: revision,
+    after: revision,
+    isError: false,
+    details: { ci: { headRefOid: revision.head, status: "passed" } },
+    content: [{ type: "text", text: "ready" }],
+  };
+  for (const change of [
+    { details: undefined },
+    { details: { ci: { headRefOid: "another", status: "passed" } } },
+    { details: { ci: { headRefOid: revision.head, status: "unknown" } } },
+    { details: { ci: { headRefOid: revision.head, status: "failed" } } },
+    { after: { ...revision, clean: false } },
+    { before: { ...revision, fingerprint: "earlier" } },
+    { isError: true },
+  ]) {
+    observeToolStart(state, watch);
+    observeToolResult(state, watch);
+    assert.equal(state.remoteVerificationSeen, true);
+    assert.equal(state.verificationSeen, false);
+    assert.deepEqual(state.runs, []);
+    observeToolStart(state, watch);
+    assert.equal(state.remoteVerificationSeen, false);
+    observeToolResult(state, { ...watch, ...change });
+    assert.equal(state.remoteVerificationSeen, false);
+  }
 });
 
 test("remote checks are recognized in command position only", () => {

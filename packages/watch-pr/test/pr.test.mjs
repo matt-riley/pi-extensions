@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assess, checkOutcome, explainFailure, fetchSnapshot } from "../pr.mjs";
+import { checkOutcome } from "../../../shared/ci-evidence.mjs";
+import { assess, explainFailure, fetchSnapshot } from "../pr.mjs";
 
 const pr = (over = {}) => ({
   number: 7,

@@ -112,6 +112,12 @@ test("a log that shows no tests ran does not back a tests-passed claim", () => {
   }
 });
 
+test("a thousands separator does not turn 2,788 tests into 788", () => {
+  const claim = "2,788 tests passed.";
+  assert.equal(testClaimGap({ claim, runs: [run({ log: "ℹ pass 2788" })] }), null);
+  assert.match(testClaimGap({ claim, runs: [run({ log: "ℹ pass 788" })] }), /does not show 2788/);
+});
+
 test("a test count in the claim must appear in the log", () => {
   assert.match(
     testClaimGap({ claim: "All 12 tests pass.", runs: [run()], edited: true }),

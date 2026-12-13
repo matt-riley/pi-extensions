@@ -79,7 +79,8 @@ const TOTALS = [
 
 /** The run total a claim states ("all 40 tests pass", "40/40"), or null when it gives none. */
 function claimedTotal(claim) {
-  for (const sentence of String(claim ?? "").split(/[.!?;\n]+/)) {
+  const text = String(claim ?? "").replace(/(\d),(?=\d{3}\b)/g, "$1");
+  for (const sentence of text.split(/[.!?;\n]+/)) {
     if (AUTHORING.test(sentence)) continue;
     for (const pattern of TOTALS) {
       const found = pattern.exec(sentence);
@@ -94,8 +95,17 @@ function claimedTotal(claim) {
  * do (or when the claim is not one). `runs` are in order, oldest first;
  * `edited` is whether this input changed code.
  */
-export function testClaimGap({ claim, runs = [], edited = false } = {}) {
-  if (!claimsTestsPassed(claim)) return null;
+export function testClaimGap({
+  claim,
+  runs = [],
+  edited = false,
+  remoteVerificationSeen = false,
+} = {}) {
+  // A rollup backs CI checks, not tests or other claims in the same message.
+  const local = remoteVerificationSeen
+    ? String(claim ?? "").replace(/\b(?:CI|PR|GitHub Actions) checks?\b/gi, "")
+    : claim;
+  if (!claimsTestsPassed(local)) return null;
   const run = runs.findLast((item) => item.kind === "behavior");
   if (!run) {
     if (runs.length > 0)

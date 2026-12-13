@@ -8,20 +8,11 @@
 
 import { execFile } from "node:child_process";
 import { promisify, stripVTControlCharacters } from "node:util";
+import { checkOutcome } from "../../shared/ci-evidence.mjs";
 import { failureLine } from "../../shared/failure-line.mjs";
 import { redactSecrets } from "../../shared/redact.mjs";
 
 const run = promisify(execFile);
-const FAILED_CONCLUSIONS = new Set([
-  "FAILURE",
-  "TIMED_OUT",
-  "CANCELLED",
-  "ACTION_REQUIRED",
-  "STARTUP_FAILURE",
-]);
-const FAILED_STATES = new Set(["FAILURE", "ERROR"]);
-const PENDING_STATUSES = new Set(["QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "PENDING"]);
-
 const THREADS_QUERY = `query($o:String!,$r:String!,$n:Int!,$endCursor:String) {
   repository(owner:$o,name:$r) {
     pullRequest(number:$n) {
@@ -33,23 +24,6 @@ const THREADS_QUERY = `query($o:String!,$r:String!,$n:Int!,$endCursor:String) {
     }
   }
 }`;
-
-/** One rollup entry as {name, outcome}: a CheckRun and a commit status disagree on field names. */
-export function checkOutcome(check) {
-  const name = check?.name ?? check?.context ?? "(unnamed)";
-  if (check?.__typename === "StatusContext" || check?.state !== undefined) {
-    if (FAILED_STATES.has(check.state)) return { name, outcome: "failed" };
-    if (check.state === "SUCCESS") return { name, outcome: "passed" };
-    return { name, outcome: check.state === "PENDING" ? "pending" : "unknown" };
-  }
-  if (check?.status !== "COMPLETED")
-    return { name, outcome: PENDING_STATUSES.has(check?.status) ? "pending" : "unknown" };
-  if (FAILED_CONCLUSIONS.has(check.conclusion)) return { name, outcome: "failed" };
-  if (check.conclusion === "SUCCESS") return { name, outcome: "passed" };
-  if (check.conclusion === "SKIPPED" || check.conclusion === "NEUTRAL")
-    return { name, outcome: check.conclusion.toLowerCase() };
-  return { name, outcome: "unknown" };
-}
 
 /**
  * snapshot: { pr: gh pr view JSON, threads: [{isResolved, isOutdated, path, ...}] }
