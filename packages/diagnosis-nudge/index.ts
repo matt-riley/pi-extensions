@@ -96,7 +96,7 @@ export default function piDiagnosisNudgeExtension(pi: ExtensionAPI) {
       parts.push(outcome.stallText);
     }
 
-    let triaged = false;
+    let original: string | undefined;
     if (isError && triageEnabled() && !isTriageEcho(state, event)) {
       const output = messageText(event?.content);
       const key = memoKeyFor({ toolName: event?.toolName, output });
@@ -112,16 +112,19 @@ export default function piDiagnosisNudgeExtension(pi: ExtensionAPI) {
           // The class goes first: it decides whether the next action is a
           // retry at all, which the diagnosis nudge assumes.
           parts.unshift(line);
-          triaged = true;
+          original = messageText(event.content, "\n");
         }
       }
     }
 
     const factLine = await envFacts.onToolResult(event, ctx);
     if (factLine) parts.push(factLine);
-    if (parts.length === 0) return;
+    if (parts.length === 0) {
+      if (isError) rememberTriage(state, event, messageText(event.content, "\n"));
+      return;
+    }
     const content = appendNudge(event?.content, parts.join("\n"));
-    if (triaged) rememberTriage(state, event, messageText(content, "\n"));
+    if (original !== undefined) rememberTriage(state, event, messageText(content, "\n"), original);
     return { content };
   });
 }

@@ -126,20 +126,32 @@ function echoKey(id, text) {
   return `echo:${id}:${createHash("sha256").update(text).digest("hex")}`;
 }
 
-export function rememberTriage(state, event, output) {
-  if (!event.toolCallId?.endsWith("/1")) return;
+export function rememberTriage(state, event, output, original) {
+  if (!state?.seen || typeof event?.toolCallId !== "string" || !event.toolCallId.endsWith("/1"))
+    return;
+  // A retry gets no new advice. Only recognize it if the full original error
+  // matches, not just the excerpt shouldTriage used to deduplicate it.
+  if (original !== undefined) state.seen.add(echoKey(event.toolName, original));
+  else if (!state.seen.has(echoKey(event.toolName, output))) return;
   const echo = `Script error:\nError: ${output}\n\nTool calls made before the failure (they are not undone): ${event.toolName} (error)`;
-  state.seen.add(echoKey(event.toolCallId, echo));
+  // Keep one pending echo, not one per retry. Interleaving can only miss a match.
+  state.echo = echoKey(event.toolCallId, echo);
 }
 
 export function isTriageEcho(state, event) {
-  if (event.toolName !== "codemode" || !Array.isArray(event.content) || event.content.length !== 2)
+  if (
+    !state?.echo ||
+    typeof event?.toolCallId !== "string" ||
+    event.toolName !== "codemode" ||
+    !Array.isArray(event.content) ||
+    event.content.length !== 2
+  )
     return false;
   const [header, body] = event.content;
   return (
     /^Script failed\nWall time \d+\.\d+ seconds\nOutput:\n$/.test(header?.text) &&
     typeof body?.text === "string" &&
-    state.seen.has(echoKey(`${event.toolCallId}/1`, body.text))
+    state.echo === echoKey(`${event.toolCallId}/1`, body.text)
   );
 }
 

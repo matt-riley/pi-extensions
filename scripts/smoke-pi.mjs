@@ -571,7 +571,10 @@ export default function (pi) {
   phase = "triage";
   const triageCount = () => judgmentRequests.filter((r) => r.questions?.failure_class).length;
   const beforeTriage = triageCount();
-  scripted = [codeTool('await tools.bash({command:"printf NESTED_ERROR; exit 1"});')];
+  const nestedFailure = codeTool(
+    'await tools.edit({path:"NESTED_ERROR.missing",edits:[{oldText:"a",newText:"b"}]});',
+  );
+  scripted = [nestedFailure];
   const nested = await prompt("SMOKE_TRIAGE: propagate a failed nested tool.");
   const failure = nested.find((e) => e.type === "message_end" && e.message?.role === "toolResult");
   assert.equal(triageCount() - beforeTriage, 1);
@@ -579,6 +582,13 @@ export default function (pi) {
     JSON.stringify(failure?.message.content).match(/Failure triage: invocation/g)?.length,
     1,
   );
+  scripted = [nestedFailure];
+  const repeat = await prompt("SMOKE_TRIAGE: repeat the same nested failure.");
+  const repeated = repeat.find((e) => e.type === "message_end" && e.message?.role === "toolResult");
+  assert.equal(failure?.message.isError, true);
+  assert.equal(repeated?.message.isError, true);
+  assert.match(JSON.stringify(repeated?.message.content), /NESTED_ERROR/);
+  assert.equal(triageCount() - beforeTriage, 1, "the repeated error needs no new judgment");
   scripted = [
     codeTool('text("EXTRA_OUTPUT"); await tools.bash({command:"printf OTHER_ERROR; exit 2"});'),
   ];

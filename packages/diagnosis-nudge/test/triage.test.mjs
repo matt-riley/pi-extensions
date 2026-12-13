@@ -6,9 +6,11 @@ import {
   LEAK_WARNING,
   MAX_TRIAGE_PER_SESSION,
   buildFailureQuestions,
+  isTriageEcho,
   judgeFailure,
   memoKeyFor,
   readTriage,
+  rememberTriage,
   shouldTriage,
   triageText,
 } from "../triage.mjs";
@@ -153,6 +155,45 @@ test("judgeFailure clips the state, validates it, and fails open", async () => {
   });
   assert.equal(empty.unavailable, false);
   assert.equal(triageText(empty), null);
+});
+
+test("only the exact first nested error from this call is an echo", () => {
+  const state = { seen: new Set() };
+  const nested = { toolName: "bash", toolCallId: "run/1" };
+  const content = [
+    { type: "text", text: "Script failed\nWall time 0.1 seconds\nOutput:\n" },
+    {
+      type: "text",
+      text: "Script error:\nError: failed\n\nTool calls made before the failure (they are not undone): bash (error)",
+    },
+  ];
+  const outer = { toolName: "codemode", toolCallId: "run", content };
+  rememberTriage(state, { ...nested, toolCallId: "run/2" }, "failed", "raw");
+  assert.equal(isTriageEcho(state, outer), false);
+  rememberTriage(state, nested, "failed", "raw");
+  assert.equal(isTriageEcho(state, outer), true);
+  assert.equal(isTriageEcho(state, { ...outer, toolCallId: "other" }), false);
+  assert.equal(isTriageEcho(state, { ...outer, content: [...content, content[0]] }), false);
+  const retry = { ...nested, toolCallId: "other/1" };
+  rememberTriage(state, retry, "failed");
+  assert.equal(isTriageEcho(state, { ...outer, toolCallId: "other" }), false);
+  rememberTriage(state, retry, "raw");
+  const body = { ...content[1], text: content[1].text.replace("failed", "raw") };
+  const header = { ...content[0], text: content[0].text.replace("0.1", "2.3") };
+  assert.equal(
+    isTriageEcho(state, { ...outer, toolCallId: "other", content: [header, body] }),
+    true,
+  );
+});
+
+test("incomplete triage events never suppress a judgment or throw", () => {
+  const state = { seen: new Set() };
+  for (const event of [undefined, {}, { toolCallId: 1 }]) {
+    rememberTriage(state, event, "failed");
+    assert.equal(isTriageEcho(state, event), false);
+  }
+  rememberTriage(null, { toolCallId: "run/1" }, "failed");
+  assert.equal(state.seen.size, 0);
 });
 
 test("a repeated failure is judged once, up to a cap", () => {

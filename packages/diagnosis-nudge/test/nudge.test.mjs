@@ -67,12 +67,14 @@ test("resetNudgeState clears everything for a new session", () => {
   observeToolResult(state, { toolName: "bash", isError: true });
   // The triage half spends judgments per session; a new session gets them back.
   state.seen.add("a failure");
+  state.echo = "pending";
   state.judged = 3;
   resetNudgeState(state);
   assert.deepEqual(state, {
     unaddressed: false,
     nudged: false,
     seen: new Set(),
+    echo: null,
     judged: 0,
     readOnly: 0,
     stalled: false,
