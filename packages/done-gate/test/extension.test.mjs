@@ -68,8 +68,8 @@ function harness(t) {
       await handlers.tool_result(event, ctx);
     },
     write: (value) => writeFileSync(join(cwd, "a.js"), value),
-    edit: () =>
-      handlers.tool_result({ toolName: "edit", input: { path: "a.js" }, isError: false }, ctx),
+    edit: (path = "a.js") =>
+      handlers.tool_result({ toolName: "edit", input: { path }, isError: false }, ctx),
     check: async ({ command = "rtk node --test a.test.js", failed = false, during, log } = {}) => {
       const event = { toolName: "bash", toolCallId: String(++id), input: { command } };
       await handlers.tool_call(event, ctx);
@@ -87,6 +87,53 @@ function harness(t) {
     reset: () => handlers.input({}, ctx),
   };
 }
+
+test("a follow-up can finish an untouched job and use its check on the same revision", async (t) => {
+  const h = harness(t);
+  h.write("export default 2;\n");
+  await h.edit();
+  const id = await h.background();
+  await h.reset();
+  await h.readJob(id);
+  await h.say("Tests passed.");
+  assert.equal(await h.settle(), undefined);
+  await h.reset();
+  await h.say("999 tests passed.");
+  assert.match((await h.settle()).entries[0].content, /999/);
+  h.write("export default 3;\n");
+  await h.reset();
+  await h.say("Tests passed.");
+  assert.match((await h.settle()).entries[0].content, /no check was recorded/);
+});
+
+test("scoped evidence carries across a follow-up but not a subsequent edit", async (t) => {
+  const h = harness(t);
+  h.write("export default 2;\n");
+  writeFileSync(join(h.cwd, "b.js"), "export default 3;\n");
+  writeFileSync(join(h.cwd, "b.test.js"), 'import "./b.js";\n');
+  await h.edit();
+  await h.edit("b.js");
+  await h.check();
+  await h.reset();
+  await h.check({ command: "node --test b.test.js" });
+  assert.equal(await h.settle(), undefined);
+  await h.edit();
+  await h.say("Tests passed.");
+  assert.match((await h.settle()).entries[0].content, /no check was recorded/);
+});
+
+test("a new editing task does not inherit stale failures or other files", async (t) => {
+  const h = harness(t);
+  h.write("export default 2;\n");
+  await h.edit();
+  await h.check({ failed: true });
+  await h.reset();
+  writeFileSync(join(h.cwd, "b.js"), "export default 3;\n");
+  await h.edit("b.js");
+  const reminder = (await h.settle()).entries[0].content;
+  assert.match(reminder, /1 file\(s\).*b\.js/);
+  assert.doesNotMatch(reminder, /a\.js|status: failed/);
+});
 
 test("a matching watch_pr backs a CI check claim, not a local test claim", async (t) => {
   const h = harness(t);
@@ -388,6 +435,24 @@ async function editedThenRan(t, files, command, log) {
   await h.check({ command, log });
   return h;
 }
+
+test("scoped passes clear only their own edits and accumulate only on the same tree", async (t) => {
+  const h = harness(t);
+  writeFileSync(join(h.cwd, "b.js"), "export default 3;\n");
+  writeFileSync(join(h.cwd, "b.test.js"), 'import "./b.js";\n');
+  for (const changeTree of [false, true]) {
+    await h.reset();
+    h.write("export default 2;\n");
+    await h.edit();
+    await h.edit("b.js");
+    await h.check({ command: "node --test a.test.js" });
+    if (changeTree) h.write("export default 4;\n");
+    await h.check({ command: "node --test b.test.js" });
+    const result = await h.settle();
+    if (changeTree) assert.match(result.entries[0].content, /1 file\(s\) changed \(a\.js\)/);
+    else assert.equal(result, undefined);
+  }
+});
 
 test("a test run whose file imports the edited file clears the gate", async (t) => {
   const h = await editedThenRan(t, {}, "node --test a.test.js");

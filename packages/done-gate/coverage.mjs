@@ -7,7 +7,9 @@
 // test files cannot be worked out the answer is "unknown", never a guess.
 
 import { dirname, posix } from "node:path";
-import { isVerifyCommand } from "../../shared/check-command.mjs";
+import { verificationCommands } from "../../shared/check-command.mjs";
+import { tokenize } from "../../shared/shell-parse.mjs";
+import { checkKind } from "./gate.mjs";
 
 const PREFIX = String.raw`^(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:rtk\s+)?(?:(?:npx|bunx|pnpm\s+exec|uv\s+run|python3?\s+-m)\s+)?`;
 const TEST_COMMANDS = [
@@ -25,9 +27,15 @@ const TEST_COMMANDS = [
   String.raw`(?:pytest|py\.test|vitest|jest|mocha|phpunit|busted)\b`,
 ].map((body) => new RegExp(PREFIX + body));
 
+// A whole-repo gate covers the tree; a lint alongside a test adds no test scope.
+function scopedTests(command) {
+  const checks = verificationCommands(command).filter((part) => checkKind(part) !== "static");
+  return checks.every((part) => TEST_COMMANDS.some((pattern) => pattern.test(part))) ? checks : [];
+}
+
 /** True when a command runs unit tests, as opposed to a build, lint or whole-repo gate. */
 export function isTestCommand(command) {
-  return isVerifyCommand(command) && TEST_COMMANDS.some((pattern) => pattern.test(command.trim()));
+  return scopedTests(command).length > 0;
 }
 
 // Runners that find the tests themselves when given no path.
@@ -86,13 +94,21 @@ function resolveSpec(spec, testPath) {
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function named(source, path) {
-  if (source.includes(path)) return true;
+function named(source, path, testPath) {
+  for (const match of source.matchAll(/['"`](\.\.?\/[^'"`\n]+)['"`]/g)) {
+    if (posix.join(dirname(testPath), match[1]) === path) return true;
+  }
+  if (
+    path.includes("/") &&
+    new RegExp("(?:^|['\"`\\s])" + escape(path) + "(?![\\w./-])").test(source)
+  )
+    return true;
   const parts = clean(path).split("/");
   const needle = /^(?:index|__init__|init)\./.test(parts.at(-1))
     ? parts.slice(-2).join("/")
     : parts.at(-1);
-  return new RegExp("(?<=[/'\"`\\s])" + escape(needle) + "(?!\\w)").test(source);
+  // A qualified path to a sibling is not a bare mention of this file.
+  return new RegExp("(?:^|['\"`\\s])" + escape(needle) + "(?![\\w./-])").test(source);
 }
 
 /**
@@ -113,7 +129,9 @@ export function testReach({ testPath, source, changed }) {
       ),
   );
   if (imports) return "imports";
-  return changed.some((path) => named(String(source ?? ""), clean(path))) ? "names" : null;
+  return changed.some((path) => named(String(source ?? ""), clean(path), testPath))
+    ? "names"
+    : null;
 }
 
 const globToRegex = (glob) =>
@@ -155,11 +173,11 @@ function fromLog(log, cwd) {
 // The command, or for `npm test` the script behind it. null when there is nothing to read.
 async function commandText(command, read) {
   const text = command.trim();
-  const name = PACKAGE_TEST.exec(text)?.[1];
-  if (!name) return text;
+  const match = PACKAGE_TEST.exec(text);
+  if (!match) return text;
   try {
-    const script = JSON.parse((await read("package.json")) ?? "null")?.scripts?.[name];
-    return typeof script === "string" ? script : "";
+    const script = JSON.parse((await read("package.json")) ?? "null")?.scripts?.[match[1]];
+    return typeof script === "string" ? script + text.slice(match[0].length) : "";
   } catch {
     return "";
   }
@@ -169,12 +187,13 @@ const GO_TEST = new RegExp(PREFIX + String.raw`go\s+test\b`);
 
 // `go test` takes packages, and a package's tests are the _test.go files in its directory.
 function goPackageTests(text, all) {
-  const args = text.replace(/^.*?\bgo\s+test\b/, "").split(/\s+/);
+  const args = tokenize(text.replace(GO_TEST, ""));
+  const cwd = args[0] === "-C" ? args.splice(0, 2)[1] : "";
   const packages = args.filter((arg) => arg && !arg.startsWith("-")).map(clean);
   const files = new Set();
   for (const pkg of packages.length > 0 ? packages : ["."]) {
     const recursive = /(?:^|\/)\.\.\.$/.test(pkg);
-    const dir = pkg.replace(/\/?\.\.\.$/, "");
+    const dir = posix.join(cwd, pkg.replace(/\/?\.\.\.$/, ""));
     for (const file of all.filter((name) => name.endsWith("_test.go"))) {
       const at = dirname(file) === "." ? "" : dirname(file);
       const base = dir === "." ? "" : dir;
@@ -190,39 +209,50 @@ async function testFilesRun({ command, log, cwd, all, read }) {
   if (GO_TEST.test(text)) return { files: goPackageTests(text, all), exact: true };
   const files = new Set(fromLog(log, cwd));
   if (DISCOVERS.test(text)) {
-    for (const token of text.split(/\s+/))
-      for (const file of matchTests(token, all)) files.add(file);
-    if (files.size === 0) for (const file of all) files.add(file);
+    const args = tokenize(text.replace(DISCOVERS, ""));
+    if (args[0] === "run" && /\bvitest\b/.test(text)) args.shift();
+    for (const token of args) for (const file of matchTests(token, all)) files.add(file);
+    // An unresolved selector is not a request for every file.
+    if (!files.size && args.every((arg) => arg.startsWith("-") || arg === "."))
+      for (const file of all) files.add(file);
   }
   return { files: [...files], exact: false };
 }
 
 /**
- * Whether a passing check reached the code that changed: "yes", "no" (the test
- * files it ran neither import nor name any changed file), or "unknown" (which
- * test files it ran, or what is in them, cannot be told). A check that is not a
- * unit-test run, and a change tests cannot import, are "yes".
+ * "yes" for full coverage, "no" or "unknown" for none. A partial result names
+ * the covered edits and gives the reason the others are still unverified.
+ * Non-test gates and changes that tests cannot import count as covered.
  *
  * `read(path)` gives a file's text or null; `listTests()` the repo's test files.
  */
 export async function coverageForRun({ command, log, edited, cwd, read, listTests }) {
-  if (!isTestCommand(command)) return "yes";
-  const changed = [...edited].map(clean).filter((path) => CODE_FILE.test(path));
-  if (changed.length === 0) return "yes";
+  const tests = scopedTests(command);
+  if (!tests.length) return "yes";
+  const paths = [...edited];
+  const covered = new Set(paths.filter((path) => !CODE_FILE.test(path)));
+  if (covered.size === paths.length) return "yes";
   const all = ((await listTests()) ?? []).map(clean).filter((file) => TEST_FILE.test(file));
-  const { files, exact } = await testFilesRun({ command, log, cwd, all, read });
-  if (files.length === 0) return exact ? "no" : "unknown";
-  if (files.some((file) => changed.includes(file))) return "yes";
-  let unreadable = false;
-  for (const file of files) {
-    if (exact) {
-      // A Go package is judged by directory alone: its tests are not read.
-      if (changed.some((path) => dirname(path) === dirname(file))) return "yes";
-      continue;
+  let why = "no";
+  for (const test of tests) {
+    const { files, exact } = await testFilesRun({ command: test, log, cwd, all, read });
+    if (!files.length && !exact) why = "unknown";
+    for (const file of files) {
+      const source = exact ? null : await read(file);
+      if (!exact && source == null) why = "unknown";
+      for (const path of paths) {
+        if (covered.has(path)) continue;
+        const target = clean(path);
+        if (
+          target === file ||
+          (exact
+            ? target.endsWith(".go") && dirname(target) === dirname(file)
+            : testReach({ testPath: file, source, changed: [target] }))
+        )
+          covered.add(path);
+      }
+      if (covered.size === paths.length) return "yes";
     }
-    const source = await read(file);
-    if (source === null || source === undefined) unreadable = true;
-    else if (testReach({ testPath: file, source, changed })) return "yes";
   }
-  return unreadable ? "unknown" : "no";
+  return covered.size ? { covered, why } : why;
 }

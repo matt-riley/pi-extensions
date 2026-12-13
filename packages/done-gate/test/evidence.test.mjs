@@ -154,6 +154,26 @@ test("a test count in the claim must appear in the log", () => {
   );
 });
 
+test("only runner test counts support totals, not durations, file counts or test names", () => {
+  for (const log of [
+    "ℹ tests 5\nℹ pass 5\nℹ duration_ms 12.34",
+    "ok 12 - retries after 12 passed attempts\n# tests 5\n# pass 5",
+    "Test Suites: 12 passed, 12 total\nTests: 5 passed, 5 total",
+    "Test Files  12 passed (12)\n      Tests  5 passed (5)\n Duration 12ms",
+    "=== 5 passed in 12.00s ===",
+    "  5 passing (12ms)",
+    "Ran 5 tests in 12.0s",
+    "test result: ok. 5 passed; 0 failed; 12 ignored",
+  ]) {
+    assert.match(
+      testClaimGap({ claim: "12 tests passed.", runs: [run({ log })] }),
+      /does not show 12/,
+      log,
+    );
+    assert.equal(testClaimGap({ claim: "5 tests passed.", runs: [run({ log })] }), null, log);
+  }
+});
+
 test("logText joins the text parts of a tool result and keeps the tail", () => {
   const content = [
     { type: "text", text: "a".repeat(5000) },

@@ -226,13 +226,15 @@ test("the pre-filter only fires on claims that could assert remote success", () 
     "CI is green.",
     "The pipeline passed on GitHub Actions.",
     "All checks pass — the PR is merged.",
-    "Deployed to production.",
+    "PR checks passed.",
     "Tests pass locally and the runner is green.",
   ]) {
     assert.equal(couldClaimRemote(claim), true, claim);
   }
   for (const claim of [
     "Tests pass locally.",
+    "Deployed to production.",
+    "PR merged and released.",
     "CI is still running.",
     "The pipeline failed on the upload step.",
     "Fixed the loader and added a test.",

@@ -119,7 +119,8 @@ what it showed.
 ### A unit-test run must reach the change
 
 A green test run says nothing about a file that no test touches. So a unit-test run clears an edit
-only when a test file it ran **imports or names** one of the changed files. The gate reads the test
+for each code path a test file it ran **imports or names**. Scoped passes accumulate
+on the same revision; one file's pass cannot clear another file. The gate reads the test
 files as plain text and checks, for each one:
 
 - **Imports:** an `import`, `export ... from`, `import()` or `require()` specifier (or a Python
@@ -192,7 +193,9 @@ that message is the only thing trusted. It counts when all of these hold:
 handler never intercepts the command. A saved run with no recorded start (after `/reload`) is not
 counted. The newest recognised run decides: a later failing `!` run undoes an earlier pass.
 
-Limit: the gate's state resets at each prompt, and Pi saves a `!` run typed during a run only after
+Check logs, scopes and background job IDs survive follow-ups in this session.
+A new prompt alone does not repeat the reminder. A changed revision invalidates
+passes, and a session switch clears the evidence. Pi saves a `!` run typed during a run only after
 it ends, so this helps only when the run is saved before the run settles. It does not try to order
 your `!` runs against the agent's own check results; a pass from either counts.
 
@@ -223,8 +226,7 @@ also goes to TypeSafe's System One
   or only describe what changed?
 - **acknowledges_gap**: does it say plainly what was left unverified?
 - **claims_remote**: does it assert that checks passed on a runner (CI, a
-  workflow, GitHub Actions, a PR's checks), or that the work is merged,
-  deployed or released?
+  workflow, GitHub Actions, a PR's checks)? A merge, release or deployment is distinct.
 
 A claim that asserts success without naming the gap gains one sentence:
 
@@ -249,6 +251,9 @@ recorded evidence from that runner.
 
 - **Remote evidence** requires a complete `watch_pr` snapshot or a standalone successful
   `gh pr view <pr> --json headRefOid,statusCheckRollup` (optionally through RTK).
+  An unfiltered `gh api repos/owner/name/commits/<full-sha>/check-runs` also
+  counts for check runs only when every result is present and matches HEAD.
+  That endpoint does not include legacy commit statuses.
   A PR can be ready to merge with skipped or neutral checks, but those aren't passes.
   The JSON must have a nonempty rollup, every check must be successful, and
   `headRefOid` must equal local HEAD on an unchanged, clean tree. Missing,
@@ -259,13 +264,13 @@ recorded evidence from that runner.
 - **The check runs on its own** when a completed run changes nothing, closes
   with a claim that could assert remote success (`couldClaimRemote`), and the
   session saw no remote check. The pre-filter is a sentence that names a runner
-  and a success, or names a merge, deploy or release; it is deliberately
+  and a success; it is deliberately
   generous, because a false positive costs one request that answers "no".
 - **The line names the gap beside the evidence**:
 
 ```
 TypeSafe reads that claim as verification on a runner (claims_remote 0.88),
-and no check on a runner succeeded this run: verified locally is not verified
+but matching runner evidence is missing: verified locally is not verified
 remotely. Say which one you have.
 ```
 

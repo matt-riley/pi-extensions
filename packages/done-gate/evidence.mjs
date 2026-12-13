@@ -58,15 +58,22 @@ const NO_TESTS = [
 
 // Any section of the log with tests passing means tests ran: a runner can end on an empty
 // section (cargo's Doc-tests) after a full one.
-const SOME_PASSED = [
-  /^(?:#|ℹ)\s*(?:pass|tests) (\d+)/gm,
-  /\b(\d+) (?:passed|passing)\b/g,
+const TEST_COUNTS = [
+  /^(?:#|ℹ)\s*(?:pass|tests) (\d+)\b/gm,
   /^Ran (\d+) tests?\b/gm,
+  /^\s*Tests[: ]+.*?\b(\d+) passed\b/gim, // Jest, Vitest (not suites or files)
+  /^test result: ok\. (\d+) passed\b/gm, // cargo
+  /^[= \t]*(?:\d+ \w+, )*(\d+) (?:passed|passing)\b/gm, // pytest, mocha
 ];
 
-const someTestsRan = (log) =>
-  SOME_PASSED.some((pattern) => [...log.matchAll(pattern)].some((match) => Number(match[1]) > 0)) ||
-  /^ok\s/m.test(log);
+function testCounts(log) {
+  const counts = new Set();
+  const text = ungroupCounts(log);
+  for (const pattern of TEST_COUNTS) {
+    for (const match of text.matchAll(pattern)) counts.add(match[1]);
+  }
+  return counts;
+}
 
 // A sentence about what the work added or touched gives a count of those, not of the run.
 const AUTHORING =
@@ -121,11 +128,13 @@ export function testClaimGap({
   const log = String(run.log ?? "");
   if (!log.trim()) return null;
   if (logReportsFailures(log)) return `the log of \`${run.command}\` reports failures`;
-  if (!someTestsRan(log) && NO_TESTS.some((pattern) => pattern.test(log))) {
+  const counts = testCounts(log);
+  const ran = [...counts].some((count) => Number(count) > 0) || /^ok\s/m.test(log);
+  if (!ran && NO_TESTS.some((pattern) => pattern.test(log))) {
     return `the log of \`${run.command}\` shows no tests ran`;
   }
   const claimed = claimedTotal(claim);
-  if (claimed && !new RegExp(`\\b${claimed}\\b`).test(ungroupCounts(log))) {
+  if (claimed && !counts.has(claimed)) {
     return `your message says ${claimed} tests, the log of \`${run.command}\` does not show ${claimed}`;
   }
   return null;

@@ -1,7 +1,5 @@
-import { hasCommandSubstitution, splitSegments } from "./shell-parse.mjs";
+import { hasCommandSubstitution, splitSegments, tokenize } from "./shell-parse.mjs";
 
-// Normally only standalone commands have an exit status attributable to the check.
-// A compound shell can skip a check or hide its failure behind a later success.
 export const CMD_START = String.raw`^(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:rtk\s+)?`;
 export const RUNNER = String.raw`(?:(?:npx|bunx|pnpm\s+exec|pnpm\s+dlx|uv\s+run|python3?\s+-m)\s+)?`;
 const VERIFY_COMMANDS = [
@@ -35,25 +33,37 @@ const REPO_GATE =
 
 /** True when a bash command runs the repo's checks (tests, typecheck, lint, .pi/verify). */
 export function isVerifyCommand(command) {
-  if (typeof command !== "string") {
-    return false;
-  }
+  return verificationCommands(command).length > 0;
+}
+
+const SKIP =
+  /^(?:#|(?:--help|--version|--dry-run|--collect-only|--listTests|--list|--if-present|-h)\b)/;
+
+/** Checks whose success follows from a zero exit status, or none if any part is unsafe. */
+export function verificationCommands(command) {
+  if (typeof command !== "string") return [];
   const text = command.trim();
   const prefix = "set -eo pipefail;";
   if (text.startsWith(prefix)) {
     const batch = text.slice(prefix.length).replace(/;$/, "");
-    return batch.split(";").every((part) => REPO_GATE.test(part.trim()));
+    return batch.split(";").every((part) => REPO_GATE.test(part.trim())) ? [text] : [];
   }
-  return (
-    standalone(command) &&
-    !/\s(?:--help|--version|--dry-run|--collect-only|--listTests|--list|-h)\b/.test(command) &&
-    VERIFY_COMMANDS.some((pattern) => pattern.test(command.trim()))
-  );
+  if (hasCommandSubstitution(text)) return [];
+  const shell = text.replace(REDIRECTS, "");
+  const parts = splitSegments(shell);
+  // Reconstruct to reject every unquoted separator except &&.
+  if (parts.join("&&") !== shell) return [];
+  const checks = parts.map((part) => part.trim());
+  for (const check of checks) {
+    if (tokenize(check).some((token) => SKIP.test(token))) return [];
+    if (!VERIFY_COMMANDS.some((pattern) => pattern.test(check))) return [];
+  }
+  return checks;
 }
 
 // Redirecting output does not change the exit status, so `npm run check 2>&1` is still one
 // command. Only plain, unquoted redirects are taken out; a pipe or a chain still is not one.
-const REDIRECTS = /\s(?:\d*>&\d+|&>>?\s*[^\s|;&<>'"]+|\d*>>?\s*[^\s|;&<>'"]+)(?=\s|$)/g;
+const REDIRECTS = /[ \t](?:\d*>&\d+|&>>?[ \t]*[^\s|;&<>'"]+|\d*>>?[ \t]*[^\s|;&<>'"]+)(?=\s|$)/g;
 
 export function standalone(command) {
   return (
