@@ -54,6 +54,8 @@ Redirecting a check's output (`npm run check 2>&1`, `> log 2>&1`) does not make 
 
 One exception is a fail-fast batch like
 `set -eo pipefail; npm run check 2>&1 | tail -25; npm run smoke`.
+The batch can also record `git rev-parse HEAD` and `git diff HEAD | git hash-object --stdin`;
+those probes alone are not verification.
 Only `run check`, `run verify` and `run smoke` scripts with optional stderr merging
 and positive tail limits qualify. This also applies to background jobs: the gate
 needs a completed, untouched job read on the same revision, not a launch receipt.
@@ -194,8 +196,12 @@ handler never intercepts the command. A saved run with no recorded start (after 
 counted. The newest recognised run decides: a later failing `!` run undoes an earlier pass.
 
 Check logs, scopes and background job IDs survive follow-ups in this session.
-A new prompt alone does not repeat the reminder. A changed revision invalidates
-passes, and a session switch clears the evidence. Pi saves a `!` run typed during a run only after
+A new prompt alone does not repeat the reminder. A session switch clears the evidence.
+After a completed check, a new HEAD can retain local logs and coverage only if both
+snapshots are clean and Git reports the same tree object. Dirty or unknown snapshots
+cannot bridge commits. Changes during a check still invalidate it. Tree equality
+says nothing about ignored files, the environment or checks that depend on Git history;
+report the revision actually tested, not a rerun on the squash commit. Pi saves a `!` run typed during a run only after
 it ends, so this helps only when the run is saved before the run settles. It does not try to order
 your `!` runs against the agent's own check results; a pass from either counts.
 
@@ -261,6 +267,12 @@ recorded evidence from that runner.
   `gh run list`, textual logs/check listings and `git push` are not evidence
   of relevant CI success. This is the PR rollup at observation time, not proof
   of deployment, merging, branch protection or future checks.
+- **After a clean, identical-tree squash**, a PR rollup still backs explicit claims
+  such as “CI was green on PR #42.” It never establishes CI on main, the merge
+  commit or an unspecified revision. A numbered claim needs a matching PR number
+  from the observation. Attribution uses sentence-level wording, so keep local,
+  PR and merge results separate. A later remote attempt replaces the old evidence,
+  even if it fails or returns a stale head. Commit check-runs stay SHA-specific.
 - **The check runs on its own** when a completed run changes nothing, closes
   with a claim that could assert remote success (`couldClaimRemote`), and the
   session saw no remote check. The pre-filter is a sentence that names a runner

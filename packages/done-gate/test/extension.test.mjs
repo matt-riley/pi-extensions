@@ -135,6 +135,24 @@ test("a new editing task does not inherit stale failures or other files", async 
   assert.doesNotMatch(reminder, /a\.js|status: failed/);
 });
 
+test("a clean squash retains local test logs for the checked content", async (t) => {
+  const h = harness(t);
+  await h.edit();
+  await h.check({ log: "# tests 12\n# pass 12" });
+  const git = (...args) => execFileSync("git", ["-C", h.cwd, ...args], { encoding: "utf8" }).trim();
+  const checked = git("rev-parse", "HEAD");
+  await h.check({
+    command: "gh pr view --json headRefOid,statusCheckRollup",
+    log: JSON.stringify({ headRefOid: checked, statusCheckRollup: [{ state: "SUCCESS" }] }),
+  });
+  const squash = git("commit-tree", "HEAD^{tree}", "-m", "test: squash");
+  git("update-ref", "HEAD", squash);
+  await h.say(`CI was green on the PR. Local: 12 tests passed at ${checked}. Main is ${squash}.`);
+  assert.equal(await h.settle(), undefined);
+  await h.say(`13 tests passed at ${checked}.`);
+  assert.match((await h.settle()).entries[0].content, /does not show 13/);
+});
+
 test("a matching watch_pr backs a CI check claim, not a local test claim", async (t) => {
   const h = harness(t);
   await h.edit();

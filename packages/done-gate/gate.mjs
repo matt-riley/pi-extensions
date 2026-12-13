@@ -66,6 +66,24 @@ const sameRevision = (before, after) =>
     before?.fingerprint && before.head === after?.head && before.fingerprint === after.fingerprint,
   );
 
+// Only reuse completed checks. A change during a run still fails sameRevision.
+function sameContent(before, after) {
+  return (
+    sameRevision(before, after) ||
+    Boolean(
+      before?.clean === true &&
+      after?.clean === true &&
+      before.fingerprint &&
+      after.fingerprint &&
+      before.head &&
+      after.head &&
+      before.head !== after.head &&
+      before.tree &&
+      before.tree === after.tree,
+    )
+  );
+}
+
 /** Session evidence, bound to the observed tree rather than a prompt. */
 export function createGateState() {
   return {
@@ -182,8 +200,14 @@ export function observeToolResult(
   }
   if (toolName === "watch_pr" || (toolName === "bash" && isRemoteVerifyCommand(input?.command))) {
     let status = "unknown";
+    let pr = toolName === "watch_pr" ? { number: details?.pr } : null;
     if (isError === true) status = "failed";
-    else if (isError === false && sameRevision(before, after) && after.clean === true) {
+    else if (
+      isError === false &&
+      sameRevision(before, after) &&
+      before.clean !== false &&
+      after.clean === true
+    ) {
       let ci = toolName === "watch_pr" ? details?.ci : undefined;
       if (toolName === "bash") {
         try {
@@ -191,9 +215,10 @@ export function observeToolResult(
           if (
             /\bgh\s+pr\s+view\b/.test(input.command) &&
             !/--(?:jq|template)|\s-[qt]/.test(input.command)
-          )
+          ) {
+            pr = { number: payload?.number ?? /\bpr\s+view\s+(\d+)\b/.exec(input.command)?.[1] };
             ci = ciEvidence(payload);
-          else ci = checkRunEvidence(input.command, payload);
+          } else ci = checkRunEvidence(input.command, payload);
         } catch {
           /* Missing/truncated/unstructured output stays unknown. */
         }
@@ -207,14 +232,14 @@ export function observeToolResult(
     }
     state.remoteVerificationStatus = status;
     state.remoteVerificationSeen = status === "passed";
-    state.remoteVerificationRevision = status === "passed" ? after : null;
+    state.remoteVerificationRevision = status === "passed" ? { ...after, pr } : null;
     return;
   }
   if (toolName === "bash" && isVerifyCommand(input?.command)) {
     let status = "unknown";
     if (isError === true) status = "failed";
     else if (isError === false && sameRevision(before, after)) status = "passed";
-    if (!sameRevision(state.verificationRevision, after)) state.runs.length = 0;
+    if (!sameContent(state.verificationRevision, after)) state.runs.length = 0;
     recordRun(state, { command: input.command, status, log: logText(content) });
     if (status === "passed") clearForPass(state, after, { command: input.command, coverage });
     else resetCoverage(state, status);
@@ -256,7 +281,7 @@ function resetCoverage(state, status) {
 
 /** Accumulate successful scopes only while their revision is unchanged. */
 function clearForPass(state, revision, { command, coverage } = {}) {
-  if (!sameRevision(state.verificationRevision, revision)) resetCoverage(state, "unknown");
+  if (!sameContent(state.verificationRevision, revision)) resetCoverage(state, "unknown");
   state.verificationStatus = "passed";
   state.verificationSeen = true;
   state.verificationRevision = revision;
@@ -282,15 +307,21 @@ export function observeUserCheck(state, revision, run) {
 
 /** Edits, shell writes and external changes after a check invalidate its evidence. */
 export function invalidateEvidence(state, revision) {
-  if (!revision || !sameRevision(state.verificationRevision, revision)) state.runs.length = 0;
-  if (state.verificationRevision && !sameRevision(state.verificationRevision, revision)) {
-    resetCoverage(state, "unknown");
+  if (!sameContent(state.verificationRevision, revision)) {
+    state.runs.length = 0;
+    if (state.verificationRevision) resetCoverage(state, "unknown");
   }
-  if (state.remoteVerificationSeen && !sameRevision(state.remoteVerificationRevision, revision)) {
-    state.remoteVerificationSeen = false;
-    state.remoteVerificationStatus = "unknown";
+  const remote = state.remoteVerificationRevision;
+  if (!remote) return;
+  state.remoteVerificationSeen = revision?.clean === true && sameRevision(remote, revision);
+  state.remoteVerificationStatus = state.remoteVerificationSeen ? "passed" : "unknown";
+  // Only a PR rollup can still back a historical PR claim after a squash.
+  if (
+    !revision?.clean ||
+    !sameContent(remote, revision) ||
+    (!state.remoteVerificationSeen && !remote.pr)
+  )
     state.remoteVerificationRevision = null;
-  }
 }
 
 /** True when the run should be nudged now: completed, dirty, not yet nudged. */

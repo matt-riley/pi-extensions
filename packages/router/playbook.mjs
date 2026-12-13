@@ -37,11 +37,28 @@ const MIN_CONFIDENCE = 0.5;
 const PLAYBOOK_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "playbooks");
 
 // Short follow-ups like "watch PR #42" miss the topic-shift word count.
-// Reconsider the playbook, not the model tier; the judge still decides.
+// Reconsider the playbook, not the model tier.
 export function startsPrTask(prompt) {
   return /^(?:please |can you |could you )?(?:babysit|watch|monitor|keep an eye on|open|create|raise) (?:this |the |that |my |a |an )?(?:pr|pull request)\b/i.test(
     prompt,
   );
+}
+
+// Only complete, unambiguous directives. Suffixes may change the intent.
+export function localTaskType(prompt) {
+  const request = prompt
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/[.!]+$/, "")
+    .replace(/^(?:please |can you |could you )/, "");
+  if (request === "done") return NO_PLAYBOOK;
+  if (/^(?:open|create|raise) (?:a )?(?:pr|pull request)$/.test(request)) return "pr";
+  if (
+    /^(?:watch|monitor|babysit|keep an eye on) (?:(?:the|this|my|that) )?(?:pr|pull request)(?: #?\d+)?$/.test(
+      request,
+    )
+  )
+    return "babysit";
 }
 
 export function buildTaskTypeQuestion() {

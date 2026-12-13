@@ -22,12 +22,12 @@ export async function revisionSnapshot(cwd) {
       (await run("git", args, { cwd, timeout: 10000, maxBuffer: 8 * 1024 * 1024 })).stdout;
     // Independent reads: spawn them together, hash in the fixed order below.
     const [rev, worktree, staged, untracked] = await Promise.all([
-      git("rev-parse", "HEAD"),
+      git("rev-parse", "HEAD", "HEAD^{tree}"),
       git("diff", "--binary", "HEAD"),
       git("diff", "--cached", "--binary"),
       git("ls-files", "--others", "--exclude-standard", "-z"),
     ]);
-    const head = rev.trim();
+    const [head, tree] = rev.trim().split("\n");
     const hash = createHash("sha256");
     hash.update(head);
     hash.update(worktree);
@@ -43,7 +43,7 @@ export async function revisionSnapshot(cwd) {
         .update(await readFile(target))
         .update("\0");
     }
-    return { head, fingerprint: hash.digest("hex") };
+    return { head, tree, fingerprint: hash.digest("hex") };
   } catch {
     return null;
   }

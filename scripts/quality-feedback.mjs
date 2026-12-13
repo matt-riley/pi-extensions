@@ -29,7 +29,6 @@ function branchOf(lines, project) {
 }
 
 function signals(entries, previous) {
-  const current = taskFeedback(entries, previous);
   const saved = entries.find(
     (e) =>
       e.type === "custom" &&
@@ -37,6 +36,8 @@ function signals(entries, previous) {
       e.data?.v === 1 &&
       e.data.task === entries[0].id,
   )?.data;
+  const replay = saved ? new Set(Array.isArray(saved.missed) ? saved.missed : []) : null;
+  const current = taskFeedback(entries, previous, false, replay);
   const data = saved ?? current?.data;
   const keys = new Set();
   if (!data) return keys;
@@ -45,11 +46,8 @@ function signals(entries, previous) {
   if (["verification", "preference", "review"].includes(data.correction))
     keys.add(`correction:${data.correction}`);
   for (const check of current?.checks ?? []) {
-    if (!saved) {
-      if (!check.recognized) keys.add(`${check.kind}:possible-miss`);
-    } else if (Array.isArray(saved.missed) && saved.missed.includes(check.id)) {
-      keys.add(`${check.kind}:${check.recognized ? "now-recognized" : "still-missed"}`);
-    }
+    if (saved) keys.add(`${check.kind}:${check.recognized ? "now-recognized" : "still-missed"}`);
+    else if (!check.recognized) keys.add(`${check.kind}:possible-miss`);
   }
   return keys;
 }

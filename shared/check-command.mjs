@@ -46,7 +46,12 @@ export function verificationCommands(command) {
   const prefix = "set -eo pipefail;";
   if (text.startsWith(prefix)) {
     const batch = text.slice(prefix.length).replace(/;$/, "");
-    return batch.split(";").every((part) => REPO_GATE.test(part.trim())) ? [text] : [];
+    const parts = batch.split(";").map((part) => part.trim());
+    const checks = parts.filter(
+      (part) =>
+        part !== "git rev-parse HEAD" && !/^git diff HEAD *\| *git hash-object --stdin$/.test(part),
+    );
+    return checks.length && checks.every((part) => REPO_GATE.test(part)) ? [text] : [];
   }
   if (hasCommandSubstitution(text)) return [];
   const shell = text.replace(REDIRECTS, "");

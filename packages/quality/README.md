@@ -25,13 +25,16 @@ node scripts/mine-transcripts.mjs --feedback --all
 ```
 
 Use `--since 30`, `--project NAME` or `--dir DIR` to narrow history. Each UTC
-month counts distinct tasks per signal on the last recorded branch. Gate outcomes
-use the last recognized bash result after the last reminder, including individual
-Codemode calls in recorded order. These are tool outcomes, not proof of coverage or
-wall-clock ordering of concurrent calls.
+month counts distinct tasks per signal on the last recorded branch. `recurring`
+shows totals for signals seen on at least two tasks across the selected months.
+Gate outcomes use the last recognized bash result after the last reminder,
+including individual Codemode calls in recorded order. These are tool outcomes,
+not proof of coverage or wall-clock ordering of concurrent calls.
 The report reclassifies successful check-like commands before the reminder with
-today's parser, never running them. Saved misses can be `now-recognized` or
-`still-missed`; older sessions infer outcomes and `possible-miss` candidates.
+today's parser, never running them. Saved misses replay by result ID (and original
+Codemode call index), even outside today's runner shortlist. They can be
+`now-recognized` or `still-missed`; older sessions infer outcomes and
+`possible-miss` candidates.
 Review these heuristics before adding a regression test or confirming a preference.
 
 ## Initial measured scan
