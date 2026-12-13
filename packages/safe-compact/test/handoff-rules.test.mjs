@@ -206,6 +206,43 @@ test("a user: line inside a real user message is the user's own text and stays a
   assert.match(result.summary, /user: bob/);
 });
 
+test("a tool request is not an open problem, but a failure reported alongside it is", async () => {
+  const call = {
+    type: "toolCall",
+    name: "codemode",
+    id: "c",
+    arguments: { code: "OPENPROBLEM fixture" },
+  };
+  const result = await compose([
+    user("run the build"),
+    { role: "assistant", content: [{ type: "thinking", thinking: "why" }, call] },
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: "OPENPROBLEM compiler unavailable" },
+        { ...call, id: "d", arguments: { code: "retry()" } },
+      ],
+    },
+    user("what happened?"),
+  ]);
+  const problems = section(result.summary, "Open problems") ?? "";
+  assert.match(problems, /compiler unavailable/);
+  assert.doesNotMatch(problems, /OPENPROBLEM fixture/);
+});
+
+test("recompaction keeps transcript links but gives the resume instruction once", async () => {
+  const first = await compose([user("build"), assistant("KEEPME progress")], {
+    restore: { path: "first.jsonl", entries: 2 },
+  });
+  const second = await compose([user("continue"), assistant("KEEPME progress")], {
+    previousSummary: first.summary,
+    restore: { path: "next.jsonl", entries: 2 },
+  });
+  assert.match(second.summary, /first\.jsonl/);
+  assert.match(second.summary, /next\.jsonl/);
+  assert.equal(second.summary.match(/^## Resume$/gm)?.length, 1);
+});
+
 test("an unresolved failure gets its own section, apart from ordinary context", async () => {
   const result = await compose([
     user("run the build"),

@@ -126,6 +126,11 @@ export function segmentMessages(messages) {
     segments.push({
       id: `s${segments.length}`,
       role: message.role,
+      callOnly:
+        message.role === "assistant" &&
+        Array.isArray(message.content) &&
+        message.content.some((block) => block?.type === "toolCall") &&
+        !message.content.some((block) => block?.type !== "toolCall" && blockText(block).trim()),
       text,
       tokens: estimateTokens(text),
       tool: read ? "read" : (message.toolName ?? call?.name),
