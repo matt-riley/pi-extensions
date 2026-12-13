@@ -158,7 +158,7 @@ function firstLine(text) {
 }
 
 /**
- * Score every segment, one request each; if none survived, surface the error so
+ * Score undecided segments, one request each; if none survived, surface the error so
  * the caller falls back.
  *
  * Batching these six-questions-per-segment requests was measured and rejected:
@@ -170,7 +170,19 @@ function firstLine(text) {
 async function scoreSegments({ segments, goal, ask, signal }) {
   let firstError;
   let failed = 0;
+  let requests = 0;
   const scores = await mapPool(segments, async (segment, index) => {
+    // Other user messages still need a constraint judgment, even when pinned.
+    if (isUserRule(null, segment)) return {};
+    if (
+      segment.role === "toolResult" &&
+      segment.tool === "read" &&
+      segment.path &&
+      !segment.isError
+    ) {
+      return { disposition: "point" };
+    }
+    requests++;
     try {
       return await judgeSegment({ goal, segment, next: segments[index + 1], ask, signal });
     } catch (error) {
@@ -179,8 +191,8 @@ async function scoreSegments({ segments, goal, ask, signal }) {
       return null;
     }
   });
-  if (firstError && scores.every((s) => s === null)) throw firstError;
-  return { scores, failed };
+  if (firstError && failed === requests) throw firstError;
+  return { scores, failed, requests };
 }
 
 /** Past its instant, optional work stops: `deadlineAt` unset means no clock. */
@@ -214,6 +226,7 @@ function selector({ goal, ask, signal, deadlineAt }) {
     fileWindows: (segment) =>
       once(`w${segment.id}`, async () => {
         const windows = splitWindows(segment.text);
+        if (windows.length === 1) return windows;
         const ratings = await rateCandidates({
           context: { goal, file: segment.path },
           candidates: windows.map((w) => w.text),
@@ -236,9 +249,11 @@ async function buildEntries({
   pointed = new Set(),
   recent = new Set(),
   select,
+  only,
 }) {
   const entries = [];
   await mapPool(segments, async (segment, index) => {
+    if (only && !only.has(segment.id)) return;
     const s = scores[index];
     // Pinned: what the budget may never cut. User constraints are few and
     // cheap. Open problems are not pinned: the judge sees one segment ahead,
@@ -490,7 +505,7 @@ export async function composeHandoff({
   if (isExpired(deadlineAt)) return outOfTime();
   const scored = await scoreSegments({ segments, goal, ask, signal });
   const scores = scored.scores;
-  judging.requests += segments.length;
+  judging.requests += scored.requests;
   judging.failed += scored.failed;
   const select = selector({ goal, ask, signal, deadlineAt });
   // The first user message states the task the session exists for, and pi
@@ -509,11 +524,6 @@ export async function composeHandoff({
       .map((segment) => segment.id),
   );
 
-  // One verification pass, then a rebuild with every flagged segment verbatim.
-  // Checking again would re-ask questions already answered: forced segments
-  // have left the checked set, every other entry is unchanged, and the rebuilt
-  // handoff only grows — so a re-ask can only flip a settled answer into
-  // forcing yet another segment, never uncover a gap the first pass missed.
   // The entries' share of the target: the fixed sections cost what they cost.
   const overhead = estimateTokens(
     renderHandoff({ goal, entries: [], fileLists, previousSummary, note, restore, taskStateHint }),
@@ -582,10 +592,13 @@ export async function composeHandoff({
     else forced.add(segment.id);
   });
   if (failed.size > 0) {
-    entries = fitBudget(
-      await buildEntries({ segments, scores, forced, pointed, recent, select }),
-      budget,
-    );
+    // Repair only the gaps. Fitting again could cut an entry that passed
+    // verification or was exact in the draft. The hard size limit still applies.
+    const repairs = await buildEntries({ segments, scores, forced, pointed, select, only: failed });
+    entries = entries
+      .filter((entry) => !failed.has(entry.segment.id))
+      .concat(repairs)
+      .sort((a, b) => a.index - b.index);
     summary = renderHandoff({
       goal,
       entries,
