@@ -541,6 +541,52 @@ test("remote evidence requires nonempty successful checks, matching HEAD, and a 
   assert.equal(state.remoteVerificationStatus, "unknown");
 });
 
+test("linked CI rows need each merged PR's own rollup, count and merge commit", () => {
+  const state = createGateState();
+  const pi = "https://github.com/o/pi/pull/198";
+  const other = "https://github.com/o/lore/pull/300";
+  const report =
+    "| [Pi #198](" +
+    pi +
+    ") | [[Passed on CI 7/7]] | `bdf5f83` |\n| [Lore #300](" +
+    other +
+    ") | [[Passed on CI 16/16]] | `9ff572b` |";
+  const observe = (url, pr, merge, checks, status = "passed") =>
+    observeToolResult(state, {
+      toolName: "watch_pr",
+      isError: false,
+      before: checked,
+      after: checked,
+      details: {
+        url,
+        pr,
+        state: "MERGED",
+        merge,
+        checks,
+        ci: { status, headRefOid: "f".repeat(40) },
+      },
+    });
+  observe(pi, 198, "bdf5f83".padEnd(40, "0"), 7);
+  assert.equal(remoteEvidenceForClaim(state, report), false);
+  observe(other, 300, "9ff572b".padEnd(40, "0"), 16);
+  assert.equal(remoteEvidenceForClaim(state, report), true);
+  for (const claim of [
+    report.replace("/pi/", "/other/"),
+    report.replace("#198", "#199"),
+    report.replace("Pi #198", "Lore #198"),
+    report + "\nCI on [main](https://github.com/o/pi/tree/main) passed.",
+    report + "\nCI on release/1.2 passed.",
+    report.replace("7/7", "9/9"),
+    report.replace("9ff572b", "0000000"),
+    report + "\nCI passed on main.",
+    report + "\nCI on main\npassed.",
+    report.replace("Pi #198", "CI passed on main — Pi #198"),
+  ])
+    assert.equal(remoteEvidenceForClaim(state, claim), false, claim);
+  observe(other, 300, "9ff572b".padEnd(40, "0"), 16, "failed");
+  assert.equal(remoteEvidenceForClaim(state, report), false);
+});
+
 test("watch_pr evidence is remote only, and missing, stale or failed reads revoke it", () => {
   const state = createGateState();
   const watch = {

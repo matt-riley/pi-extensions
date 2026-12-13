@@ -135,6 +135,28 @@ test("a new editing task does not inherit stale failures or other files", async 
   assert.doesNotMatch(reminder, /a\.js|status: failed/);
 });
 
+test("a dirty check survives committing exactly the tested tracked files, not different bytes", async (t) => {
+  for (const changed of [false, true]) {
+    const h = harness(t);
+    execFileSync("git", ["-C", h.cwd, "config", "diff.mnemonicPrefix", "true"]);
+    h.write("export default 2;\n");
+    await h.edit();
+    await h.check({ log: "# tests 12\n# pass 12" });
+    if (changed) h.write("export default 3;\n");
+    execFileSync("git", [
+      "-C",
+      h.cwd,
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-qam",
+      "test: commit work",
+    ]);
+    await h.say("12 tests passed.");
+    assert.equal(Boolean(await h.settle()), changed);
+  }
+});
+
 test("a clean squash retains local test logs for the checked content", async (t) => {
   const h = harness(t);
   await h.edit();

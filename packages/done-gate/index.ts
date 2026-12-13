@@ -33,7 +33,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { installMeasurement } from "./measurement.mjs";
 import { messageText } from "../../shared/message-text.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
-import { revisionSnapshot } from "../../shared/revision.mjs";
+import { committedCheck, revisionSnapshot } from "../../shared/revision.mjs";
 import { completedJobCheck } from "../../shared/job-evidence.mjs";
 import { noteUncheckedEdits } from "../../shared/evidence-state.mjs";
 import { isLoopActive } from "../../shared/mode-flags.mjs";
@@ -176,6 +176,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
   let followUp = false;
   pi.on("input", async () => {
     followUp = true;
+    state.mergedChecks.clear();
     state.nudged = state.remoteNudged = state.claimGapNudged = false;
     lastClaim = undefined;
     noteUncheckedEdits(false);
@@ -310,7 +311,12 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
       }
     }
     if (state.verificationSeen || state.remoteVerificationRevision) {
-      invalidateEvidence(state, await snapshot(ctx.cwd ?? process.cwd()));
+      const cwd = ctx.cwd ?? process.cwd();
+      const current = await snapshot(cwd);
+      const checked = state.verificationRevision;
+      if ((await committedCheck(cwd, checked, current)) && state.verificationRevision === checked)
+        state.verificationRevision = current;
+      invalidateEvidence(state, current);
     }
     const remoteVerificationSeen = remoteEvidenceForClaim(state, lastClaim);
     const needsVerify = !followUp && shouldNudge(state, event?.outcome);

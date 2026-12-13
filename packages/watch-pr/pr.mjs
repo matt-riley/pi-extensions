@@ -150,7 +150,7 @@ export function diagnosticReader(cwd, signal) {
 /** exec(args) resolves to gh's stdout, or null on a non-zero exit. */
 export async function fetchSnapshot(exec, ref) {
   const fields =
-    "number,url,state,isDraft,headRefOid,baseRefName,mergeStateStatus,reviewDecision,statusCheckRollup";
+    "number,url,state,mergeCommit,isDraft,headRefOid,baseRefName,mergeStateStatus,reviewDecision,statusCheckRollup";
   const viewed = await exec(["pr", "view", ...(ref ? [ref] : []), "--json", fields]);
   if (viewed === null)
     return {

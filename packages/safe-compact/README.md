@@ -46,6 +46,8 @@ The design was inspired by
    reserved for the manual `/safe-compact` command.
 3. **Score.** A single user message sets the goal without a ranking request.
    Known user safety rules and successful file reads with a path need no segment judgment.
+   A standalone read request also skips scoring when its own successful result supplies
+   the pointer. Mixed messages, failed calls and unmatched requests still get scored.
    Jev still scores other messages (including pinned user messages, to catch lasting rules): load-bearing, user constraint, decision,
    unresolved problem, recoverable, plus a keep/point/excerpt/drop choice.
 4. **Route.** Code applies hard rules: user constraints, safety rules (see [What the handoff says](#what-the-handoff-says)) and the session's first user message are

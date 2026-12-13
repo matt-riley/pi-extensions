@@ -100,6 +100,9 @@ export default function piWatchPrExtension(pi: ExtensionAPI) {
             details: {
               verdict,
               pr: snap.pr.number,
+              url: snap.pr.url,
+              merge: snap.pr.mergeCommit?.oid,
+              checks: snap.pr.statusCheckRollup?.length,
               state: snap.pr.state,
               review: snap.note ? undefined : snap.pr.reviewDecision,
               ci: snap.note ? undefined : ciEvidence(snap.pr),

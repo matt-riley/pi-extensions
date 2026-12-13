@@ -197,8 +197,9 @@ counted. The newest recognised run decides: a later failing `!` run undoes an ea
 
 Check logs, scopes and background job IDs survive follow-ups in this session.
 A new prompt alone does not repeat the reminder. A session switch clears the evidence.
-After a completed check, a new HEAD can retain local logs and coverage only if both
-snapshots are clean and Git reports the same tree object. Dirty or unknown snapshots
+After a completed check, a clean new HEAD retains local logs and coverage if
+Git reports the same clean tree object, or its full binary diff from the checked base
+matches the tracked working diff at check time (no untracked files). Unknown snapshots
 cannot bridge commits. Changes during a check still invalidate it. Tree equality
 says nothing about ignored files, the environment or checks that depend on Git history;
 report the revision actually tested, not a rerun on the squash commit. Pi saves a `!` run typed during a run only after
@@ -273,6 +274,10 @@ recorded evidence from that runner.
   from the observation. Attribution uses sentence-level wording, so keep local,
   PR and merge results separate. A later remote attempt replaces the old evidence,
   even if it fails or returns a stale head. Commit check-runs stay SHA-specific.
+- **Multi-repository delivery reports.** A merged `watch_pr` result can also back
+  its own linked PR row in a delivery table during this turn. Each row has to
+  match the URL, PR number, passing rollup total and merge SHA separately. The
+  merge column identifies the delivery, not a check run on that SHA.
 - **The check runs on its own** when a completed run changes nothing, closes
   with a claim that could assert remote success (`couldClaimRemote`), and the
   session saw no remote check. The pre-filter is a sentence that names a runner

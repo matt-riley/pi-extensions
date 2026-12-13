@@ -173,6 +173,9 @@ test("watch_pr adds a verified line outside its verdict, and catches an amended 
     assert.deepEqual(result.details, {
       verdict: "ready",
       pr: 7,
+      url: pr.url,
+      merge: undefined,
+      checks: 1,
       state: "OPEN",
       review: "APPROVED",
       ci: { headRefOid: head, status: "passed" },

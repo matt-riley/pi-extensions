@@ -16,6 +16,32 @@ const SHORT_SHA = 12;
 /** A hash as the short form a reply or a row displays; a missing one is "". */
 export const shortSha = (value, width = SHORT_SHA) => String(value ?? "").slice(0, width);
 
+const diffArgs = [
+  "diff",
+  "--binary",
+  "--full-index",
+  "--no-prefix",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--ignore-submodules=none",
+];
+const digest = (text) => createHash("sha256").update(text).digest("hex");
+
+// A later clean commit may contain exactly the tracked bytes tested before staging.
+export async function committedCheck(cwd, checked, current) {
+  if (!checked?.trackedPatch || !current?.clean || current.head === checked.head) return false;
+  try {
+    const { stdout } = await run("git", [...diffArgs, checked.head, current.head, "--"], {
+      cwd,
+      timeout: 10000,
+      maxBuffer: 8 * 1024 * 1024,
+    });
+    return digest(stdout) === checked.trackedPatch;
+  } catch {
+    return false;
+  }
+}
+
 export async function revisionSnapshot(cwd) {
   try {
     const git = async (...args) =>
@@ -23,7 +49,7 @@ export async function revisionSnapshot(cwd) {
     // Independent reads: spawn them together, hash in the fixed order below.
     const [rev, worktree, staged, untracked] = await Promise.all([
       git("rev-parse", "HEAD", "HEAD^{tree}"),
-      git("diff", "--binary", "HEAD"),
+      git(...diffArgs, "HEAD", "--"),
       git("diff", "--cached", "--binary"),
       git("ls-files", "--others", "--exclude-standard", "-z"),
     ]);
@@ -43,7 +69,12 @@ export async function revisionSnapshot(cwd) {
         .update(await readFile(target))
         .update("\0");
     }
-    return { head, tree, fingerprint: hash.digest("hex") };
+    return {
+      head,
+      tree,
+      fingerprint: hash.digest("hex"),
+      trackedPatch: worktree && !untracked ? digest(worktree) : undefined,
+    };
   } catch {
     return null;
   }
