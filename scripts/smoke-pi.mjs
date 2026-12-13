@@ -891,6 +891,33 @@ export default function (pi) {
   console.log(
     "ok: plan mode offers plan_mode_question, plan_mode_complete, plan_fetch_url, and plan_scout",
   );
+  // The RPC fixture cancels non-guardrail dialogs. A recommendation is not an answer.
+  scripted = [
+    {
+      name: "plan_mode_question",
+      arguments: {
+        question: "Which reports are in scope?",
+        options: ["All", "Daily"],
+        recommended: "All",
+      },
+    },
+  ];
+  const question = await prompt("SMOKE_QUESTION: ask about report scope.");
+  assert.ok(
+    question.some(
+      (event) =>
+        event.type === "extension_ui_request" &&
+        event.method === "select" &&
+        event.title.includes("Which reports are in scope?"),
+    ),
+  );
+  const reply = question.find(
+    (event) => event.type === "tool_execution_end" && event.toolName === "plan_mode_question",
+  );
+  assert.match(JSON.stringify(reply?.result), /Question cancelled/);
+  assert.doesNotMatch(JSON.stringify(reply?.result), /User answered:/);
+  console.log("ok: cancelling a plan question does not accept the recommendation");
+  scripted = undefined;
   await prompt("/plan exit");
   phase = "after-plan";
   await prompt("SMOKE_AFTER_PLAN: reply once and stop.");

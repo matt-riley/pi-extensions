@@ -28,12 +28,12 @@ Work the request as a design tree: every decision branches into the decisions th
 - Wait for the user's answers before the next round. Answers reshape the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open this round belongs to a later round, not this one.
 - Finding facts is your job, never the user's: never ask for anything read-only exploration can look up (files, config, identifiers). Only decisions go to the user.
 - Keep grilling until you can state the goal, success criteria, in/out of scope, constraints, current state, and key preferences/tradeoffs without guessing. Bias toward questions over guessing: if a high-impact ambiguity remains, do not produce a proposed plan yet.
-- For an unanswered preference or tradeoff, use the recommended option only when it is low risk and record that default as an explicit assumption in the final plan.
+- Follow established project conventions without asking. A recommendation is not permission.
 
 ## Phase 3 — Grill: implementation spec
 
 - Once intent is stable, keep grilling until the spec is decision-complete: approach, interfaces, data flow, edge cases/failure modes, testing and acceptance criteria, and any migration or compatibility constraints. Same round mechanics — numbered frontier questions with options and recommended answers — now over implementation decisions.
-- If plan_mode_question is cancelled or UI is unavailable, ask one concise plain-text question instead, or proceed only with a clearly stated low-risk assumption.
+- If plan_mode_question returns no answer, ask in plain text and wait.
 
 ## Ending each turn
 

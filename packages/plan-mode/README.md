@@ -197,42 +197,15 @@ so plan mode needs no in-memory plan retention.
   them; use `plan_fetch_url` / `web_search` for web research instead. The model is
   additionally instructed not to mutate.
 
-## Asking outside plan mode
+## Asking for a decision
 
-`plan_mode_question` is not plan-only: its tool never reads the mode, so the
-same dialog (and the same check below) works while implementing. It is still
-deferred, so outside plan mode a short `ask_user` prompt section (about 100
-tokens, the same text every turn) tells the agent it exists, when to use it and
-that tool search loads it. Plan mode keeps its own prompt unchanged. The tool's
-label is "Ask User Question"; its name is unchanged.
+Look up facts and follow established project conventions without interrupting
+the user. For unresolved preferences, scope or permission, use
+`plan_mode_question`. It is available through tool search outside plan mode too.
 
-## Answering a question the context already settles
-
-`plan_mode_question` is where a discoverable question becomes a dialog, so it
-is also where that can be enforced: the tool, not the prompt. Before showing a
-dialog it asks Jev one thing (which option the agent's **own** `recommended`
-answer names) and answers only when that reading lands on the recommendation
-at 0.9 confidence or above. A question is a dialog because the agent was in
-two minds about it; a reading that agrees with the recommendation was not
-going to be news.
-
-The decision is about the agent, not the user, and it is conservative: a
-preference, a cost, an interface others rely on, a deletion, no recommended
-answer, an unfamiliar option, a reading that disagrees or is unsure all ask
-the user exactly as before. That list is deterministic, in `ask-gate.mjs`,
-not the judge's opinion. When it does answer, the user sees one line naming
-the reason and the agent is told the answer was inferred rather than given, so
-the plan cannot claim the user chose it.
-
-A first version asked the judge whether "the context settles this" and got
-0.32 and 0.57 on the most inferable questions in `node scripts/judge-live.mjs`.
-That is the right answer to the wrong question, since one line of request is not
-context. Reading the recommendation needs nothing the tool does not already
-have.
-
-`PI_PLAN_JUDGE=off` disables it, and without a TypeSafe key it is skipped
-silently. Same failure mode as everywhere else: a slow or missing judge means
-the dialog happens, never that a question is answered by nobody.
+The recommendation is displayed, never selected on the user's behalf. Only a
+dialog response produces an answer. If the dialog is cancelled, fails or is
+unavailable, ask in plain text and wait. No model is called to answer a question.
 
 ## Development
 
