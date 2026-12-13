@@ -107,6 +107,7 @@ export async function judgeSegment({ goal, segment, next, ask = askSystemOne, si
 export async function pickGoal({ userSegments, ask = askSystemOne, signal }) {
   const recent = userSegments.slice(-20);
   if (recent.length === 0) return "";
+  if (recent.length === 1) return excerpt(recent[0].text, 600);
   const ratings = await rateCandidates({
     context: "A working session between a user and a coding agent.",
     candidates: recent.map((segment) => segment.text),

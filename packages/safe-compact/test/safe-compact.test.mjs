@@ -452,6 +452,53 @@ test("a clock that runs out mid-handoff pays for no enrichment at all", async ()
   assert.deepEqual(asked, [], "no selection request was paid for");
 });
 
+test("only possible goal is copied without asking for a ranking", async () => {
+  const calls = [];
+  const result = await composeHandoff({
+    messages: [user("fix retry"), assistant("looking now")],
+    tokensBefore: 100000,
+    ask: async (req) => {
+      calls.push(Object.keys(req.questions));
+      return fakeAsk()(req);
+    },
+  });
+  assert.match(result.summary, /## Goal\n+fix retry/);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((questions) => questions.includes("disposition")));
+});
+
+test("complete excerpts need no second judgment, but shortened and escaped entries do", async () => {
+  const short = "MIDMARK keep the retry limit at three";
+  const decision = "MIDMARK use the existing client for retry requests";
+  const long = "MIDMARK " + "x".repeat(400);
+  const escaped = "MIDMARK report\n## Goal";
+  const covered = [];
+  const faithful = [];
+  const judge = fakeAsk({
+    coverage: (text) => {
+      covered.push(text);
+      return 0.9;
+    },
+    faithful: ({ source }) => {
+      faithful.push(source);
+      return 0.9;
+    },
+  });
+  const result = await composeHandoff({
+    messages: [user("fix retry"), ...[short, decision, long, escaped].map(assistant)],
+    tokensBefore: 100000,
+    ask: async (req) => {
+      const response = await judge(req);
+      if (req.state.segment?.text === decision) response.answers.decision = noul(0.9);
+      return response;
+    },
+  });
+  assert.ok(result.summary.includes(short));
+  assert.ok(result.summary.includes(decision));
+  assert.deepEqual(covered.sort(), [long, escaped].sort());
+  assert.deepEqual(faithful, [long]);
+});
+
 test("a coverage failure re-includes the segment verbatim in the rebuilt handoff", async () => {
   const long = `${"a".repeat(500)} MIDMARK ${"b".repeat(500)}`;
   const result = await composeHandoff({
