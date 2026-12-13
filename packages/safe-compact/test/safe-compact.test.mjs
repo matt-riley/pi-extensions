@@ -905,6 +905,32 @@ test("planBoundary: refuses a compaction that would summarize almost nothing", (
   assert.equal(planBoundary({ entries, keepRecentTokens: 20000 }), null);
 });
 
+test("planBoundary counts only completed nested operations even if the script fails", () => {
+  const entries = largeEntries(30);
+  entries[2] = project("e2", [
+    {
+      role: "toolResult",
+      toolName: "codemode",
+      isError: true,
+      content: "script failed",
+      nestedCalls: {
+        complete: false,
+        calls: [
+          { name: "read", status: "ok", arguments: { path: "source.js" } },
+          { name: "edit", status: "error", arguments: { path: "source.js" } },
+          { name: "write", status: "unfinished", arguments: { path: "unknown.js" } },
+          { name: "write", status: "ok", arguments: { path: "created.js" } },
+          { name: "read", status: "error", arguments: { path: "missing.js" } },
+        ],
+      },
+    },
+  ]);
+  assert.deepEqual(planBoundary({ entries, keepRecentTokens: 20000 }).fileLists, {
+    readFiles: ["source.js"],
+    modifiedFiles: ["created.js"],
+  });
+});
+
 test("buildBoundaryCompaction: verified draft carries the note and file lists", async () => {
   const entries = largeEntries(30);
   entries[0] = project("e0", [user(`GOALMARK fix the retry logic ${"x".repeat(3600)}`)]);

@@ -107,7 +107,12 @@ function hardKeep(scores, segment) {
 
 /** A reported failure the next segment does not show being fixed. File contents never count. */
 function isOpenProblem(scores, segment) {
-  return Boolean(scores) && segment.tool !== "read" && (scores.unresolved ?? 0) >= KEEP_BELOW;
+  return (
+    Boolean(scores) &&
+    !segment.callOnly &&
+    segment.tool !== "read" &&
+    (scores.unresolved ?? 0) >= KEEP_BELOW
+  );
 }
 
 /** Tool output that names where it came from, so a pointer can stand in for it. */
@@ -447,7 +452,12 @@ function renderHandoff({
     ["Pointers (re-read on demand)", bullets(pointers)],
     [
       "Earlier context",
-      previousSummary ? excerpt(withoutRules(previousSummary), PREVIOUS_MAX) : "",
+      previousSummary
+        ? excerpt(
+            withoutRules(previousSummary).replaceAll(`## Resume\n${RESUME}`, "").trim(),
+            PREVIOUS_MAX,
+          )
+        : "",
     ],
     ["Agent note (verbatim)", escapeSectionHeadings(defangSpeakerLabels(note))],
     ["Resume", RESUME],
@@ -718,7 +728,7 @@ const fileOpsFromMessages = (messages) => {
   for (const message of messages ?? []) {
     if (message?.role === "toolResult") {
       for (const call of message.nestedCalls?.calls ?? [])
-        addFileOp(call?.name, call?.arguments, ops);
+        if (call?.status === "ok") addFileOp(call.name, call.arguments, ops);
       continue;
     }
     if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
