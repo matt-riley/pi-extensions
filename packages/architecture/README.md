@@ -59,9 +59,10 @@ boundary break fails `npm run check`:
 - `shared/` imports nothing from `packages/` or `scripts/`.
 - `packages/` does not import `scripts/`.
 - A package imports only itself and `shared/`. The `except` list in
-  `packages-are-islands` names the 13 cross-package files that were already imported
-  when the rules were written. Move one into `shared/` and delete its line; do not add
-  to the list.
+  `packages-are-islands` names the cross-package files that were already imported when
+  the rules were written. Move one into `shared/` and delete its line; do not add to
+  the list. `test/exceptions-shrink.test.mjs` enforces that: it fails if the list
+  gains an entry.
 - Import cycles are reported, and there are none.
 
 ## What counts as an import
