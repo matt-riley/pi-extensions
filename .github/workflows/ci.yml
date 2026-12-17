@@ -64,7 +64,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 24
+          node-version: 26
       # The title is passed as an environment variable, never interpolated into the shell.
       - env:
           PR_TITLE: ${{ github.event.pull_request.title }}
