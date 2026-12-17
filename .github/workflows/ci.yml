@@ -19,7 +19,7 @@ jobs:
     concurrency:
       group: ${{ github.workflow }}:${{ github.ref }}:check
       cancel-in-progress: true
-    uses: matt-riley/matt-riley-ci/.github/workflows/aube-ci.yml@88ec9ce03e45b3d5c484800681777452a335e113 # v4
+    uses: matt-riley/matt-riley-ci/.github/workflows/aube-ci.yml@4619c6135c37e9dd04e0e000466f4ae037c6d6e8 # v4
     with:
       # `npm run check` is the repo's full gate (tsc, oxlint, oxfmt, knip, fallow, node tests).
       run-lint: false
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       # The title is passed as an environment variable, never interpolated into the shell.
