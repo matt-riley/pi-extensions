@@ -2,7 +2,7 @@
 //
 // These tests describe the behaviour that has to survive the move: classify
 // when a TypeSafe System One model is registered, the direct HTTP transport
-// when it is not, the jev-1.13.0 pin, 429/529 retries, redaction and
+// when it is not, the jev-1.16.0 pin, 429/529 retries, redaction and
 // validation, and the fail-open / fail-closed gates. They talk to askSystemOne
 // with a fake registry. Nothing here should reach the network.
 
@@ -133,7 +133,7 @@ function stopResult(answers, usage = piUsage()) {
 test("classify path: a registered TypeSafe classifier receives the redacted state and raw noul answers win", async () => {
   const catalog = typesafeModel("jev-latest");
   const raw = {
-    model: "jev-1.13.0",
+    model: "jev-1.16.0",
     answers: {
       pick: { type: "noul", noul: 0.77 },
       risk: {
@@ -180,7 +180,7 @@ test("classify path: a registered TypeSafe classifier receives the redacted stat
 
   assert.equal(calls.length, 1, "classify was not used");
   const { model, context, options } = calls[0];
-  assert.equal(model.id, "jev-1.13.0");
+  assert.equal(model.id, "jev-1.16.0");
   assert.equal(model.provider, "typesafe");
   assert.equal(model.api, "typesafe-system-one");
   assert.equal(catalog.id, "jev-latest", "the catalog model must not be mutated");
@@ -203,7 +203,7 @@ test("classify path: a registered TypeSafe classifier receives the redacted stat
   assert.equal(result.answers.risk.probabilities["1"], 0.8);
   assert.equal(result.answers.risk.legend["1"], "high");
   assert.deepEqual(result.usage, { input_tokens: 4, output_tokens: 2 });
-  assert.equal(result.model, "jev-1.13.0");
+  assert.equal(result.model, "jev-1.16.0");
 });
 
 test("classify path: Pi bool answers become noul when the response body cannot be read raw", async () => {
@@ -234,7 +234,7 @@ test("classify path: a missing answer falls back to the raw response body", asyn
     risk: { type: "noul", instructions: "Looking at `note`: is it risky?" },
   };
   const raw = {
-    model: "jev-1.13.0",
+    model: "jev-1.16.0",
     answers: { pick: { type: "noul", noul: 0.77 } },
     usage: { input_tokens: 4, output_tokens: 2 },
   };
@@ -300,7 +300,7 @@ test("classify path: an error from classify is not sent again over direct HTTP",
   assert.equal(http.length, 0);
 });
 
-test("pin: classify is asked for jev-1.13.0 when the catalog only has jev-latest", async () => {
+test("pin: classify is asked for jev-1.16.0 when the catalog only has jev-latest", async () => {
   const { ctx, calls } = classifierCtx(async () => stopResult({ pick: { type: "noul", noul: 1 } }));
   await askSystemOne({
     state: { note: "hello" },
@@ -310,7 +310,7 @@ test("pin: classify is asked for jev-1.13.0 when the catalog only has jev-latest
     fetchImpl: boomFetch(),
   });
   assert.equal(calls.length, 1, "classify was not used");
-  assert.equal(calls[0].model.id, "jev-1.13.0");
+  assert.equal(calls[0].model.id, "jev-1.16.0");
   assert.equal(calls[0].model.provider, "typesafe");
   assert.equal(calls[0].model.api, "typesafe-system-one");
 });
@@ -463,7 +463,7 @@ test("direct HTTP fallback: no TypeSafe classifier keeps the POST to /systemone"
   const { ctx, calls } = emptyRegistry();
   const { fetchImpl, calls: httpCalls } = capturingFetch(() =>
     jsonResponse({
-      model: "jev-1.13.0",
+      model: "jev-1.16.0",
       answers: { pick: { type: "noul", noul: 0.5 } },
       usage: { input_tokens: 2, output_tokens: 1 },
     }),
@@ -478,7 +478,7 @@ test("direct HTTP fallback: no TypeSafe classifier keeps the POST to /systemone"
   assert.equal(calls.length, 0, "classify ran without a TypeSafe model");
   assert.equal(httpCalls.length, 1);
   assert.equal(httpCalls[0].url, "https://api.typesafe.ai/v1/systemone");
-  assert.equal(httpCalls[0].body.model, "jev-1.13.0");
+  assert.equal(httpCalls[0].body.model, "jev-1.16.0");
   assert.equal(httpCalls[0].init.redirect, "error");
   assert.equal(httpCalls[0].init.headers.authorization, "Bearer ts-secret-key");
   assert.equal(result.answers.pick.noul, 0.5);

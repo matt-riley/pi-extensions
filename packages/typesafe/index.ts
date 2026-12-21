@@ -11,6 +11,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { OPEN_READ } from "../../shared/tool-annotations.mjs";
 
+import { DEFAULT_MODEL } from "../../shared/systemone-config.mjs";
 import { askSystemOne } from "../../shared/systemone.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { formatAnswers } from "../../shared/systemone.mjs";
@@ -174,7 +175,7 @@ export default function piTypesafeExtension(pi: ExtensionAPI) {
       }),
       model: Type.Optional(
         Type.String({
-          description: "Override the model for this call (default: TYPESAFE_MODEL or jev-1.13.0).",
+          description: `Override the model for this call (default: TYPESAFE_MODEL or ${DEFAULT_MODEL}).`,
         }),
       ),
     }),

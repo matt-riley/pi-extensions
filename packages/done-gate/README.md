@@ -227,7 +227,7 @@ checks or by saying why they do not apply.
 The basic reminder tracks edits and checks, not the meaning of the closing
 message. When it fires and the run has a final assistant message, that message
 also goes to TypeSafe's System One
-(`jev-1.13.0` unless `TYPESAFE_MODEL` says otherwise) as three typed questions:
+(`jev-1.16.0` unless `TYPESAFE_MODEL` says otherwise) as three typed questions:
 
 - **asserts_verified**: does the message claim the changed code was verified,
   or only describe what changed?

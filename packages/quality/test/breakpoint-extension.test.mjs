@@ -116,7 +116,7 @@ test("quality extension: on, a breakpoint queues one nextTurn suggestion and nev
   globalThis.fetch = async (_url, init) => {
     requests.push(JSON.parse(init.body));
     const body = {
-      model: "jev-1.13.0",
+      model: "jev-1.16.0",
       answers: { mid_flight: noul(0.1), completed: noul(0.9), debugging: noul(0.1) },
       usage: { input_tokens: 200, output_tokens: 8 },
     };
@@ -132,12 +132,17 @@ test("quality extension: on, a breakpoint queues one nextTurn suggestion and nev
     const messages = [{ role: "assistant", content: "Added d.", stopReason: "stop" }];
     await h.emit("agent_end", { messages });
     assert.equal(requests.length, 1);
-    assert.equal(requests[0].model, "jev-1.13.0");
+    assert.equal(requests[0].model, "jev-1.16.0");
     assert.equal(h.sent.length, 1);
     assert.deepEqual(h.sent[0].options, { deliverAs: "nextTurn" });
     assert.equal(h.sent[0].message.customType, "quality-breakpoint");
     assert.match(h.sent[0].message.content, /Tidy-up suggestion/);
-    assert.equal(h.notes.length, 1);
+    assert.equal(h.notes.length, 2);
+    assert.match(
+      h.notes[0].text,
+      /Jev reported jev-1\.16\.0; thresholds were tuned on jev-1\.13\.0/,
+    );
+    assert.equal(h.notes[0].level, "warning");
     assert.equal(h.ledger.length, 1);
     assert.equal(h.ledger[0].data.outcome, "ok");
     // Same user turn ending again (a retry) is not judged again.

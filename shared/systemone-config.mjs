@@ -9,11 +9,9 @@ import { positiveInteger } from "./env-flag.mjs";
 
 const DEFAULT_BASE_URL = "https://api.typesafe.ai/v1";
 
-// Pinned, not `jev-latest`: the guardrail, router, safe-compact and scripts/
-// thresholds were measured on this version, and TypeSafe says to send a
-// versioned ID once thresholds are tuned. Re-run scripts/judge-thresholds.mjs
-// and scripts/replay-corpus.mjs on a new version before moving this pin.
-export const DEFAULT_MODEL = "jev-1.13.0";
+// Pin requests separately from TUNED_MODEL: changing the default does not
+// recalibrate thresholds or invalidate their drift warning.
+export const DEFAULT_MODEL = "jev-1.16.0";
 
 const DEFAULT_TIMEOUT_MS = 30000;
 

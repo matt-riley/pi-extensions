@@ -45,7 +45,7 @@ typesafe_ask(state, questions, model?)
   - `noul`: yes/no; returns the probability of yes.
   - `choice`: one of your options; returns the choice plus the distribution.
   - `score`: graded rating on ordered levels you describe.
-- `model`: optional override (default `TYPESAFE_MODEL` or `jev-1.13.0`).
+- `model`: optional override (default `TYPESAFE_MODEL` or `jev-1.16.0`).
 
 Independent questions are answered in **one request**, so batch them rather than
 calling repeatedly. This saves requests; it does not make the answers certain.
@@ -128,7 +128,7 @@ Environment only, no config file:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `TYPESAFE_API_KEY` | *(required)* | Bearer token for `api.typesafe.ai`. Falls back to `LORE_TYPESAFE_API_KEY`, then to `typesafe.apiKey` in the lore config. These are the same locations lore itself checks: `LORE_CONFIG`, then `lore.json` under `LORE_HOME`, `XDG_CONFIG_HOME` or `~/.config`, with the legacy `~/.copilot/lore.json` fallback. One file therefore covers pi and lore on machines where shell exports never reach a GUI-launched agent. |
-| `TYPESAFE_MODEL` | `jev-1.13.0` | Default model. Pinned because the repo's thresholds were measured on it; re-tune them before moving to a newer Jev. |
+| `TYPESAFE_MODEL` | `jev-1.16.0` | Pinned request model. Guardrail thresholds still reflect `jev-1.13.0`. |
 | `PI_MASK_EMAILS` | off | Set to `1` to mask common email addresses in request-state string values. Leave off for identity/permission judgments. |
 | `TYPESAFE_BASE_URL` | `https://api.typesafe.ai/v1` | Override for a proxy or a test double. |
 | `TYPESAFE_TIMEOUT_MS` | `30000` | Request timeout. |
@@ -147,7 +147,7 @@ transports. Inside Pi 1.4 or later, `askSystemOne` uses
 registered, and passes `maxRetries: 0` so Pi does not apply its own retry
 policy (408, 409, other 5xx, or a `Retry-After` that can outlast the call).
 The 429/529 loop runs in the fetch wrapper instead, with the same two delays.
-The model id on the wire stays `jev-1.13.0` (or `TYPESAFE_MODEL`, or the
+The model id on the wire stays `jev-1.16.0` (or `TYPESAFE_MODEL`, or the
 per-call override) even when Pi's catalog entry is `jev-latest`. An explicit
 `TYPESAFE_BASE_URL` still replaces the catalog host, which is how a proxy or
 the smoke fixture is reached. A request still requires a local key
@@ -234,6 +234,7 @@ returns, or still throws, exactly as it would have.
 The guardrail thresholds were measured on `jev-1.13.0`. That id is
 `THRESHOLDS.tunedModel` in `packages/guardrail/judge.mjs` and `CURRENT.tunedModel`
 in `scripts/judge-thresholds.mjs`. When the reported model differs,
+including on the new default,
 `ctx.ui.notify(title, "warning")` runs once per session. The title says the
 thresholds may need re-tuning and how to re-run `scripts/replay-corpus.mjs` and
 `scripts/judge-thresholds.mjs`. Nothing is re-tuned automatically.
@@ -252,7 +253,7 @@ node scripts/judge-thresholds.mjs sample.json
 
 `npm test`: `systemone.test.mjs` covers the direct HTTP transport, validation,
 timeout/abort and formatting; `systemone-classify.test.mjs` covers the Pi
-classify path, the `jev-1.13.0` pin, 429/529, redaction, and the fail-open /
+classify path, the `jev-1.16.0` pin, 429/529, redaction, and the fail-open /
 fail-closed gates; `ledger.test.mjs` covers the session entry, what it refuses
 to store, the drift warning, and a throwing `appendEntry`; `files.test.mjs`,
 `relevant.test.mjs` and `spans.test.mjs` cover path resolution, the secret and

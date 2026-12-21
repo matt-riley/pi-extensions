@@ -24,7 +24,7 @@ function jev(values = { mid_flight: 0.1, completed: 0.9, debugging: 0.1 }) {
   const ask = async (request) => {
     calls.push(request);
     return {
-      model: "jev-1.13.0",
+      model: "jev-1.16.0",
       answers: Object.fromEntries(Object.entries(values).map(([id, v]) => [id, noul(v)])),
     };
   };
@@ -227,7 +227,7 @@ test("the breakpoint call writes a jev-decision ledger entry through the shared 
   const fetchImpl = async (_url, init) => {
     bodies.push(JSON.parse(init.body));
     const body = {
-      model: "jev-1.13.0",
+      model: "jev-1.16.0",
       answers: {
         mid_flight: noul(0.1),
         completed: noul(0.9),
@@ -258,7 +258,7 @@ test("the breakpoint call writes a jev-decision ledger entry through the shared 
   const result = await handlers.get("agent_end")({}, {});
   assert.equal(result.suggest, true);
   assert.equal(bodies.length, 1);
-  assert.equal(bodies[0].model, "jev-1.13.0");
+  assert.equal(bodies[0].model, "jev-1.16.0");
   assert.equal(entries.length, 1);
   assert.equal(entries[0].customType, "jev-decision");
   assert.equal(entries[0].data.feature, "quality-breakpoint");

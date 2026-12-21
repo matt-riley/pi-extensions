@@ -258,7 +258,7 @@ test("askSystemOne records classify as the transport when Pi answers", async () 
   assert.equal(pi.entries.length, 1);
   assert.equal(pi.entries[0].data.transport, "classify");
   assert.equal(pi.entries[0].data.model, "jev-1.14.0");
-  assert.equal(pi.entries[0].data.requestedModel, "jev-1.13.0");
+  assert.equal(pi.entries[0].data.requestedModel, "jev-1.16.0");
   assert.equal(result.answers.pick.noul, 0.4);
   assert.equal(result.model, "jev-1.14.0");
 });
@@ -326,7 +326,7 @@ test("a failed Jev call records an error class and still throws", async () => {
   assert.equal(data.outcome, "http");
   assert.equal(data.status, 500);
   assert.equal(data.model, null);
-  assert.equal(data.requestedModel, "jev-1.13.0");
+  assert.equal(data.requestedModel, "jev-1.16.0");
   assert.equal(data.transport, "http");
   assert.equal(data.feature, "guardrail");
   assert.equal(data.answers, null);

@@ -156,14 +156,14 @@ How it works here:
 | `PI_QUALITY_BREAKPOINT_COOLDOWN` | `3` | Finished user turns to wait after a suggestion before another can be made. No Jev call is made during the cooldown. A guess, not a measurement. |
 
 Every Jev call goes through the shared `askSystemOne` helper on the
-`jev-1.13.0` pin and is recorded in the session's `jev-decision` ledger with
+`jev-1.16.0` pin and is recorded in the session's `jev-decision` ledger with
 `feature: "quality-breakpoint"`. The ledger keeps answers, not the conversation
 text, so tuning compares Jev's answers with later outcomes you label.
 
 It fails open: no TypeSafe key, a timeout (8 seconds), or any Jev error means
 no suggestion and no crash.
 
-Cost: TypeSafe charges $0.042 per million input tokens, output is free, and
+Cost: TypeSafe’s standard rate is $0.042 per million input tokens, output is free, and
 there is no per-request fee
 ([docs.typesafe.ai/models](https://docs.typesafe.ai/models)). One request per
 finished user turn that changed code, outside the cooldown. Comparing it on
