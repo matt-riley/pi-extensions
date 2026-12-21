@@ -198,11 +198,14 @@ export async function fetchGithub(parsed, opts = {}) {
 }
 
 function outcome(parsed, fields) {
-  const base = `https://github.com/${parsed.owner}/${parsed.repo ?? ""}`.replace(/\/$/, "");
+  const base =
+    parsed.kind === "gist"
+      ? `https://gist.github.com/${parsed.id}`
+      : `https://github.com/${parsed.owner}/${parsed.repo ?? ""}`.replace(/\/$/, "");
   return {
     kind: "page",
     source: "github",
-    finalUrl: base,
+    finalUrl: parsed.url ?? base,
     status: 200,
     mime: "text/markdown",
     title: "",

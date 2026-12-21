@@ -333,12 +333,15 @@ export async function fetchSmart(options, fetcher = globalThis.fetch) {
   if (useGh && isGithubUrl(url) && (await ghAvailable())) {
     const parsed = parseGithubUrl(url);
     if (parsed) {
-      const result = await fetchGithub(parsed, {
-        format: options.format,
-        maxChars: options.maxChars,
-        timeoutMs: options.timeoutMs,
-        signal: options.signal,
-      });
+      const result = await fetchGithub(
+        { ...parsed, url: url.href },
+        {
+          format: options.format,
+          maxChars: options.maxChars,
+          timeoutMs: options.timeoutMs,
+          signal: options.signal,
+        },
+      );
       if (result.usedGh) return result.outcome;
     }
   }

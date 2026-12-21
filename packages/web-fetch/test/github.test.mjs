@@ -9,6 +9,7 @@ import {
   refPathCandidates,
 } from "../github.mjs";
 import { formatWebFetchResult } from "../format.mjs";
+import { fetchSmart } from "../fetch.mjs";
 
 // --- parsing ----------------------------------------------------------------
 
@@ -185,6 +186,7 @@ const API = {
     },
     { tag_name: "v1.0", name: "v1.0", published_at: "2025-01-01T00:00:00Z", body: "" },
   ]),
+  "gists/abc123": JSON.stringify({ files: {} }),
   "repos/octo/cat/commits/abc123": JSON.stringify({
     sha: "abcdef1234567890",
     commit: {
@@ -334,6 +336,22 @@ test("fetchGithub: releases list renders each tag", async () => {
   assert.match(outcome.markdown, /## v2\.0 — Two point oh/);
   assert.match(outcome.markdown, /## v1\.0/);
 });
+
+for (const url of [
+  "https://github.com/octo/cat/commit/abc123",
+  "https://gist.github.com/octo/abc123",
+]) {
+  test(`fetchSmart cites the normalized GitHub source: ${url}`, async () => {
+    setGhApiForTests(fakeApi);
+    _setGhAvailable(true);
+    try {
+      const result = await fetchSmart({ url: `${url}?view=1#fragment` });
+      assert.equal(result.finalUrl, `${url}?view=1`);
+    } finally {
+      _setGhAvailable(null);
+    }
+  });
+}
 
 test("fetchGithub: commit renders subject, body and stats", async () => {
   setGhApiForTests(fakeApi);
