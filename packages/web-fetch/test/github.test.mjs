@@ -193,7 +193,8 @@ const API = {
       author: { name: "Octo Cat", date: "2026-01-02T03:04:05Z" },
       message: "Subject line\n\nBody line",
     },
-    stats: { total: 3, additions: 2, deletions: 1 },
+    files: [{ filename: "a.js" }],
+    stats: { total: 42, additions: 41, deletions: 1 },
     author: { login: "octo" },
   }),
   "repos/octo/cat/commits?per_page=20&sha=main": JSON.stringify([
@@ -375,7 +376,7 @@ test("fetchGithub: commit renders subject, body and stats", async () => {
   assert.equal(outcome.title, "abcdef123456 — Subject line");
   assert.equal(outcome.description, "Subject line");
   assert.match(outcome.markdown, /Body line/);
-  assert.match(outcome.markdown, /Files changed: 3 · Additions: 2 · Deletions: 1/);
+  assert.match(outcome.markdown, /Files changed: 1 · Additions: 41 · Deletions: 1/);
   assert.equal(outcome.published, "2026-01-02");
 });
 

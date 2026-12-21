@@ -587,7 +587,7 @@ async function fetchCommit(parsed, opts) {
     `${author} — ${(c.commit?.author?.date ?? "").slice(0, 10)}`,
     ...(body ? ["", "---", "", body] : []),
     "",
-    `Files changed: ${stats.total ?? "?"} · Additions: ${stats.additions ?? "?"} · Deletions: ${stats.deletions ?? "?"}`,
+    `Files changed: ${c.files?.length ?? "?"} · Additions: ${stats.additions ?? "?"} · Deletions: ${stats.deletions ?? "?"}`,
   ].join("\n");
   const capped = cap(md, opts);
   return outcome(parsed, {
