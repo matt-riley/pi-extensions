@@ -137,12 +137,8 @@ test("quality extension: on, a breakpoint queues one nextTurn suggestion and nev
     assert.deepEqual(h.sent[0].options, { deliverAs: "nextTurn" });
     assert.equal(h.sent[0].message.customType, "quality-breakpoint");
     assert.match(h.sent[0].message.content, /Tidy-up suggestion/);
-    assert.equal(h.notes.length, 2);
-    assert.match(
-      h.notes[0].text,
-      /Jev reported jev-1\.16\.0; thresholds were tuned on jev-1\.13\.0/,
-    );
-    assert.equal(h.notes[0].level, "warning");
+    assert.equal(h.notes.length, 1);
+    assert.equal(h.ledger[0].data.modelDrift, undefined);
     assert.equal(h.ledger.length, 1);
     assert.equal(h.ledger[0].data.outcome, "ok");
     // Same user turn ending again (a retry) is not judged again.

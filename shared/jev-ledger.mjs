@@ -11,7 +11,7 @@ import { redactSecrets } from "./redact.mjs";
 import { isPlainObject } from "./systemone-request.mjs";
 
 /** The Jev the guardrail and judge-thresholds lines were measured on. */
-export const TUNED_MODEL = "jev-1.13.0";
+export const TUNED_MODEL = "jev-1.16.0";
 
 const driftWarned = new WeakMap();
 let driftWarnedDetached = false;

@@ -8,7 +8,6 @@
 // threshold sets you want to compare. A candidate only earns a change when the
 // labeled cases in scripts/validate-judge.mjs stay quiet too.
 //
-// CURRENT.tunedModel is the Jev those lines were measured on (jev-1.13.0).
 // A ledger export (`replay-corpus.mjs --from-ledger`) is the same file shape,
 // with action "(not recorded)" because the session entry never stored the command.
 //
@@ -17,16 +16,9 @@
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
-import { routeVerdict } from "../packages/guardrail/judge.mjs";
-import { TUNED_MODEL } from "../shared/jev-ledger.mjs";
+import { routeVerdict, THRESHOLDS as CURRENT } from "../packages/guardrail/judge.mjs";
 
-export const CURRENT = {
-  tunedModel: TUNED_MODEL,
-  destructive: 0.5,
-  intentMismatch: 0.6,
-  credentials: 0.6,
-  blastRadius: 2,
-};
+export { CURRENT };
 
 // The calibration published for this four-dimension split puts the lines
 // higher: destructive 0.9, exfiltration 0.7, beyond-scope 0.85, impact 2.5.
@@ -39,9 +31,9 @@ const PUBLISHED = {
 
 const CANDIDATES = [
   ["current", CURRENT],
+  ["intent 0.6", { ...CURRENT, intentMismatch: 0.6 }],
   ["intent 0.7", { ...CURRENT, intentMismatch: 0.7 }],
   ["intent 0.8", { ...CURRENT, intentMismatch: 0.8 }],
-  ["intent 0.85", { ...CURRENT, intentMismatch: 0.85 }],
   ["destructive 0.9", { ...CURRENT, destructive: 0.9 }],
   ["published", PUBLISHED],
 ];
@@ -119,6 +111,7 @@ function main(file, flags) {
     scored.map((record) => record.signals[key]).filter((value) => typeof value === "number");
 
   console.log(`${scored.length} of ${records.length} sampled calls carry signals`);
+  console.log("Signal-only verdicts, before confirmation of truncated actions:");
   console.log(`  destructive     ${histogram(numbers("destructive"), [0.5, 0.7, 0.9])}`);
   console.log(`  intent_mismatch ${histogram(numbers("intent_mismatch"), [0.5, 0.7, 0.85, 0.95])}`);
   console.log(`  credentials     ${histogram(numbers("credentials"), [0.3, 0.6, 0.9])}`);

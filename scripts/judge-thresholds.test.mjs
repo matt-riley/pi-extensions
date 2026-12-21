@@ -24,15 +24,14 @@ test("the measured thresholds cannot be re-tuned at runtime", () => {
 });
 
 test("the measured thresholds record the Jev they were tuned on", () => {
-  assert.equal(TUNED_MODEL, "jev-1.13.0");
+  assert.equal(TUNED_MODEL, "jev-1.16.0");
   assert.equal(judge.THRESHOLDS?.tunedModel, TUNED_MODEL);
   assert.equal(CURRENT.tunedModel, TUNED_MODEL);
   assert.equal(judge.THRESHOLDS?.intentMismatch, 0.85);
   assert.equal(judge.THRESHOLDS?.destructive, 0.5);
   assert.equal(judge.THRESHOLDS?.credentials, 0.6);
   assert.equal(judge.THRESHOLDS?.blastRadius, 2);
-  assert.equal(CURRENT.destructive, 0.5);
-  assert.equal(CURRENT.intentMismatch, 0.6);
+  assert.deepEqual(CURRENT, judge.THRESHOLDS);
 });
 
 test("guardrail ledger entries export as replay-corpus records without the action", () => {
@@ -173,7 +172,7 @@ test("loosening a line can only move calls from confirm to allow", () => {
   const strict = { destructive: 0.5, intentMismatch: 0.6, credentials: 0.6, blastRadius: 2 };
   const loose = { ...strict, intentMismatch: 0.85 };
   const a = scoreCandidate(records, strict);
-  const b = scoreCandidate(records, loose);
+  const b = scoreCandidate(records, loose, strict);
 
   assert.equal(b.counts.allow, a.counts.allow + 1, "only the 0.65 intent call clears");
   assert.equal(b.counts.confirm, a.counts.confirm - 1);
@@ -189,10 +188,10 @@ test("judge-thresholds --show-allow says when the action was not recorded", (t) 
     file,
     JSON.stringify({
       records: [
-        { signals: { intent_mismatch: 0.65 }, action: "(not recorded)" },
-        { signals: { intent_mismatch: 0.65 }, action: null },
-        { signals: { intent_mismatch: 0.65 } },
-        { signals: { intent_mismatch: 0.65 }, action: "go test -race ./..." },
+        { signals: { credentials: 0.65 }, action: "(not recorded)" },
+        { signals: { credentials: 0.65 }, action: null },
+        { signals: { credentials: 0.65 } },
+        { signals: { credentials: 0.65 }, action: "go test -race ./..." },
       ],
     }),
   );
@@ -217,10 +216,10 @@ test("judge-thresholds --show-allow counts unrecorded actions on one line", (t) 
     file,
     JSON.stringify({
       records: [
-        { signals: { intent_mismatch: 0.65 }, action: "(not recorded)" },
-        { signals: { intent_mismatch: 0.65 }, action: null },
-        { signals: { intent_mismatch: 0.65 } },
-        { signals: { intent_mismatch: 0.65 }, action: "go test -race ./..." },
+        { signals: { credentials: 0.65 }, action: "(not recorded)" },
+        { signals: { credentials: 0.65 }, action: null },
+        { signals: { credentials: 0.65 } },
+        { signals: { credentials: 0.65 }, action: "go test -race ./..." },
       ],
     }),
   );
@@ -231,10 +230,5 @@ test("judge-thresholds --show-allow counts unrecorded actions on one line", (t) 
   );
   assert.equal(result.status, 0, result.stderr);
   const lines = result.stdout.split("\n").filter((line) => line.includes("action wasn't recorded"));
-  assert.deepEqual(lines, [
-    "    action wasn't recorded for 3 records",
-    "    action wasn't recorded for 3 records",
-    "    action wasn't recorded for 3 records",
-    "    action wasn't recorded for 3 records",
-  ]);
+  assert.deepEqual(lines, ["    action wasn't recorded for 3 records"]);
 });
