@@ -154,7 +154,7 @@ export function compilePattern(pattern, { base = "", source = "" } = {}) {
     }
     if (c === "\\") {
       if (i + 1 < n) {
-        out += escapeGlobPart(body[i + 1]);
+        out += escapeRegExp(body[i + 1]);
         i += 2;
       } else {
         out += "\\\\";

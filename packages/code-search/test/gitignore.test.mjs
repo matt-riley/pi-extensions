@@ -50,6 +50,14 @@ test("question mark and character classes", () => {
   assert.equal(matchPath("d.log", false, r), false);
 });
 
+test("escaped wildcards match only literal filenames", () => {
+  const r = rules("file\\?.txt\nreport\\*.txt");
+  assert.equal(matchPath("file.txt", false, r), false);
+  assert.equal(matchPath("file?.txt", false, r), true);
+  assert.equal(matchPath("report.txt", false, r), false);
+  assert.equal(matchPath("report*.txt", false, r), true);
+});
+
 test("double-star matches across directories", () => {
   const r = rules("**/tmp/**");
   assert.equal(matchPath("tmp/x", false, r), true);
