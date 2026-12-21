@@ -81,7 +81,6 @@ const MAX_FILE_BYTES = 1024 * 1024; // >1MB files are skipped by search
 const PER_FILE_CAP = 5;
 const DEFAULT_MAX_RESULTS = 30;
 const MAX_RESULTS_LIMIT = 100;
-const MAX_SCAN_FILES = 20_000; // bound work on pathological repos
 
 export function isBinaryFile(relPath) {
   const dot = relPath.lastIndexOf(".");
@@ -110,11 +109,8 @@ export function levenshtein(a, b) {
 }
 
 function buildMatcher(query, { caseSensitive, wholeWord, regex }) {
-  if (regex) {
-    return new RegExp(query, caseSensitive ? "" : "i");
-  }
-  let body = escapeRegExp(query);
-  if (wholeWord) body = `\\b${body}\\b`;
+  let body = regex ? query : escapeRegExp(query);
+  if (wholeWord) body = `\\b(?:${body})\\b`;
   return new RegExp(body, caseSensitive ? "" : "i");
 }
 
@@ -156,7 +152,8 @@ export async function searchRepo({
   }
   const paging = { cursor, binding };
 
-  if (viaGit && exec && root) {
+  // Git's extended regex syntax differs from JavaScript even for \d.
+  if (!opts.regex && viaGit && exec && root) {
     try {
       const result = await gitGrepSearch({ cache, query, opts, exec, root, signal, paging });
       if (result) return result;
@@ -182,7 +179,7 @@ async function scanRepo({ cache, query, opts, readFile, signal, paging }) {
     const entry = cache.files[rel];
     if (isBinaryFile(rel)) continue;
     if ((entry?.size ?? 0) > MAX_FILE_BYTES) continue;
-    if (++scanned > MAX_SCAN_FILES) break;
+    scanned++;
 
     const source = await readFile(rel);
     if (source == null) continue;

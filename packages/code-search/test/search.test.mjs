@@ -104,6 +104,45 @@ test("regex option supports patterns", async () => {
   assert.equal(r.total, 7);
 });
 
+test("git-backed searches honor JavaScript regex escapes", async () => {
+  const result = await searchRepo({
+    cache: { files: { "limits.js": entry([]) } },
+    query: String.raw`\d+_\d+`,
+    opts: { regex: true },
+    root: "/repo",
+    viaGit: true,
+    exec: async () => ({ code: 1, stdout: "" }),
+    readFile: async () => "10_000\n20_000",
+  });
+  assert.equal(result.total, 2);
+});
+
+test("regex search finds matches beyond the first 20,000 indexed files", async () => {
+  const files = {};
+  for (let i = 0; i < 20_000; i++) files[`file${i}.js`] = entry([]);
+  files["last.js"] = entry([]);
+  const result = await searchRepo({
+    cache: { files },
+    query: "needle",
+    opts: { regex: true },
+    readFile: async (rel) => (rel === "last.js" ? "needle" : ""),
+  });
+  assert.equal(result.total, 1);
+});
+
+test("wholeWord applies to every regex alternative", async () => {
+  const result = await searchRepo({
+    cache: { files: { "names.js": entry([]) } },
+    query: "searchRep|other",
+    opts: { regex: true, wholeWord: true },
+    readFile: async () => "searchRepo\nanother\nsearchRep\nother",
+  });
+  assert.deepEqual(
+    result.hits.map((hit) => hit.text),
+    ["searchRep", "other"],
+  );
+});
+
 test("invalid regex is reported as a thrown error", async () => {
   await assert.rejects(
     searchRepo({ cache: { files: FILES }, query: "(", opts: { regex: true }, readFile }),
