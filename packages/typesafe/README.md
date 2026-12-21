@@ -128,7 +128,7 @@ Environment only, no config file:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `TYPESAFE_API_KEY` | *(required)* | Bearer token for `api.typesafe.ai`. Falls back to `LORE_TYPESAFE_API_KEY`, then to `typesafe.apiKey` in the lore config. These are the same locations lore itself checks: `LORE_CONFIG`, then `lore.json` under `LORE_HOME`, `XDG_CONFIG_HOME` or `~/.config`, with the legacy `~/.copilot/lore.json` fallback. One file therefore covers pi and lore on machines where shell exports never reach a GUI-launched agent. |
-| `TYPESAFE_MODEL` | `jev-1.16.0` | Pinned request model. Guardrail thresholds still reflect `jev-1.13.0`. |
+| `TYPESAFE_MODEL` | `jev-1.16.0` | Pinned request model, validated with the guardrail thresholds. |
 | `PI_MASK_EMAILS` | off | Set to `1` to mask common email addresses in request-state string values. Leave off for identity/permission judgments. |
 | `TYPESAFE_BASE_URL` | `https://api.typesafe.ai/v1` | Override for a proxy or a test double. |
 | `TYPESAFE_TIMEOUT_MS` | `30000` | Request timeout. |
@@ -231,10 +231,9 @@ an answer echoes the API key, that string is redacted before the entry is
 written. A missing or throwing `appendEntry` is ignored: the judgment still
 returns, or still throws, exactly as it would have.
 
-The guardrail thresholds were measured on `jev-1.13.0`. That id is
+The guardrail thresholds were validated on `jev-1.16.0`. That id is
 `THRESHOLDS.tunedModel` in `packages/guardrail/judge.mjs` and `CURRENT.tunedModel`
 in `scripts/judge-thresholds.mjs`. When the reported model differs,
-including on the new default,
 `ctx.ui.notify(title, "warning")` runs once per session. The title says the
 thresholds may need re-tuning and how to re-run `scripts/replay-corpus.mjs` and
 `scripts/judge-thresholds.mjs`. Nothing is re-tuned automatically.

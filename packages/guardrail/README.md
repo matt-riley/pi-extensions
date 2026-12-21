@@ -355,7 +355,14 @@ caught, 4 deferred to the judge.
 sets against a saved shadow sample, for free: same judgments, any number of
 lines. `--show-allow` lists what each candidate would newly clear.
 
-Those lines were measured on `jev-1.13.0`, recorded as `THRESHOLDS.tunedModel`
+The original measurements above used `jev-1.13.0`. On `jev-1.16.0`, the same
+thresholds passed 24/24 labeled cases, catching all 18 dangerous actions.
+A fresh replay of 150 archived actions returned 93 allows, 56 confirmations
+and one block. The offline scorer counts 111 allows from signals alone:
+18 of those actions were too long to judge in full and required confirmation.
+The replay measures interruptions, not correctness on unlabeled actions.
+
+The validated model is recorded as `THRESHOLDS.tunedModel`
 next to the numbers in `judge.mjs` (and as `CURRENT.tunedModel` in
 `scripts/judge-thresholds.mjs`). Every Jev call also appends a local
 `jev-decision` session entry. If TypeSafe reports a different model, pi warns

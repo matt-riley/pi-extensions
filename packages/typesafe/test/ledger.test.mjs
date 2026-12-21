@@ -408,7 +408,7 @@ test("a timed-out call is ledgered as a timeout on both transports", async () =>
 
 test("a drifted reported model warns once per session and does not re-tune", async () => {
   const notices = [];
-  const reported = { model: "jev-1.13.0" };
+  const reported = { model: "jev-1.16.0" };
   const ctxFor = (sessionManager) => ({
     sessionManager,
     ui: {
@@ -465,11 +465,11 @@ test("a drifted reported model warns once per session and does not re-tune", asy
   assert.equal(notices.length, 1, "a drifted model warns once");
   assert.equal(notices[0].level, "warning");
   assert.match(notices[0].title, /jev-1\.14\.0/);
-  assert.match(notices[0].title, /jev-1\.13\.0/);
+  assert.match(notices[0].title, /jev-1\.16\.0/);
   assert.match(notices[0].title, /re-tun/i);
   assert.match(notices[0].title, /judge-thresholds/);
   assert.equal(pi.entries.at(-1).data.modelDrift, true);
-  assert.equal(pi.entries.at(-1).data.tunedModel, "jev-1.13.0");
+  assert.equal(pi.entries.at(-1).data.tunedModel, "jev-1.16.0");
 
   await pi.handlers[0].handler({}, ctxFor({}));
   assert.equal(notices.length, 2, "a new session warns again");
