@@ -353,6 +353,19 @@ for (const url of [
   });
 }
 
+for (const tag of ["pkg/v1.0", "pkg%2Fv1.0", "latest"]) {
+  test(`fetchGithub requests the exact release tag ${tag}`, async () => {
+    const calls = [];
+    setGhApiForTests(([endpoint]) => {
+      calls.push(endpoint);
+      return "{}";
+    });
+    await fetchGithub(parseGithubUrl(`https://github.com/octo/cat/releases/tag/${tag}`));
+    const expected = tag === "latest" ? "latest" : "pkg%2Fv1.0";
+    assert.deepEqual(calls, [`repos/octo/cat/releases/tags/${expected}`]);
+  });
+}
+
 test("fetchGithub: commit renders subject, body and stats", async () => {
   setGhApiForTests(fakeApi);
   const { outcome } = await fetchGithub(

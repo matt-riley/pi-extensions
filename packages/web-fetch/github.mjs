@@ -77,7 +77,21 @@ export function parseGithubUrl(url) {
       return { kind: "generic", owner, repo, sub };
     }
     case "releases": {
-      if (rest[0] === "tag" && rest[1]) return { kind: "release", owner, repo, tag: rest[1] };
+      if (rest[0] === "tag" && rest[1]) {
+        let tag;
+        try {
+          tag = decodeURIComponent(rest.slice(1).join("/"));
+        } catch {
+          return { kind: "generic", owner, repo, sub };
+        }
+        return {
+          kind: "release",
+          owner,
+          repo,
+          tag,
+          ...(tag === "latest" ? { literalTag: true } : {}),
+        };
+      }
       if (rest[0] === "latest") return { kind: "release", owner, repo, tag: "latest" };
       return { kind: "releases", owner, repo };
     }
@@ -500,7 +514,7 @@ async function fetchDiscussion(parsed, opts) {
 async function fetchRelease(parsed, opts) {
   validateNames(parsed.owner, parsed.repo);
   const endpoint =
-    parsed.tag === "latest"
+    parsed.tag === "latest" && !parsed.literalTag
       ? `repos/${parsed.owner}/${parsed.repo}/releases/latest`
       : `repos/${parsed.owner}/${parsed.repo}/releases/tags/${encodeURIComponent(parsed.tag)}`;
   const rel = JSON.parse(await ghApiImpl([endpoint], opts));
