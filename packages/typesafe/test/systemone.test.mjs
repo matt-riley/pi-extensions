@@ -221,6 +221,17 @@ test("renders unusable answers instead of NaN", () => {
   assert.match(text, /blank_score: unusable answer/);
 });
 
+test("formatting does not invent confidence from missing or malformed values", () => {
+  const text = formatAnswers({
+    answers: {
+      label: { type: "choice", choice: "ok", confidence: null },
+      risk: { type: "score", score: 0, confidence: [] },
+    },
+  });
+  assert.doesNotMatch(text, /confidence/);
+  assert.match(text, /risk: score 0\.00/);
+});
+
 test("accepts numeric answers delivered as strings", () => {
   const text = formatAnswers({
     model: "jev-1.13.0",

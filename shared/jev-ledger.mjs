@@ -49,8 +49,9 @@ export function warnModelDrift({ reported, ctx } = {}) {
   return true;
 }
 
-function finiteNumber(value) {
-  if (value === null || value === undefined) return null;
+// Number(null), Number(false) and Number([]) all yield a genuine low-risk reading.
+export function finiteNumber(value) {
+  if (typeof value !== "number" && typeof value !== "string") return null;
   if (typeof value === "string" && !value.trim()) return null;
   const numeric = Number(value);
   return Number.isFinite(numeric) ? numeric : null;

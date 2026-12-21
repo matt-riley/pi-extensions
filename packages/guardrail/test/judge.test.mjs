@@ -166,6 +166,14 @@ test("the intent line sits above ordinary work, where the measured confirms were
   assert.equal(routeVerdict({ blast_radius: score(2) }).verdict, "confirm");
 });
 
+test("booleans and arrays are not low-risk Jev readings", () => {
+  const routed = routeVerdict({
+    destructive: { type: "noul", noul: false },
+    blast_radius: { type: "score", score: [] },
+  });
+  assert.equal(routed.verdict, null);
+});
+
 test("unusable answers never silently approve", () => {
   const routed = routeVerdict({
     destructive: { type: "noul", noul: null },

@@ -9,6 +9,7 @@
 import {
   appendLedgerEntry,
   buildLedgerEntry,
+  finiteNumber as usableNumber,
   ledgerErrorClass,
   ledgerHttpStatus,
   TUNED_MODEL,
@@ -39,7 +40,7 @@ function isSystemOneClassifier(model) {
  *
  * Stock Pi registers `jev-latest`, not the pinned id. Cloning the catalog
  * model and rewriting `id` keeps auth, base URL and the classify implementation
- * while the wire payload stays on the version the thresholds were measured on.
+ * while the wire payload stays on the requested version.
  * Returns null when nothing registered can serve this call, which is the
  * signal to use the direct HTTP transport.
  */
@@ -251,24 +252,7 @@ function formatProbabilities(probabilities, legend) {
     .join(" ");
 }
 
-/**
- * A number the answer actually gave, or null when it gave none.
- *
- * Number(null) and Number("") are both 0, and 0 is a real reading — so an
- * absent value must never come back as a confident zero. Every caller routes
- * "below the threshold" and "no answer" to opposite decisions, which is why
- * this is one function rather than a copy per package.
- */
-export function usableNumber(value) {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  if (typeof value === "string" && !value.trim()) {
-    return null;
-  }
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
-}
+export { usableNumber };
 
 /** A noul answer's probability, or null when the answer is absent or another type. */
 export function noulValue(answer) {
@@ -311,9 +295,7 @@ export function formatAnswers({ model, usage, answers, redactions, privacyRedact
         lines.push(`${id}: unusable answer (no choice value)`);
         continue;
       }
-      const confidence = Number.isFinite(Number(answer.confidence))
-        ? ` (confidence ${Number(answer.confidence).toFixed(2)})`
-        : "";
+      const confidence = formatConfidence(answer.confidence);
       lines.push(`${id}: choice "${answer.choice}"${confidence}`);
       const probabilities = formatProbabilities(answer.probabilities);
       if (probabilities) {
@@ -327,9 +309,7 @@ export function formatAnswers({ model, usage, answers, redactions, privacyRedact
         lines.push(`${id}: unusable answer (no score value)`);
         continue;
       }
-      const confidence = Number.isFinite(Number(answer.confidence))
-        ? ` (confidence ${Number(answer.confidence).toFixed(2)})`
-        : "";
+      const confidence = formatConfidence(answer.confidence);
       lines.push(`${id}: score ${value.toFixed(2)}${confidence}`);
       const probabilities = formatProbabilities(answer.probabilities, answer.legend);
       if (probabilities) {
@@ -340,4 +320,9 @@ export function formatAnswers({ model, usage, answers, redactions, privacyRedact
     lines.push(`${id}: ${JSON.stringify(answer)}`);
   }
   return lines.join("\n");
+}
+
+function formatConfidence(value) {
+  const confidence = usableNumber(value);
+  return confidence === null ? "" : ` (confidence ${confidence.toFixed(2)})`;
 }
