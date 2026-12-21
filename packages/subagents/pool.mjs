@@ -8,6 +8,7 @@ const MAX_CONCURRENT = 4;
 export function createPool({ maxConcurrent = MAX_CONCURRENT, onChange } = {}) {
   const entries = new Map();
   const typeCounts = new Map();
+  const issuedIds = new Set();
 
   function notify() {
     onChange?.();
@@ -15,9 +16,12 @@ export function createPool({ maxConcurrent = MAX_CONCURRENT, onChange } = {}) {
 
   function nextId(type) {
     const key = String(type || "agent").toLowerCase();
-    const n = (typeCounts.get(key) ?? 0) + 1;
+    let n = (typeCounts.get(key) ?? 0) + 1;
+    let id = n === 1 ? key : `${key}-${n}`;
+    while (issuedIds.has(id)) id = `${key}-${++n}`;
     typeCounts.set(key, n);
-    return n === 1 ? key : `${key}-${n}`;
+    issuedIds.add(id);
+    return id;
   }
 
   function runningCount() {

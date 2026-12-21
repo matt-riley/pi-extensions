@@ -22,6 +22,23 @@ test("fifth spawn queues; release starts the next queued", async () => {
   assert.equal(pool.runningCount(), 4);
 });
 
+test("custom names cannot displace queued writers or reuse their ids", async () => {
+  const pool = createPool();
+  const first = pool.acquire("worker", { write: true });
+  const second = pool.acquire("worker", { write: true });
+  const third = pool.acquire("worker-2", { write: true });
+  assert.notEqual(second.entry.id, third.entry.id);
+  pool.release(first.entry.id);
+  assert.equal((await second.ready).status, "running");
+  assert.equal(third.entry.status, "queued");
+  pool.release(second.entry.id);
+  assert.equal((await third.ready).status, "running");
+  pool.release(third.entry.id);
+  const custom = pool.acquire("worker-3");
+  pool.release(custom.entry.id);
+  assert.notEqual(pool.acquire("worker").entry.id, custom.entry.id);
+});
+
 test("stop queued never starts", async () => {
   const pool = createPool({ maxConcurrent: 1 });
   const running = pool.acquire("scout", { description: "live" });
