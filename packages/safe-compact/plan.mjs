@@ -52,7 +52,8 @@ const MAX_SIZE_RATIO = 0.6;
 const TARGET_RATIO = 0.25;
 const MAX_HANDOFF_TOKENS = 12000;
 /**
- * What the entries verification brings back may add on top. Without a limit they
+ * What the entries verification brings back may add on top, or TARGET_RATIO of the
+ * replaced span when that is less, so a short span is not rejected as too large. Without a limit they
  * took every one of 12 replayed handoffs past the target, to a median of 29K tokens.
  */
 const REPAIR_TOKENS = 6000;
@@ -378,7 +379,7 @@ export function fitRepairs(repairs, budget, { marks = false } = {}) {
         const text =
           `[${label(entry.segment)}] ${excerpt(entry.segment.text, max)}` +
           (marked ? ` [cut: ${sent}]` : "");
-        out[at] = {
+        const shorter = {
           ...entry,
           disposition: "excerpt",
           section: "context",
@@ -386,7 +387,11 @@ export function fitRepairs(repairs, budget, { marks = false } = {}) {
           lossy: true,
           marked,
         };
-        total += handoffTokens(out[at]) - handoffTokens(entry);
+        // Just over `max`, the label and mark can cost more than the cut saves.
+        const saved = handoffTokens(entry) - handoffTokens(shorter);
+        if (saved <= 0) continue;
+        out[at] = shorter;
+        total -= saved;
       }
     }
   }
@@ -674,7 +679,7 @@ export async function composeHandoff({
     // own, because nothing else limits how many the check can ask for.
     const repairs = fitRepairs(
       await buildEntries({ segments, scores, forced, pointed, select, only: failed }),
-      REPAIR_TOKENS,
+      Math.min(tokensBefore * TARGET_RATIO, REPAIR_TOKENS),
       { marks: Boolean(restore?.path) },
     );
     shortened = repairs.filter(

@@ -68,14 +68,14 @@ The design was inspired by
    worth 20–33 points of recall, more than any wording of the note.) The handoff aims for 25% of
    what it replaces, at most 12K tokens. Over that, the
    least load-bearing entries are cut first: verbatim copies become excerpts, then plain context
-   excerpts are dropped. Open problems are cut last; user constraints, the session's first user message, the newest 15 user messages never, so those can carry a handoff past the target.
+   excerpts are dropped. Open problems are cut last; user constraints, the session's first user message, and the newest 15 user messages never, so those can carry a handoff past the target.
 7. **Verify.** If a retained excerpt is the full source plus its speaker label,
    code verifies that copy without asking Jev. Jev checks that entries which restate their source (excerpts and decisions) are
    faithful, and that important segments are still represented. A gap re-includes that segment
    verbatim and the handoff is rebuilt, except tool output that can be re-read or re-run, which comes
    back as a pointer (`path:lines`, or the command with "re-run only if safe"); a verbatim copy is taken as-is. The check runs once.
    Repairs replace only flagged entries, without fitting the verified draft a second time.
-   Together they may add 6K tokens. Over that they are shortened to 1,200 characters, then
+   Together they may add 6K tokens, or 25% of what the handoff replaces when that is less. Over that they are shortened to 1,200 characters, then
    300: tool output first, then the agent's own text, open problems last, your messages never.
    Each shortened one ends in `[cut: N]`, and searching the saved transcript for N finds the
    message whole. The final 60% limit still applies. Forced copies are capped

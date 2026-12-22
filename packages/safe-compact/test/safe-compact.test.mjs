@@ -705,15 +705,19 @@ test("forcing 14 outputs cannot evict an exact fact or a verified excerpt on reb
   assert.ok(result.summary.includes(fact));
   assert.match(result.summary, /retain the backoff/);
 
+  const short = await composeHandoff({ messages, tokensBefore: 10000, ask });
+  assert.ok(short.details.safeCompact.shortened > 0);
+  assert.ok(estimateTokens(short.summary) < 5000, "a short span is not rejected as too large");
+
   const reasons = [];
   const tooLarge = await composeHandoff({
-    messages,
-    tokensBefore: 10000,
+    messages: [user(`ALWAYS ${"keep this rule. ".repeat(240)}`), ...messages],
+    tokensBefore: 1500,
     ask,
     onRejected: (reason) => reasons.push(reason),
   });
   assert.equal(tooLarge, null);
-  assert.match(reasons[0], /60% of 10000 replaced tokens/);
+  assert.match(reasons[0], /60% of 1500 replaced tokens/);
 });
 
 test("many flagged outputs share a repair budget and each says where to find it whole", async () => {
@@ -772,6 +776,19 @@ test("fitRepairs shortens tool output first, open problems last and the user nev
   const tightest = fitRepairs(all, 0);
   assert.equal(tightest.length, 5, "nothing is dropped");
   assert.equal(tightest[0], all[0], "the user's words are untouched");
+});
+
+test("fitRepairs leaves a copy whole when cutting it would not make it smaller", () => {
+  const text = `${"word ".repeat(61)}end`;
+  const entry = {
+    segment: { role: "toolResult", tool: "bash", text, at: 1797000000000 },
+    disposition: "keep_verbatim",
+    section: "context",
+    weight: 1,
+    text,
+  };
+  assert.ok(text.length > 300);
+  assert.deepEqual(fitRepairs([entry], 0, { marks: true }), [entry]);
 });
 
 test("a huge flagged segment is re-included as a capped verbatim excerpt, not re-flagged forever", async () => {
