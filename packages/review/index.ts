@@ -16,18 +16,25 @@
 //                      keep only the ones that still fail (rerun.mjs)
 //
 // All are advisory: they return text the agent reads, and none blocks a tool
-// call. All are on demand, because a Jev request on every edit would be paid
-// for on changes nobody asked about.
+// call. The Jev-backed ones are on demand, because a request on every edit would
+// be paid for on changes nobody asked about. The change_health pass is local, so
+// it also runs by itself before a run that edited code settles (settle.mjs).
+
+import { realpath } from "node:fs/promises";
+import path from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { flagOff } from "../../shared/env-flag.mjs";
+import { isLoopActive, isReadOnlyMode } from "../../shared/mode-flags.mjs";
+import { repoRelativePath } from "../../shared/paths.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { LOCAL_READ, OPEN_READ } from "../../shared/tool-annotations.mjs";
 
 import { runRulesAdd, runRulesScaffold } from "./add-rule.mjs";
 import { report as blastReport } from "./blast.mjs";
 import { formatVerified, verifyFindings } from "./findings.mjs";
-import { loadRepoImportGraph } from "./imports.mjs";
+import { isTestFile, loadRepoImportGraph } from "./imports.mjs";
 import { formatLint, lintChange } from "./lint.mjs";
 import {
   formatPreflight,
@@ -37,12 +44,15 @@ import {
   usableRef,
 } from "./preflight.mjs";
 import { installRerun } from "./rerun.mjs";
+import { createSettleState, settleFindings, settleMessage } from "./settle.mjs";
 
 import { installReviewView, reviewRows } from "./view.mjs";
 
 import { saveResponse } from "./response.mjs";
 
 const GIT_TIMEOUT_MS = 5_000;
+/** The automatic check delays the end of a run, so a slow repository gets silence instead. */
+const SETTLE_TIMEOUT_MS = 8_000;
 const DIFF_ARGS = ["--no-color", "-U3"];
 const BLAST_DIFF_ARGS = ["--no-color", "-U0", "--src-prefix=a/", "--dst-prefix=b/"];
 
@@ -68,7 +78,7 @@ function selector(scope: string, ref?: string): string[] | null {
 
 function makeGitGrep(pi: ExtensionAPI, cwd: string) {
   return async (name: string): Promise<string[]> => {
-    const hits = await git(pi, cwd, ["grep", "-l", "-w", "-F", "-e", name]);
+    const hits = await git(pi, cwd, ["grep", "--untracked", "-l", "-w", "-F", "-e", name]);
     return hits ? hits.split("\n").filter(Boolean) : []; // exit 1 means no match
   };
 }
@@ -110,12 +120,92 @@ async function executePreflight(
     scope,
     ref: ref ?? null,
   });
-  return { result };
+  return { result, hasTests: [...(importGraph?.files ?? [])].some(isTestFile) };
+}
+
+/** Runs change_health by itself when a run that edited files is about to settle. */
+function installSettleCheck(pi: ExtensionAPI) {
+  // Children answer to their parent, which gets their edits through the event below.
+  if (process.env.PI_SUBAGENT_CHILD === "1" || flagOff(process.env.PI_CHANGE_CHECK)) return;
+  let state = createSettleState();
+
+  // Git reports real paths, and a session can be opened through a symlink.
+  const noteEdits = async (cwd: string, paths: unknown[]) => {
+    for (const raw of paths) {
+      if (typeof raw !== "string") continue;
+      const file = path.resolve(cwd, raw);
+      const dir = await realpath(path.dirname(file)).catch(() => path.dirname(file));
+      const rel = state.root && repoRelativePath(state.root, path.join(dir, path.basename(file)));
+      if (rel) state.edited.add(rel);
+    }
+  };
+
+  pi.on("session_start", () => {
+    state = createSettleState();
+  });
+
+  // The commit a run starts from is the base, so work committed during the run is
+  // still checked and an earlier run's commits are not.
+  pi.on("before_agent_start", async (_event, ctx) => {
+    const cwd = ctx?.cwd ?? process.cwd();
+    const out = await git(pi, cwd, ["rev-parse", "--show-toplevel", "HEAD"]).catch(() => null);
+    const [root, base] = out?.trim().split("\n") ?? [];
+    Object.assign(state, { root: root || null, base: base || null, spoke: false });
+    state.edited.clear();
+  });
+
+  pi.on("tool_result", async (event, ctx) => {
+    if (!["edit", "write"].includes(event?.toolName) || event.isError) return;
+    await noteEdits(ctx?.cwd ?? process.cwd(), [event.input?.path ?? event.input?.file_path]);
+  });
+  pi.events?.on?.("subagents:workspace_changed", (payload) => {
+    if (!payload || typeof payload !== "object" || !("files" in payload)) return;
+    const cwd = "cwd" in payload && typeof payload.cwd === "string" ? payload.cwd : process.cwd();
+    if (Array.isArray(payload.files)) void noteEdits(cwd, payload.files);
+  });
+
+  pi.on("agent_before_settle", async (event, ctx) => {
+    const done = event?.outcome === undefined || event.outcome === "completed";
+    if (!done || state.spoke || !state.root || !state.base || state.edited.size === 0) return;
+    if (isLoopActive() || isReadOnlyMode()) return;
+    const entries = event?.entries ?? [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const checked = await Promise.race([
+        executePreflight(pi, state.root, "range", state.base),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), SETTLE_TIMEOUT_MS);
+        }),
+      ]);
+      if (!checked?.result || ctx?.signal?.aborted) return;
+      // Done-gate runs first and lists the same debug tags when it speaks.
+      const skipDebug = entries.some((entry) => entry?.customType === "done-gate");
+      const findings = settleFindings(checked.result, state, {
+        hasTests: checked.hasTests,
+        skipDebug,
+      });
+      if (findings.length === 0) return;
+      state.spoke = true;
+      const content = settleMessage(findings, state);
+      return {
+        entries: [
+          ...entries,
+          { type: "custom_message", customType: "change-check", content, display: false },
+        ],
+        continue: true,
+      };
+    } catch {
+      return; // A failed check must never disturb the end of a run.
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 }
 
 export default function piReviewExtension(pi: ExtensionAPI) {
   bindSystemOne(pi, "review");
   installRerun(pi);
+  installSettleCheck(pi);
   const openView = installReviewView(pi);
   pi.registerCommand("present", {
     description: "Compose and open an interactive answer (/present <question>)",

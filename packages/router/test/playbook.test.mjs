@@ -10,9 +10,11 @@ import path from "node:path";
 
 import piRouterExtension from "../index.ts";
 import {
+  approvesWork,
   buildTaskTypeQuestion,
   JUDGED_TYPES,
   loadPlaybook,
+  localTaskType,
   NO_PLAYBOOK,
   PLAYBOOK_TYPES,
   taskTypeFromAnswer,
@@ -220,6 +222,88 @@ test("a fresh done acknowledgement does not select an autonomous playbook", asyn
     answers: () => ({ task_type: choice("autonomous", 0.99) }),
   });
   assert.equal(await h.start("Done!"), undefined);
+  assert.equal(h.asks.length, 0);
+});
+
+test("agreeing to the work replaces the read-only investigation playbook", async () => {
+  const first = "how could the compaction judge be improved, make no changes";
+  const h = harness({ answers: () => ({ task_type: choice("investigation", 0.9) }) });
+  assert.match(await h.start(first), /1\. Read-only\. No edits unless asked\./);
+  h.setBranch([user(first), assistant("Two fixes would help. Shall I make them?")]);
+  const next = await h.start("OK make the changes please");
+  assert.match(next, /^## Playbook: carry out the agreed work/);
+  assert.doesNotMatch(next, /Read-only\. No edits/);
+  assert.match(next, /Agreement to edit is not permission to commit, push, publish or merge\./);
+  assert.equal(h.asks.length, 1, "the switch is read from the reply, not judged");
+  assert.equal(h.entries.at(-1).data.type, "implement");
+});
+
+test("agreement leaves other playbooks and pins alone", async () => {
+  const first = "refactor the session parser so the three readers share one tokenizer";
+  const h = harness({ answers: () => ({ task_type: choice("refactor", 0.9) }) });
+  await h.start(first);
+  h.setBranch([user(first), assistant("Shall I continue?")]);
+  assert.match(await h.start("yes please"), /## Playbook: refactor/);
+  await h.playbook("investigation");
+  assert.match(await h.start("do it"), /## Playbook: investigation/);
+});
+
+// The replies are ones typed in real sessions.
+test("approvesWork tells go-aheads from questions, limits and new work", () => {
+  for (const reply of [
+    "OK make the changes please",
+    "Make those fixes please",
+    "Make the change please",
+    "OK fix 1 please",
+    "Yes add that",
+    "Do A please for real, and B as a trial",
+    "Yeah fix them all",
+    "I agree",
+    "Yes please",
+    "Make the changes and create the PR",
+    "Do all the required changes please",
+    "go ahead",
+  ])
+    assert.equal(approvesWork(reply), true, reply);
+  for (const reply of [
+    "OK",
+    "thanks",
+    "continue",
+    "OK what else?",
+    "Is that the most optimal remedy?",
+    "yes but don't make the changes yet",
+    "make the report shorter",
+    "do this without editing anything",
+    "do a review of the auth module",
+    "fix the empty message parser",
+    "add a section on latency to the write-up",
+  ])
+    assert.equal(approvesWork(reply), false, reply);
+});
+
+test("relayed PR news selects the PR playbook without a judgment", async () => {
+  for (const news of [
+    "There are review comments",
+    "There are some review comments",
+    "There is a review comment",
+    "review comments to address",
+    "review comments are there",
+    "CI failed",
+    "CI has completed",
+  ])
+    assert.equal(localTaskType(news), "babysit", news);
+  for (const other of [
+    "There are review comments and I want the layout changed too",
+    "the CI failed message is wrong in the footer",
+    "merged",
+  ])
+    assert.equal(localTaskType(other), undefined, other);
+  for (const ask of ["Create the PR please", "Open the PR", "Yeah create the PR please"])
+    assert.equal(localTaskType(ask), "pr", ask);
+  const h = harness({ fail: true });
+  h.setBranch([user("Create the PR please"), assistant("Opened #42")]);
+  const section = await h.start("CI failed");
+  assert.match(section, /fix locally, then ask before pushing/);
   assert.equal(h.asks.length, 0);
 });
 

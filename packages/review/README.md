@@ -152,6 +152,23 @@ Composes:
 
 Returns a scannable checklist with an overall status of `CLEAN` or `ATTENTION`.
 
+### It runs by itself
+
+When a run that edited files is about to finish, the same local pass checks what
+changed since the run started, including anything committed along the way. It says
+nothing unless it finds one of these in a file the agent edited:
+
+- a leftover `[DEBUG-` marker (left to done-gate when that already spoke);
+- a `.skip(`, `.only(`, `@ts-ignore`, `@ts-expect-error` or unexplained lint disable;
+- an exported function that other files use and no test mentions, in a repository
+  that has tests.
+
+A finding buys the agent one more turn to fix it or say why it is fine. Each finding
+is raised once per session, and at most once per run. It makes no model call of its
+own. It stays silent for aborted runs, plan mode, `/until` and `/climb` loops and
+subagents, and when the pass takes over eight seconds. `PI_CHANGE_CHECK=off` turns it
+off. Files changed only through a shell command are not covered.
+
 ## `verify_findings`
 
 Review findings that quote their code are checkable by string comparison: if the

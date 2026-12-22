@@ -227,6 +227,8 @@ try {
       "const args = process.argv.slice(2);",
       'if (args[0] === "pr" && args[1] === "view") {',
       "  process.stdout.write(JSON.stringify(fixture.pr));",
+      '} else if (args[0] === "pr" && args[1] === "create") {',
+      '  process.stdout.write(fixture.pr.url + "\\n");',
       '} else if (args[0] === "api" && args[1] === "graphql" &&',
       '    ["--paginate", "--slurp", "github.example.test", "o=fixture-owner", "r=fixture-repo"].every(x => args.includes(x))) {',
       "  if (fixture.graph === null) process.exit(1);",
@@ -380,6 +382,7 @@ export default function (pi) {
       PI_CODING_AGENT_SESSION_DIR: path.join(fixture, "sessions"),
       PI_OFFLINE: "1",
       PI_TELEMETRY: "0",
+      PI_PR_WATCH_SECONDS: "1",
       TYPESAFE_API_KEY: "fixture",
       TYPESAFE_BASE_URL: baseUrl,
     },
@@ -404,17 +407,19 @@ export default function (pi) {
       return;
     }
     events.push(event);
-    // Deny guardrail requests except the exact disposable /agents target under test.
+    // Deny guardrail requests except the exact disposable /agents target under test
+    // and the fixture PR, which the fake `gh` answers.
     if (event.type === "extension_ui_request" && event.method === "select") {
       const approved =
-        agentsApproval &&
-        (event.title ?? "")
-          .split("\n")
-          .some(
-            (scopeLine) =>
-              scopeLine === `control:overwrite:${agentsApproval}` ||
-              scopeLine === `control:create:${agentsApproval}`,
-          );
+        (event.title ?? "").split("\n").includes("bash: gh pr create --fill") ||
+        (agentsApproval &&
+          (event.title ?? "")
+            .split("\n")
+            .some(
+              (scopeLine) =>
+                scopeLine === `control:overwrite:${agentsApproval}` ||
+                scopeLine === `control:create:${agentsApproval}`,
+            ));
       let answer;
       if (/Guardrail/.test(event.title ?? "")) {
         answer = approved ? "✅ Approve" : "⛔ Deny";
@@ -678,6 +683,41 @@ export default function (pi) {
   console.log(
     "ok: watch_pr rejects incomplete or mixed-head evidence and finds later-page threads",
   );
+  // A PR opened by the agent is watched: no prompt is sent for either wake below.
+  const thread = { id: "T1", isResolved: false, isOutdated: false, path: "src/a.ts" };
+  const wokenBy = async (pattern, action) => {
+    const start = events.length;
+    await action();
+    const deadline = Date.now() + 30000;
+    for (;;) {
+      const recent = events.slice(start);
+      const at = recent.findIndex(
+        (event) => event.type === "message_end" && pattern.test(JSON.stringify(event.message)),
+      );
+      if (at !== -1 && recent.slice(at).some((event) => event.type === "agent_settled"))
+        return recent.slice(at);
+      assert.ok(Date.now() < deadline, `no wake for ${pattern}: ${JSON.stringify(recent)}`);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  };
+  await writeFile(watchFixture, JSON.stringify({ pr: pullRequest, graph: [reviewPage([thread])] }));
+  const woken = await wokenBy(/PR watch: .*needs attention/, async () => {
+    scripted = [{ name: "bash", arguments: { command: "gh pr create --fill" } }];
+    await prompt("SMOKE_WATCH_PR: open the fixture PR.");
+    scripted = undefined;
+  });
+  assert.match(JSON.stringify(woken), /1 new unresolved review thread\(s\) on .*src\/a\.ts/);
+  assert.match(JSON.stringify(woken), /"customType":"pr-watch"/);
+  await wokenBy(/PR watch: .*was merged as bbbbbbbb/, () =>
+    writeFile(
+      watchFixture,
+      JSON.stringify({
+        pr: { ...pullRequest, state: "MERGED", mergeCommit: { oid: "b".repeat(40) } },
+        graph: null,
+      }),
+    ),
+  );
+  console.log("ok: a PR the agent opened wakes it for a review thread and for the merge");
   phase = "jobs";
   scripted = [
     codeTool(
@@ -973,6 +1013,9 @@ export default function (pi) {
   }
   console.log("ok: plan tools are gone after /plan exit");
   await prompt("/subagents on");
+  assert.deepEqual(JSON.parse(await readFile(path.join(agentDir, "subagents.json"), "utf8")), {
+    enabled: true,
+  });
   phase = "child";
   const childEvents = await prompt("SMOKE_PARENT: run the fixture child once.");
   assert.ok(childRequests > 0, "Child never called the local fixture model");
@@ -1051,6 +1094,18 @@ export default function (pi) {
   assert.match(JSON.stringify(gated), /read `\.pi\/verify\/SKILL\.md`/i);
   assert.doesNotMatch(JSON.stringify(gated), /run `\.pi\/verify`/);
   console.log("ok: done-gate continues once after an unverified edit and points to the guide");
+  scripted = [
+    {
+      name: "write",
+      arguments: { path: "smoke-shortcut.js", content: "// @ts-ignore\nexport {};\n" },
+    },
+  ];
+  const shortcut = JSON.stringify(await prompt("SMOKE_SHORTCUT: write the fixture file."));
+  scripted = undefined;
+  assert.match(shortcut, /"customType":"change-check"/);
+  assert.match(shortcut, /smoke-shortcut\.js:1 @ts-ignore/);
+  await rm(path.join(cwd, "smoke-shortcut.js"));
+  console.log("ok: a finished edit run is checked by itself and a shortcut is sent back once");
   // Replay the fail-fast batch through nested terminal tools, not just the gate's test harness.
   await writeFile(
     path.join(cwd, "package.json"),

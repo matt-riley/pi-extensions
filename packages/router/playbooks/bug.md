@@ -7,4 +7,4 @@ Copy these steps into your todo list before task-specific items; a step you skip
 3. Write 3–5 falsifiable hypotheses ("if X, then changing Y makes it go away") and test them one variable at a time. Tag debug logs `[DEBUG-xxxx]`.
 4. Grep every caller of what you change; fix the root cause once, where they all route through.
 5. Regression test at a seam that reproduces the real pattern, failing before the fix. No correct seam is a finding: say so.
-6. Re-run the original loop, grep out the `[DEBUG-` tags, and report: symptom, root cause, fix, red-then-green output.
+6. Review the final diff with the `implementation-review` skill. Re-run the original loop, grep out the `[DEBUG-` tags, and report: symptom, root cause, fix, red-then-green output.

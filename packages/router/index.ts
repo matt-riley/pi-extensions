@@ -54,7 +54,9 @@ import {
   usageCapFromMessages,
 } from "./usage-cap.mjs";
 import {
+  approvesWork,
   buildTaskTypeQuestion,
+  IMPLEMENT,
   loadPlaybook,
   NO_PLAYBOOK,
   startsPrTask,
@@ -682,8 +684,14 @@ export default function piRouterExtension(
       });
 
       const newTask = boundary.route || playbook === undefined;
-      const refresh = usePlaybook && (newTask || (pin === undefined && startsPrTask(prompt)));
-      const local = localTaskType(fullPrompt);
+      // Agreeing to the work ends the investigation: its "no edits" step must
+      // not ride along while the agent makes the changes just approved.
+      const local =
+        playbook?.type === "investigation" && approvesWork(fullPrompt)
+          ? IMPLEMENT
+          : localTaskType(fullPrompt);
+      const switches = startsPrTask(prompt) || (local !== undefined && local !== NO_PLAYBOOK);
+      const refresh = usePlaybook && (newTask || (pin === undefined && switches));
       const judgeTask = refresh && pin === undefined && local === undefined;
       const judgeDifficulty =
         refresh &&

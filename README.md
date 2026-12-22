@@ -31,7 +31,7 @@ Run `/reload` in pi, or restart it. Pi discovers the extensions through the root
 
 Try `/ui` to find commands, `/plan` to work through a change without editing, or
 `/files` to insert a file reference into your prompt. Subagents stay off until
-you explicitly enable them with `/subagents on`.
+you enable them with `/subagents on`; Pi remembers the choice.
 
 To update:
 
@@ -116,9 +116,9 @@ project-specific skills in that project's `.agents/skills/`.
 | [`pi-guardrail`](./packages/guardrail/README.md) | Check risky tool calls, ask for approval when needed, and refuse catastrophic operations. |
 | [`pi-router`](./packages/router/README.md) | Route tasks to models, with optional escalation for harder work, and pin a task playbook with `/playbook`. |
 | [`pi-prompt-coach`](./packages/prompt-coach/README.md) | Rewrite a rough request with a hosted model, then check that it still asks for the same thing. |
-| [`pi-subagents`](./packages/subagents/README.md) | Delegate separate tasks to child agents, with live progress and controls; writers can run in parallel, each in its own worktree. Off by default. |
-| [`pi-review`](./packages/review/README.md) | Review a diff, find affected callers, and open interactive answers, design comparisons or findings in a terminal-browser pane. |
-| [`pi-watch-pr`](./packages/watch-pr/README.md) | Check a pull request's CI, merge state and unresolved reviews in one report. |
+| [`pi-subagents`](./packages/subagents/README.md) | Delegate separate tasks to child agents, with live progress and controls; writers can run in parallel, each in its own worktree. Off until `/subagents on`, which is remembered. |
+| [`pi-review`](./packages/review/README.md) | Review a diff, find affected callers, and open interactive answers, design comparisons or findings in a terminal-browser pane. Checks each edit run for untested shared code and shortcuts before it finishes. |
+| [`pi-watch-pr`](./packages/watch-pr/README.md) | Check a pull request's CI, merge state and unresolved reviews in one report. Watches the PRs the agent opens and wakes it for review threads, failed CI or a merge. |
 | [`pi-jobs`](./packages/jobs/README.md) | Run background commands, follow their logs, and take over an interactive terminal. |
 | [`pi-workbench`](./packages/workbench/README.md) | Find commands and files, browse changes, and recover a saved prompt draft. |
 | [`pi-footer`](./packages/footer/README.md) | See your project, branch and work state; inspect usage and costs on demand. Optional model-visible cost/context meter, off by default (`PI_FOOTER_METER=1`). |
