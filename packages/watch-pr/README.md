@@ -67,8 +67,43 @@ It never pushes, rebases, resolves a thread or merges. A `ready` verdict is not
 permission to merge; that decision stays with you. The tool is deferred until
 found through tool search.
 
+## Watching the PRs you open
+
+When the agent opens a PR with `gh pr create`, this extension starts polling it, so
+you do not have to report what GitHub says. The footer shows `watching PR #42`.
+
+| What happens on GitHub | What Pi does |
+| --- | --- |
+| A new unresolved review thread, or requested changes | Wakes the agent |
+| A failed check, once the other checks finish (or after about three polls) | Wakes the agent |
+| A conflict with the base branch | Wakes the agent |
+| Merged or closed | Wakes the agent once, then stops watching |
+| Checks pass and nothing is unresolved | Tells you; the agent is not woken |
+
+The agent is told to check each item against the code, fix what is real in the
+working tree, run the checks, and **ask before committing, pushing, replying,
+resolving threads or merging**, unless you already authorised that for the PR.
+The notice names files and checks but never quotes a comment, because other people
+write those and nobody typed this prompt.
+
+- **Each thing is reported once,** including across restarts: the watch and what it
+  has reported are saved as `pr-watch` session entries. Anything the agent just read
+  with `watch_pr`, and a merge it ran itself, is not reported.
+- **It waits its turn.** While the agent is working, in plan mode, or in an
+  `/until` or `/climb` loop, nothing is polled; it catches up afterwards.
+- **It costs two `gh` reads a minute** per PR for two hours after the last news, then
+  every ten minutes. After three quiet days it stops. At most five PRs are watched.
+- **Only PRs opened in this session's `bash` tool are watched,** not ones you or a
+  background job opened. A new reply on a thread already reported, and a plain
+  conversation comment, are not noticed. No model is asked to decide any of this.
+
+Set `PI_PR_WATCH=off` to turn it off, or `PI_PR_WATCH_SECONDS` to change the interval
+(default 60). Subagents and `pi -p` runs never watch.
+
 ## Tests
 
+`watcher.test.mjs` drives the watch with a fake clock and GitHub: what counts as news,
+once-only reporting, a busy agent, restarts and the shell commands that start it.
 `node --test packages/watch-pr/test/*.test.mjs`: check classification, each
 verdict, thread filtering, paginated snapshot assembly, head consistency and
 cross-repository targeting against a fake `gh`. `verified.test.mjs` checks that a

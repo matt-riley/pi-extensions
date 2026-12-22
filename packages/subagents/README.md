@@ -4,7 +4,8 @@ Delegate separate pieces of work to child agents: one can explore the code while
 another reviews the tests. The main session assigns the tasks and brings their
 results together.
 
-**Off by default.** Until you opt in, the `subagent` tool stays inactive and its
+**Off until you turn it on.** `/subagents on` is remembered across restarts, and so
+is `/subagents off`. Until you opt in, the `subagent` tool stays inactive and its
 instructions stay out of the model's prompt. Children start with fresh context
 and do not inherit the parent conversation or spawn children of their own.
 Returned text is capped; full transcripts are saved for later inspection.
@@ -24,8 +25,12 @@ Use scout and reviewer in parallel: have the scout trace authentication and the 
 
 A status widget above the editor lists the fleet. It is display-only. While
 enabled, the footer status line shows a live `subagents: N running · M queued`
-count. The enabled state lasts for the pi process (survives session switches,
-resets on restart).
+count.
+
+The choice is saved in `<agent-dir>/subagents.json`, which only this command writes.
+Pi reads it at startup, so a second Pi that is already running keeps its own state.
+A missing or unreadable file means off. A saved "on" never adds the tool to a
+session started without `edit` or `write`, or in plan mode.
 
 ## Tool
 

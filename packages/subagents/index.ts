@@ -1,4 +1,5 @@
-// pi-subagents — in-process parallel children. Off by default; /subagents on.
+// pi-subagents — in-process parallel children. Off until /subagents on, which is
+// remembered across restarts (preference.mjs).
 // When off, the tool is inactive and zero orchestrator text reaches the model.
 
 import { type ExtensionAPI, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
@@ -19,8 +20,9 @@ import { VERDICT_ENTRY, verdictEntry } from "../../shared/verdict.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { LOCAL_READ, OPEN_DESTRUCTIVE } from "../../shared/tool-annotations.mjs";
 import { orchestratorPrompt, TASK_DESCRIPTION, TOOL_DESCRIPTION } from "./orchestrate.mjs";
-import { reconcileActiveTools, resolveChildModel } from "./policy.mjs";
+import { isReadOnlyToolset, reconcileActiveTools, resolveChildModel } from "./policy.mjs";
 import { createPool } from "./pool.mjs";
+import { readPreference, savePreference } from "./preference.mjs";
 import { fallbackDescription, formatResult, resolveMaxTurns, resolveTimeoutMs } from "./result.mjs";
 import { CHILD_ENV } from "./child-env.mjs";
 import { runChild } from "./spawn.mjs";
@@ -31,9 +33,9 @@ const WIDGET_ID = "subagents";
 const TOOL_NAME = "subagent";
 const BUILTIN_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "agents");
 
-// Shared across extension instances in this process: survives session switches,
-// resets to off when pi restarts.
-let enabled = false;
+// Shared across extension instances in this process, so it survives session
+// switches. Undefined until the first session reads the saved preference.
+let enabled: boolean | undefined;
 let runsPruned = false;
 
 const KEEP_RUNS = 200;
@@ -142,7 +144,10 @@ export default function piSubagentsExtension(pi: ExtensionAPI) {
   function applySubagentState() {
     try {
       const active = pi.getActiveTools();
-      const next = reconcileActiveTools(active, enabled, TOOL_NAME);
+      // A saved "on" must not add a spawning tool to a toolset that was started
+      // read-only, which is what `/subagents on` refuses too.
+      const wanted = enabled && !isReadOnlyMode() && !isReadOnlyToolset(active);
+      const next = reconcileActiveTools(active, wanted, TOOL_NAME);
       if (next !== active) pi.setActiveTools(next);
     } catch {
       // tool registry not ready yet; session_start re-asserts
@@ -166,6 +171,7 @@ export default function piSubagentsExtension(pi: ExtensionAPI) {
 
   pi.on("session_start", (_event, ctx) => {
     widgetCtx = ctx;
+    enabled ??= readPreference(getAgentDir());
     applySubagentState();
     updateStatus(ctx);
   });
@@ -614,9 +620,7 @@ export default function piSubagentsExtension(pi: ExtensionAPI) {
             notify(ctx, "Can't enable subagents while plan mode is active — /plan exit first.");
             return;
           }
-          const active = pi.getActiveTools();
-          const readOnlyToolset = !active.includes("edit") && !active.includes("write");
-          if (readOnlyToolset) {
+          if (isReadOnlyToolset(pi.getActiveTools())) {
             notify(
               ctx,
               "Can't enable subagents in a read-only toolset (plan mode?) — exit it first.",
@@ -627,14 +631,17 @@ export default function piSubagentsExtension(pi: ExtensionAPI) {
         enabled = arg === "on";
         applySubagentState();
         updateStatus(ctx);
+        const saved = savePreference(getAgentDir(), enabled)
+          ? "Remembered for new sessions."
+          : "Could not save this, so it lasts until Pi restarts.";
         if (enabled) {
           const roster =
             loadAgents(ctx)
               .map((item) => item.name)
               .join(", ") || "none";
-          notify(ctx, `Subagents on — available: ${roster}. /subagents off to disable.`);
+          notify(ctx, `Subagents on — available: ${roster}. /subagents off to disable. ${saved}`);
         } else {
-          notify(ctx, "Subagents off — tool and orchestrator brief removed.");
+          notify(ctx, `Subagents off — tool and orchestrator brief removed. ${saved}`);
         }
         return;
       }

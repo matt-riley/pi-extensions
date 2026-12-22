@@ -10,6 +10,11 @@ export function reconcileActiveTools(active, enabled, toolName) {
   return list;
 }
 
+/** A toolset that can neither edit nor write: plan mode, or a restricted `--tools`. */
+export function isReadOnlyToolset(active) {
+  return !active.includes("edit") && !active.includes("write");
+}
+
 // Resolve a child's model: inherit the parent's active model unless the agent
 // frontmatter pins a provider/id that the registry can resolve. Unresolvable
 // specs inherit the parent and carry a note.

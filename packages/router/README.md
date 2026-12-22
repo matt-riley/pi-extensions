@@ -266,15 +266,19 @@ for every run of that task, and the footer shows `playbook: <type>`.
 
 A pin wins over the judgment and skips the call, holds across task
 boundaries, and works with `/route off`, `PI_ROUTER_PLAYBOOKS=off` and no key.
-Subagent children never see it. Seven more playbooks are reachable only by pin,
-because a prompt alone does not tell them apart: `hillclimb`, `prototype`,
+Subagent children never see it. Agreeing to the work ends an investigation: after "make the
+changes please", "do it" or "fix 1", the read-only playbook is replaced by
+`implement` (carry out what was agreed). This is read from the reply in code, so it
+costs no judgment. A question or a condition ("yes, but not yet") keeps the
+investigation. Seven more playbooks are reachable only by pin, because a prompt alone does not tell them apart: `hillclimb`, `prototype`,
 `plan` (multi-phase), `pickup` (session pickup), `pause` (pause safely), `eval` (blinded prompt eval) and `design`
 (figure it out). Argument parsing and pin state live in
 [`playbook-pin.mjs`](./playbook-pin.mjs).
 
 - **Reuse the task playbook.** Direct requests like “open a PR” or “watch PR #42”
   select `pr` or `babysit` locally, including on short follow-ups. A fresh “done”
-  selects no playbook. These prompts skip presentation and task-type judgments,
+  selects no playbook. "There are review comments" and "CI failed" select `babysit`
+  the same way. These prompts skip presentation and task-type judgments,
   not automatic model difficulty routing. Compound requests still use judgment. Monitoring defaults to a read-only check and grants no permission
   to commit, push, post replies or merge.
 - **Nothing when unsure.** `none`, a chosen type below 0.5 probability, a
@@ -293,7 +297,7 @@ because a prompt alone does not tell them apart: `hillclimb`, `prototype`,
 
 Unmeasured: whether the task-type answer is accurate on real prompts (`perf`
 was added without a pass over the corpus), and whether a playbook changes
-outcomes; none of the ten newer playbooks has been run against the first five. Both need a pass over the session corpus
+outcomes; none of the eleven newer playbooks has been run against the first five. Both need a pass over the session corpus
 before the types or the threshold are tuned.
 
 ## Why it looks like this

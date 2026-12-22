@@ -103,6 +103,8 @@ Offline coverage (run every row on every change):
 | All manifest extensions load; `/plan`, `/subagents`, `/route`, `/guardrail`, `/safe-compact`, `/jobs`, `/ui`, `/footer` register | `npm run smoke` | `ok: real host loads … manifest extensions` |
 | Owned skills and `/review`, `/pr`, `/test`, `/refactor`, `/design`, `/interrogate`, `/simplify` prompts expand outside the repo | `npm run smoke` | `ok: owned skills and workflow prompts discover and expand outside the repo` |
 | `watch_pr`: clean readiness, incomplete/mixed-head refusal and later-page threads, with isolated `gh` fixtures | `npm run smoke` | `ok: watch_pr rejects incomplete or mixed-head evidence and finds later-page threads` |
+| A PR opened with `gh pr create` wakes the agent for a review thread and for the merge, with no prompt sent | `npm run smoke` | `ok: a PR the agent opened wakes it for a review thread and for the merge` |
+| A finished edit run is checked for shortcuts and untested shared code without being asked | `npm run smoke` | `ok: a finished edit run is checked by itself and a shortcut is sent back once` |
 | Background jobs: real completion follow-up, real failure status, optional Jev watch on redacted evidence | `npm run smoke` | both `ok: real background …` / `ok: background tools …` lines |
 | TypeSafe `find_code` and injection warnings through nested codemode | `npm run smoke` | the two `ok: … semantic/MCP …` lines |
 | `measure_command` trials and empty-work refusal | `npm run smoke` | `ok: controlled measurement executes nested trials and rejects empty work` |

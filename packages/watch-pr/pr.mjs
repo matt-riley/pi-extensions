@@ -19,7 +19,7 @@ const THREADS_QUERY = `query($o:String!,$r:String!,$n:Int!,$endCursor:String) {
       headRefOid
       reviewThreads(first:100,after:$endCursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { isResolved isOutdated path comments(first:1) { nodes { body } } }
+        nodes { id isResolved isOutdated path comments(first:1) { nodes { body } } }
       }
     }
   }

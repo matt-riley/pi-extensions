@@ -24,8 +24,10 @@ export const JUDGED_TYPES = [
   "pr",
 ];
 const PIN_ONLY_TYPES = ["hillclimb", "prototype", "plan", "pickup", "pause", "eval", "design"];
-/** Every playbook with a file, judged or pin-only. */
-export const PLAYBOOK_TYPES = [...JUDGED_TYPES, ...PIN_ONLY_TYPES];
+/** Follows an investigation once the user agrees to the work. Read from the reply, never judged. */
+export const IMPLEMENT = "implement";
+/** Every playbook with a file: judged, read from a reply, or pin-only. */
+export const PLAYBOOK_TYPES = [...JUDGED_TYPES, IMPLEMENT, ...PIN_ONLY_TYPES];
 export const NO_PLAYBOOK = "none";
 /**
  * Below this probability on the chosen type, inject nothing. A wrong playbook
@@ -44,15 +46,56 @@ export function startsPrTask(prompt) {
   );
 }
 
+// "There are some review comments", "review comments to address", "CI failed":
+// the user relaying what GitHub says about the PR they are both working on.
+const PR_COMMENTS =
+  /^(?:(?:there (?:is|are|'s)|there's|we (?:have|got)|got) )?(?:(?:a|an|some|more|new|the) )*(?:pr|review) comments?(?: (?:to (?:address|fix|resolve)|are (?:there|in|up)|on (?:(?:the|this|my) )?(?:pr|pull request)(?: #?\d+)?))?(?: now)?$/;
+const CI_STATE =
+  /^(?:the )?ci(?: (?:has|is|was|just))* (?:failed|failing|red|broken|complete|completed|finished|passed|green)(?: now)?$/;
+
+const YES = /^(?:yes|yeah|yep|yeppers|yup|sure|agreed|i agree|approved?|go ahead|go for it|do it)$/;
+// A verb plus something already on the table: "make the changes", "fix 1", "do A",
+// "add that". "Make the report shorter" or "fix the parser" names its own work.
+const POINTS_BACK =
+  /^(?:(?:do|fix|add|make|apply|implement|build|try|resolve|address) (?:it|that|this|them|these|those|both|all|#?\d+|[a-e](?=$|,| (?:please|and|for real)\b))|(?:make|apply|implement|do|fix|address) (?:all )?(?:the|those|these|your)(?: (?:recommended|suggested|proposed|required|agreed))? (?:changes?|fix(?:es)?|edits?|findings|recommendations|suggestions|issues))\b/;
+const HOLD_BACK =
+  /\?|\b(?:don't|do not|not yet|no changes|without (?:editing|changing)|read-only|instead|but|unless|report|explain|investigate)\b/;
+
+/** Lower case, straight apostrophes and single spaces, so phrases can be matched. */
+const plain = (prompt) =>
+  prompt
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Whether a short reply tells the agent to go and do what was just proposed. An
+ * investigation playbook says "no edits", so it must not outlive this reply.
+ * Anything with a question or a condition stays with the investigation.
+ */
+export function approvesWork(prompt) {
+  const text = plain(prompt);
+  if (text.length > 120 || HOLD_BACK.test(text)) return false;
+  const reply = text.replace(/[.!]+$/, "").replace(/,? (?:please|mate|dude|thanks)$/, "");
+  if (YES.test(reply)) return true;
+  const rest = reply.replace(
+    /^(?:(?:ok|okay|yes|yeah|yep|yup|sure|agreed|approved|great|please|now|go ahead and|let's|can you|could you),? )+/,
+    "",
+  );
+  return YES.test(rest) || POINTS_BACK.test(rest);
+}
+
 // Only complete, unambiguous directives. Suffixes may change the intent.
 export function localTaskType(prompt) {
-  const request = prompt
-    .toLowerCase()
-    .replace(/\s+/g, " ")
+  const request = plain(prompt)
     .replace(/[.!]+$/, "")
-    .replace(/^(?:please |can you |could you )/, "");
+    .replace(/^(?:(?:ok|okay|yes|yeah|yep|sure),? )?(?:please |can you |could you )?/, "")
+    .replace(/,? please$/, "");
   if (request === "done") return NO_PLAYBOOK;
-  if (/^(?:open|create|raise) (?:a )?(?:pr|pull request)$/.test(request)) return "pr";
+  if (/^(?:open|create|raise|make) (?:(?:a|the|this|my) )?(?:pr|pull request)$/.test(request))
+    return "pr";
+  if (PR_COMMENTS.test(request) || CI_STATE.test(request)) return "babysit";
   if (
     /^(?:watch|monitor|babysit|keep an eye on) (?:(?:the|this|my|that) )?(?:pr|pull request)(?: #?\d+)?$/.test(
       request,
