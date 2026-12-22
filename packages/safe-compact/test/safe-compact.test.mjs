@@ -18,6 +18,7 @@ import {
   cacheWarmth,
   decideTrigger,
   fitBudget,
+  fitRepairs,
   memoizeAsk,
   planBoundary,
   projectBranchEntries,
@@ -713,6 +714,64 @@ test("forcing 14 outputs cannot evict an exact fact or a verified excerpt on reb
   });
   assert.equal(tooLarge, null);
   assert.match(reasons[0], /60% of 10000 replaced tokens/);
+});
+
+test("many flagged outputs share a repair budget and each says where to find it whole", async () => {
+  const flood = Array.from({ length: 40 }, (_, i) => ({
+    ...bashResult(`output ${i} ${"word ".repeat(700)}`),
+    timestamp: 1797000000000 + i,
+  }));
+  const rule = `ALWAYS ${"keep this rule. ".repeat(100)}`.trim();
+  const messages = [user("fix retry"), user(rule), ...flood];
+  const ask = fakeAsk({ faithful: ({ source }) => (source.startsWith("output") ? 0.1 : 0.9) });
+  const compose = (restore) => composeHandoff({ messages, tokensBefore: 100000, ask, restore });
+
+  const result = await compose({ path: "/tmp/t.jsonl", entries: 42 });
+  const { forced, shortened } = result.details.safeCompact;
+  assert.equal(forced, 40);
+  assert.ok(shortened > 0 && shortened <= 40);
+  const size = estimateTokens(result.summary);
+  assert.ok(size < 9000, `40 outputs of about 700 tokens came to ${size}`);
+  assert.ok(result.summary.includes(rule), "the user's rule is whole");
+  const marks = [...result.summary.matchAll(/\[cut: (\d+)\]/g)].map((m) => Number(m[1]));
+  assert.equal(marks.length, shortened);
+  assert.ok(marks.every((at) => flood.some((m) => m.timestamp === at)));
+  assert.match(
+    result.summary,
+    /An entry marked `\[cut: N\]` was shortened; searching for its N finds it whole\./,
+  );
+
+  const lost = await compose(undefined);
+  assert.doesNotMatch(lost.summary, /\[cut: /, "no transcript, so no promise of one");
+});
+
+test("fitRepairs shortens tool output first, open problems last and the user never", () => {
+  const entry = (role, section, weight = 1) => {
+    const text = `${role} ${section} ${"word ".repeat(600)}`;
+    return {
+      segment: { role, text, at: 7 },
+      disposition: "keep_verbatim",
+      section,
+      weight,
+      text,
+    };
+  };
+  const all = [
+    entry("user", "context"),
+    entry("assistant", "problems"),
+    entry("assistant", "context"),
+    entry("toolResult", "context", 0.9),
+    entry("toolResult", "context", 0.6),
+  ];
+  const whole = (budget) =>
+    fitRepairs(all, budget).map((e, i) => e.text.length === all[i].text.length);
+  assert.deepEqual(whole(5000), [true, true, true, true, true]);
+  assert.deepEqual(whole(2900), [true, true, true, true, false], "least load-bearing first");
+  assert.deepEqual(whole(2000), [true, true, true, false, false]);
+  assert.deepEqual(whole(1450), [true, true, false, false, false]);
+  const tightest = fitRepairs(all, 0);
+  assert.equal(tightest.length, 5, "nothing is dropped");
+  assert.equal(tightest[0], all[0], "the user's words are untouched");
 });
 
 test("a huge flagged segment is re-included as a capped verbatim excerpt, not re-flagged forever", async () => {
