@@ -139,6 +139,8 @@ export function segmentMessages(messages) {
       command: typeof args.command === "string" ? args.command : undefined,
       offset: Number.isInteger(args.offset) && args.offset > 0 ? args.offset : 1,
       isError: message.isError === true,
+      // Names the message in the saved transcript, where it is stored as written.
+      at: Number.isSafeInteger(message.timestamp) ? message.timestamp : undefined,
     };
     if (request && call.name === message.toolName) request.resultIndex = segments.length;
     segments.push(segment);

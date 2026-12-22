@@ -46,11 +46,19 @@ const PREVIOUS_MAX = 6000;
 const MAX_SIZE_RATIO = 0.6;
 /**
  * What a handoff aims for. Over it, the least load-bearing entries are cut
- * down until it fits; only pinned content (user constraints, open problems,
- * entries verification forced verbatim) can push it past, up to MAX_SIZE_RATIO.
+ * down until it fits. User constraints can push it past, and so can the entries
+ * verification brings back, up to REPAIR_TOKENS of them.
  */
 const TARGET_RATIO = 0.25;
 const MAX_HANDOFF_TOKENS = 12000;
+/**
+ * What the entries verification brings back may add on top, or TARGET_RATIO of the
+ * replaced span when that is less, so a short span is not rejected as too large. Without a limit they
+ * took every one of 12 replayed handoffs past the target, to a median of 29K tokens.
+ */
+const REPAIR_TOKENS = 6000;
+/** How much of a brought-back entry is kept when they do not all fit whole, tried in order. */
+const REPAIR_EXCERPTS = [1200, EXCERPT_MAX];
 /** Faithful is judged as "did the entry misstate the source"; ambiguous scores keep the excerpt. */
 const FAITHFUL_FAILS_BELOW = 0.35;
 
@@ -339,6 +347,57 @@ async function buildEntries({
 
 const handoffTokens = (entry) => estimateTokens(entry.text) + 1;
 
+/** The user's own words are never shortened; open problems are shortened last. */
+function repairRank({ segment, section }) {
+  if (segment.role === "user") return null;
+  if (section === "problems") return 2;
+  return segment.role === "toolResult" ? 0 : 1;
+}
+
+/**
+ * Shorten the copies verification brought back until they fit `budget` tokens.
+ * Tool output goes first and the least load-bearing entry before the rest. None is
+ * dropped: each was missed once. With a saved transcript (`marks`), each one says
+ * where to find it whole, because a short excerpt is often not enough: on replayed
+ * sessions 68 of 314 cut to 300 characters still made their point alone.
+ */
+export function fitRepairs(repairs, budget, { marks = false } = {}) {
+  let total = repairs.reduce((sum, e) => sum + handoffTokens(e), 0);
+  const out = [...repairs];
+  const order = out
+    .map((entry, at) => ({ at, rank: repairRank(entry), weight: entry.weight }))
+    .filter(({ at, rank }) => rank !== null && out[at].disposition === "keep_verbatim")
+    .sort((a, b) => a.rank - b.rank || a.weight - b.weight);
+  for (const rank of [0, 1, 2]) {
+    for (const max of REPAIR_EXCERPTS) {
+      for (const { at } of order.filter((item) => item.rank === rank)) {
+        if (total <= budget) return out;
+        const entry = out[at];
+        if (entry.segment.text.length <= max) continue;
+        const { at: sent } = entry.segment;
+        const marked = marks && sent !== undefined;
+        const text =
+          `[${label(entry.segment)}] ${excerpt(entry.segment.text, max)}` +
+          (marked ? ` [cut: ${sent}]` : "");
+        const shorter = {
+          ...entry,
+          disposition: "excerpt",
+          section: "context",
+          text,
+          lossy: true,
+          marked,
+        };
+        // Just over `max`, the label and mark can cost more than the cut saves.
+        const saved = handoffTokens(entry) - handoffTokens(shorter);
+        if (saved <= 0) continue;
+        out[at] = shorter;
+        total -= saved;
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Cut unpinned entries down until they fit `budget` tokens, least
  * load-bearing first: verbatim copies become excerpts, then plain context
@@ -407,13 +466,14 @@ const bullets = (items) => items.map((text) => `- ${text.replace(/\n/g, "\n  ")}
  * capsule replaced was worth 20-33 points of recall — more than any wording of
  * the note. This is a fixed line the model never writes.
  */
-function wayBack(restore) {
+function wayBack(restore, marked) {
   if (!restore?.path) return "";
   const entries = Number(restore.entries) || 0;
   return (
     `The conversation this replaced is on disk, verbatim: \`${restore.path}\` (${entries} entries, ` +
     "one JSON object per line, oldest first). Search it before guessing at anything not stated above: " +
-    `\`rg -n '<term>' ${restore.path}\`.`
+    `\`rg -n '<term>' ${restore.path}\`.` +
+    (marked ? " An entry marked `[cut: N]` was shortened; searching for its N finds it whole." : "")
   );
 }
 
@@ -466,7 +526,13 @@ function renderHandoff({
     ],
     ["Agent note (verbatim)", escapeSectionHeadings(defangSpeakerLabels(note))],
     ["Resume", RESUME],
-    ["Full transcript (searchable)", wayBack(restore)],
+    [
+      "Full transcript (searchable)",
+      wayBack(
+        restore,
+        entries.some((e) => e.marked),
+      ),
+    ],
   ];
   return sections
     .filter(([, body]) => body.trim())
@@ -601,6 +667,7 @@ export async function composeHandoff({
   // re-read or re-run: then a pointer covers it at a fraction of the size.
   // Forced copies were most of what pushed measured handoffs past the target.
   const pointed = new Set();
+  let shortened = 0;
   segments.forEach((segment, index) => {
     if (!failed.has(segment.id)) return;
     if (recoverableSource(scores[index], segment)) pointed.add(segment.id);
@@ -608,8 +675,16 @@ export async function composeHandoff({
   });
   if (failed.size > 0) {
     // Repair only the gaps. Fitting again could cut an entry that passed
-    // verification or was exact in the draft. The hard size limit still applies.
-    const repairs = await buildEntries({ segments, scores, forced, pointed, select, only: failed });
+    // verification or was exact in the draft. The repairs have a budget of their
+    // own, because nothing else limits how many the check can ask for.
+    const repairs = fitRepairs(
+      await buildEntries({ segments, scores, forced, pointed, select, only: failed }),
+      Math.min(tokensBefore * TARGET_RATIO, REPAIR_TOKENS),
+      { marks: Boolean(restore?.path) },
+    );
+    shortened = repairs.filter(
+      (e) => forced.has(e.segment.id) && e.disposition === "excerpt",
+    ).length;
     entries = entries
       .filter((entry) => !failed.has(entry.segment.id))
       .concat(repairs)
@@ -644,6 +719,8 @@ export async function composeHandoff({
         kept: entries.length,
         forced: forced.size - taskPin,
         pointed: pointed.size,
+        // Brought back, but not whole: the repairs had used up their own budget.
+        shortened,
         pinned: entries.filter((e) => e.pinned).length,
         // Where the handoff's tokens went, so a bloated one can be diagnosed.
         tokens: entries.reduce((by, e) => {
