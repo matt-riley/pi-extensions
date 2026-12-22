@@ -158,7 +158,7 @@ When a run that edited files is about to finish, the same local pass checks what
 changed since the run started, including anything committed along the way. It says
 nothing unless it finds one of these in a file the agent edited:
 
-- a leftover `[DEBUG-` marker (left to done-gate when that already spoke);
+- a leftover `[DEBUG-` marker (unless done-gate just listed it);
 - a `.skip(`, `.only(`, `@ts-ignore`, `@ts-expect-error` or unexplained lint disable;
 - an exported function that other files use and no test mentions, in a repository
   that has tests.

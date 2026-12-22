@@ -284,6 +284,7 @@ test("approvesWork tells go-aheads from questions, limits and new work", () => {
 test("relayed PR news selects the PR playbook without a judgment", async () => {
   for (const news of [
     "There are review comments",
+    "There’s a review comment",
     "There are some review comments",
     "There is a review comment",
     "review comments to address",

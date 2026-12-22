@@ -168,3 +168,16 @@ test("aborted runs, loops, children and PI_CHANGE_CHECK=off stay silent", async 
   process.env.PI_SUBAGENT_CHILD = "1";
   assert.equal(await run(), undefined);
 });
+
+test("only the debug markers done-gate listed are left to it", async (t) => {
+  const { cwd, write } = repo(t, { ...BASE, "test/a.test.mjs": A_TEST });
+  const s = session(cwd);
+  await s.start();
+  write("src/a.mjs", `${HELPER}log("[DEBUG-1]");\nlog("[DEBUG-2]");\n`);
+  await s.edited("src/a.mjs");
+  const entry = (content) => ({ type: "custom_message", customType: "done-gate", content });
+  const listed = entry("Leftover debug instrumentation to remove: src/a.mjs:4.");
+  const { content } = (await s.settle({ entries: [listed] })).entries[1];
+  assert.doesNotMatch(content, /a\.mjs:4/);
+  assert.match(content, /src\/a\.mjs:5 leftover debug marker/);
+});

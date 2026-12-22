@@ -22,7 +22,7 @@ import { ciEvidence } from "../../shared/ci-evidence.mjs";
 import { latestVerdict, prPatchId, verifiedLine } from "../../shared/verdict.mjs";
 
 import { assess, diagnosticReader, explainFailure, fetchSnapshot } from "./pr.mjs";
-import { createPrWatcher, mergesNow, openedPr, savedRecords } from "./watcher.mjs";
+import { createPrWatcher, mergeTargets, openedPr, savedRecords } from "./watcher.mjs";
 
 const GH_TIMEOUT_MS = 20_000;
 const POLL_MS = 20_000;
@@ -89,7 +89,7 @@ function installWatcher(pi: ExtensionAPI) {
     if (!session || event?.toolName !== "bash" || event.isError) return;
     const url = openedPr(event.input?.command, messageText(event.content));
     if (url) watcher.opened(url);
-    if (mergesNow(event.input?.command)) watcher.merging();
+    watcher.merging(mergeTargets(event.input?.command));
   });
   return watcher;
 }

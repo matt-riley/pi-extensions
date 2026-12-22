@@ -18,13 +18,15 @@ export function createSettleState() {
  * problems, so they stay in `/preflight`. A symbol no test names counts only when
  * other files call it, and only in a repository that has tests to name it.
  */
-export function settleFindings(result, state, { hasTests, skipDebug = false }) {
+export function settleFindings(result, state, { hasTests, alreadySaid = "" }) {
   const findings = [];
   const add = (key, file, text) => {
     if (state.edited.has(file) && !state.reported.has(key)) findings.push({ key, text });
   };
-  if (!skipDebug)
-    for (const { file, line, snippet } of result.debugMarkers)
+  // Whole `path:line` words, so `a.js:1` is not taken for `a.js:12`.
+  const listed = new Set(alreadySaid.split(/[\s,`]+/).map((word) => word.replace(/\.$/, "")));
+  for (const { file, line, snippet } of result.debugMarkers)
+    if (!listed.has(`${file}:${line}`))
       add(`debug:${file}:${snippet}`, file, `${file}:${line} leftover debug marker`);
   for (const { file, line, kind, snippet } of result.loweredBar)
     add(`bar:${file}:${kind}:${snippet}`, file, `${file}:${line} ${kind}`);

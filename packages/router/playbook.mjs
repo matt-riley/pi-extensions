@@ -61,17 +61,21 @@ const POINTS_BACK =
 const HOLD_BACK =
   /\?|\b(?:don't|do not|not yet|no changes|without (?:editing|changing)|read-only|instead|but|unless|report|explain|investigate)\b/;
 
+/** Lower case, straight apostrophes and single spaces, so phrases can be matched. */
+const plain = (prompt) =>
+  prompt
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+
 /**
  * Whether a short reply tells the agent to go and do what was just proposed. An
  * investigation playbook says "no edits", so it must not outlive this reply.
  * Anything with a question or a condition stays with the investigation.
  */
 export function approvesWork(prompt) {
-  const text = prompt
-    .toLowerCase()
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
+  const text = plain(prompt);
   if (text.length > 120 || HOLD_BACK.test(text)) return false;
   const reply = text.replace(/[.!]+$/, "").replace(/,? (?:please|mate|dude|thanks)$/, "");
   if (YES.test(reply)) return true;
@@ -84,9 +88,7 @@ export function approvesWork(prompt) {
 
 // Only complete, unambiguous directives. Suffixes may change the intent.
 export function localTaskType(prompt) {
-  const request = prompt
-    .toLowerCase()
-    .replace(/\s+/g, " ")
+  const request = plain(prompt)
     .replace(/[.!]+$/, "")
     .replace(/^(?:(?:ok|okay|yes|yeah|yep|sure),? )?(?:please |can you |could you )?/, "")
     .replace(/,? please$/, "");

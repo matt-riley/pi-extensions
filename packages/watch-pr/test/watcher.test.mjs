@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import piWatchPrExtension from "../index.ts";
-import { createPrWatcher, mergesNow, newsFrom, openedPr, wakeMessage } from "../watcher.mjs";
+import { createPrWatcher, mergeTargets, newsFrom, openedPr, wakeMessage } from "../watcher.mjs";
 
 const URL_7 = "https://github.com/o/r/pull/7";
 const pass = { name: "ci", status: "COMPLETED", conclusion: "SUCCESS" };
@@ -50,8 +50,16 @@ test("openedPr reads the URL only from a command that really opens a PR", () => 
   ])
     assert.equal(openedPr(command, out), null, command);
   assert.equal(openedPr("gh pr create", `see ${URL_7} for more`), null);
-  assert.equal(mergesNow("gh pr merge 7 --squash"), true);
-  assert.equal(mergesNow("gh pr merge 7 --auto --squash"), false);
+});
+
+test("mergeTargets names the PR a merge is for", () => {
+  assert.deepEqual(mergeTargets("gh pr merge 7 --squash"), ["7"]);
+  assert.deepEqual(mergeTargets("gh pr merge --squash -t 9 '#7'"), ["7"]);
+  assert.deepEqual(mergeTargets(`gh pr merge ${URL_7}`), [URL_7]);
+  assert.deepEqual(mergeTargets("gh pr merge --squash"), [null]);
+  assert.deepEqual(mergeTargets("gh pr merge my-branch"), [null]);
+  assert.deepEqual(mergeTargets("gh pr merge 7 --auto --squash"), []);
+  assert.deepEqual(mergeTargets("gh pr view 7"), []);
 });
 
 test("news is what has not been seen, and comment text is never in it", () => {
@@ -181,7 +189,7 @@ test("what the agent read or did itself is not news", async () => {
   r.watcher.saw(r.snap);
   await r.watcher.poll();
   assert.equal(r.wakes.length, 0);
-  r.watcher.merging();
+  r.watcher.merging(["7"]);
   r.snap = snapshot({ state: "MERGED" });
   await r.watcher.poll();
   assert.equal(r.wakes.length, 0);
@@ -191,7 +199,7 @@ test("what the agent read or did itself is not news", async () => {
 test("a merge that did not go through does not silence a later one", async () => {
   const r = rig();
   r.watcher.opened(URL_7);
-  r.watcher.merging();
+  r.watcher.merging([null]);
   await r.watcher.poll();
   r.snap = snapshot({ state: "MERGED" });
   await r.watcher.poll();
@@ -264,4 +272,32 @@ test("only an interactive, top-level session watches", (t) => {
   delete process.env.PI_PR_WATCH;
   process.env.PI_SUBAGENT_CHILD = "1";
   assert.equal(load(true).length, 0);
+});
+
+test("merging one PR does not silence another", async () => {
+  const r = rig();
+  r.watcher.opened(URL_7);
+  r.watcher.merging(["8"]);
+  r.snap = snapshot({ state: "MERGED" });
+  await r.watcher.poll();
+  assert.equal(r.wakes.length, 1);
+});
+
+test("a ready PR the agent has read is not announced", async () => {
+  const r = rig();
+  r.watcher.opened(URL_7);
+  r.watcher.saw(r.snap);
+  await r.watcher.poll();
+  assert.deepEqual(r.notes, []);
+});
+
+test("news on a quiet PR brings back fast polling", async () => {
+  const r = rig();
+  r.watcher.opened(URL_7);
+  r.time = 3 * 60 * 60 * 1000;
+  r.snap = snapshot({}, [thread("a")]);
+  await r.watcher.poll();
+  r.time += 60_000;
+  await r.watcher.poll();
+  assert.equal(r.fetches, 2);
 });

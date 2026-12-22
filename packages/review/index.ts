@@ -178,11 +178,11 @@ function installSettleCheck(pi: ExtensionAPI) {
         }),
       ]);
       if (!checked?.result || ctx?.signal?.aborted) return;
-      // Done-gate runs first and lists the same debug tags when it speaks.
-      const skipDebug = entries.some((entry) => entry?.customType === "done-gate");
+      // Done-gate runs first and may have listed some of the same debug tags.
+      const said = entries.filter((entry) => entry?.customType === "done-gate");
       const findings = settleFindings(checked.result, state, {
         hasTests: checked.hasTests,
-        skipDebug,
+        alreadySaid: said.map((entry) => String(entry?.content ?? "")).join("\n"),
       });
       if (findings.length === 0) return;
       state.spoke = true;

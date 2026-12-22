@@ -54,9 +54,25 @@ export function openedPr(command, output) {
   return lines.map((line) => line.trim()).findLast((line) => PR_URL.test(line)) ?? null;
 }
 
-/** `gh pr merge` that merges now. With `--auto` GitHub merges later, which is news. */
-export function mergesNow(command) {
-  return ghPrCalls(command).some(({ verb, args }) => verb === "merge" && !args.includes("--auto"));
+/** `gh pr merge` options whose next word is a value, not the PR. */
+const MERGE_VALUE = new Set(
+  "-A --author-email -b --body -F --body-file --match-head-commit -t --subject -R --repo".split(
+    " ",
+  ),
+);
+
+/**
+ * The PR each `gh pr merge` merges now: its number or URL, or null when the command
+ * leaves it to the branch. With `--auto` GitHub merges later, which is news.
+ */
+export function mergeTargets(command) {
+  return ghPrCalls(command)
+    .filter(({ verb, args }) => verb === "merge" && !args.includes("--auto"))
+    .map(({ args }) => {
+      const at = args.findIndex((arg, i) => !arg.startsWith("-") && !MERGE_VALUE.has(args[i - 1]));
+      const target = (args[at] ?? "").replace(/^#/, "");
+      return /^\d+$/.test(target) || PR_URL.test(target) ? target : null;
+    });
 }
 
 /** What `save` stored, read back from the session's entries. */
@@ -245,7 +261,8 @@ export function createPrWatcher({
           notify(`Stopped watching ${watch.url}: nothing new for three days.`);
         } else if (now() >= watch.nextAt) {
           const done = await check(watch, epoch);
-          if (done && idle > ACTIVE_MS) watch.nextAt = now() + SLOW_POLL_MS;
+          // News found by the check has just made the PR active again.
+          if (done && now() - watch.activeAt > ACTIVE_MS) watch.nextAt = now() + SLOW_POLL_MS;
         }
       }
     } finally {
@@ -265,13 +282,16 @@ export function createPrWatcher({
       if (!watch) return;
       const news = newsFrom(snap, { seen: watch.seen, failurePolls: FAILURE_PATIENCE });
       if (news.closed) return drop(watch);
-      if (!news.keys.length) return;
-      remember(watch, news.keys);
+      const keys = news.ready ? [...news.keys, `ready:${snap.pr.headRefOid}`] : news.keys;
+      if (keys.every((key) => watch.seen.has(key))) return;
+      remember(watch, keys);
       persist(watch, true);
     },
     /** The agent ran `gh pr merge`, so the merge that follows is its own doing. */
-    merging() {
-      for (const watch of watches.values()) watch.merging = true;
+    merging(targets) {
+      for (const watch of watches.values())
+        if (targets.some((t) => t === null || t === watch.url || t === watch.url.split("/").pop()))
+          watch.merging = true;
     },
     /** Pick up the watches a restarted or resumed session left open. */
     restore(records) {
