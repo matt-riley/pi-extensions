@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { agentDir } from "./config.mjs";
-import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import {
   STUCK_BASELINE_MAX_GOOD_TURNS,
   STUCK_BASELINE_MIN_GOOD_TURNS,
@@ -114,18 +114,18 @@ function median(values) {
   return Math.round((sorted[mid - 1] + sorted[mid]) / 2);
 }
 
-function stuckBaselineEnabled(env = process.env) {
-  return !flagOff(env?.PI_ROUTER_STUCK_BASELINE);
+function stuckBaselineEnabled(env = process.env, ctx = undefined) {
+  return loadPackageSettings("router", { env, ctx }).stuckBaseline;
 }
 
 /**
  * Pure snapshot from recorded good-turn lengths and env. Used by isStuckTurn and /route preview.
  */
-export function stuckBaselineSnapshot(lengths, env = process.env) {
+export function stuckBaselineSnapshot(lengths, env = process.env, ctx = undefined) {
   const goodTurns = (lengths ?? []).filter((n) => Number.isFinite(n) && n >= 0);
   const goodTurnCount = goodTurns.length;
   const medianToolCalls = goodTurnCount ? median(goodTurns) : 0;
-  const enabled = stuckBaselineEnabled(env);
+  const enabled = stuckBaselineEnabled(env, ctx);
   const adaptive = enabled && goodTurnCount >= STUCK_BASELINE_MIN_GOOD_TURNS;
   const toolCallThreshold = adaptive
     ? Math.max(STUCK_MIN_FAILURES, Math.ceil(STUCK_LENGTH_MULTIPLIER * medianToolCalls))
@@ -139,15 +139,15 @@ export function stuckBaselineSnapshot(lengths, env = process.env) {
   };
 }
 
-export function stuckBaselineForRepo(file, repoKey, env = process.env) {
+export function stuckBaselineForRepo(file, repoKey, env = process.env, ctx = undefined) {
   const store = readBaselineStore(file);
   const key = formatRepoKey(repoKey);
   const lengths = store.repos[key] ?? [];
-  return stuckBaselineSnapshot(lengths, env);
+  return stuckBaselineSnapshot(lengths, env, ctx);
 }
 
-export function recordCompletedTurnBaseline({ file, cwd, messages, env = process.env }) {
-  if (!stuckBaselineEnabled(env)) return;
+export function recordCompletedTurnBaseline({ file, cwd, messages, env = process.env, ctx }) {
+  if (!stuckBaselineEnabled(env, ctx)) return;
   const repoKey = gitRepoKey(cwd, env);
   const turns = turnsFromMessages(messages, WINDOW + 50);
   const completed = turns[turns.length - 1];

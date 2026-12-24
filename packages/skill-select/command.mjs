@@ -8,7 +8,7 @@ export function installSkillSearch(pi, { discover = discoverSkills, env = proces
     handler: async (args, ctx) => {
       const query = args.trim();
       const skills = await discover({
-        roots: resolveRoots({ cwd: ctx.cwd ?? process.cwd(), home: homedir(), env }),
+        roots: resolveRoots({ cwd: ctx.cwd ?? process.cwd(), home: homedir(), env, ctx }),
       });
       const matches = rankSkills(skills, query);
       if (

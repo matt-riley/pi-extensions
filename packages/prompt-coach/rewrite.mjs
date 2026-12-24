@@ -15,7 +15,7 @@
 // file never sees, reads or copies a credential for that path. An API key in
 // the environment still works as an override and, when set, wins.
 
-import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { messageText } from "../../shared/message-text.mjs";
 import { gatherProjectContext } from "./context.mjs";
 import { READ_TOOLS, runReadTool } from "./readtools.mjs";
@@ -60,8 +60,9 @@ const NO_AUTH_FOR = {
  * the first wanted model that Pi has a login for. Throws a plain message when
  * nothing is usable.
  */
-export async function resolveSource(env = process.env, modelRegistry) {
-  const wanted = String(env.PI_PROMPT_COACH_PROVIDER ?? "")
+export async function resolveSource(env = process.env, modelRegistry, options = {}) {
+  const settings = loadPackageSettings("promptCoach", { ...options, env });
+  const wanted = String(env.PI_PROMPT_COACH_PROVIDER ?? settings.provider ?? "")
     .trim()
     .toLowerCase();
   if (wanted && !PROVIDERS[wanted]) {
@@ -76,8 +77,8 @@ export async function resolveSource(env = process.env, modelRegistry) {
       kind: "env",
       name: keyed,
       apiKey: env[provider.keyVar],
-      baseUrl: env.PI_PROMPT_COACH_BASE_URL || provider.baseUrl,
-      model: env.PI_PROMPT_COACH_MODEL || provider.model,
+      baseUrl: settings.baseUrl || provider.baseUrl,
+      model: settings.model || provider.model,
       tokenParam: provider.tokenParam,
       extra: provider.extra,
     };
@@ -86,7 +87,7 @@ export async function resolveSource(env = process.env, modelRegistry) {
   const available = await Promise.resolve(modelRegistry?.getAvailable?.());
   const list = Array.isArray(available) ? available : [];
   for (const name of names) {
-    const id = env.PI_PROMPT_COACH_MODEL || PROVIDERS[name].model;
+    const id = settings.model || PROVIDERS[name].model;
     for (const providerId of PI_PROVIDERS[name]) {
       const picked = list.find((entry) => entry?.provider === providerId && entry?.id === id);
       if (picked) return { kind: "pi", name: providerId, model: picked };
@@ -309,12 +310,15 @@ export async function rewriteWithModel({
   probe,
   cwd,
   env = process.env,
+  ctx,
+  projectTrusted,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   fetchImpl = globalThis.fetch,
   modelRegistry,
 } = {}) {
-  const source = await resolveSource(env, modelRegistry);
-  const useTools = Boolean(cwd) && !flagOff(env.PI_PROMPT_COACH_READ_FILES);
+  const source = await resolveSource(env, modelRegistry, { cwd, ctx, projectTrusted });
+  const useTools =
+    Boolean(cwd) && loadPackageSettings("promptCoach", { env, cwd, ctx, projectTrusted }).readFiles;
   const signal = AbortSignal.timeout(timeoutMs);
   // Only when the probe names nothing but the repository: read its key files first.
   const projectContext = useTools && identityOnly(probe) ? await gatherProjectContext(cwd) : null;

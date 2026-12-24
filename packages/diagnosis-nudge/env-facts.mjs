@@ -9,7 +9,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { messageText } from "../../shared/message-text.mjs";
 
 export const ENV_FACTS_ENV = "PI_DIAGNOSIS_ENV_FACTS";
@@ -21,8 +21,8 @@ const PATH_KEYS = new Set(["path", "file_path", "filePath", "target", "filename"
 
 /** @typedef {{ version: number, facts: object[], retiredKeys: string[] }} Ledger */
 
-export function envFactsEnabled(env = process.env) {
-  return !flagOff(env?.[ENV_FACTS_ENV]);
+export function envFactsEnabled(env = process.env, ctx = undefined) {
+  return loadPackageSettings("diagnosisNudge", { env, ctx }).envFacts;
 }
 
 /** @returns {string|null} Distinct session identity for ledger confirmations, or null if unknown. */
@@ -401,31 +401,34 @@ export function createEnvFactsRuntime({
   env = process.env,
   fs = defaultFs,
 }) {
+  let currentCtx;
   let session = createEnvFactsSession();
   let ledger = emptyLedger();
   let ledgerFile = "";
 
-  async function refreshLedger(cwd, _ctx) {
-    if (!envFactsEnabled(env)) return;
+  async function refreshLedger(cwd, ctx) {
+    if (!envFactsEnabled(env, ctx)) return;
     const { root } = await findRepoRoot(cwd, exec);
     ledgerFile = ledgerPath(getAgentDir(), root);
     ledger = await loadLedger(ledgerFile, fs);
   }
 
   return {
-    enabled() {
-      return envFactsEnabled(env);
+    enabled(ctx = currentCtx) {
+      return envFactsEnabled(env, ctx);
     },
     async onSessionStart(ctx) {
+      currentCtx = ctx;
       session = createEnvFactsSession();
       await refreshLedger(ctx?.cwd ?? process.cwd(), ctx);
     },
     onToolCall(event) {
-      if (!envFactsEnabled(env)) return;
+      if (!envFactsEnabled(env, currentCtx)) return;
       collectEditedPaths(session, event);
     },
     async onToolResult(event, ctx) {
-      if (!envFactsEnabled(env)) return null;
+      currentCtx = ctx ?? currentCtx;
+      if (!envFactsEnabled(env, currentCtx)) return null;
       const output = messageText(event?.content);
       const exitCode = event?.result?.structuredContent?.exit_code;
       const wrapped = {

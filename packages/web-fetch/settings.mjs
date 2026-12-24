@@ -12,6 +12,7 @@
 import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { isProjectTrusted, resolvePackageSettings } from "../../shared/package-settings.mjs";
 
 export const FORMATS = ["markdown", "html", "text", "json", "raw"];
 
@@ -122,18 +123,56 @@ export function userSettingsPath(env = process.env) {
   return path.join(agentDir, "settings.json");
 }
 
+function extensionSettingsOverrides({
+  cwd,
+  projectTrusted,
+  env,
+  extensionsUserPath,
+  extensionsProjectPath,
+}) {
+  try {
+    const resolved = resolvePackageSettings("webFetch", {
+      cwd,
+      projectTrusted,
+      env,
+      userPath: extensionsUserPath,
+      projectPath: extensionsProjectPath,
+    });
+    const overrides = {};
+    for (const [key, source] of Object.entries(resolved.sources)) {
+      if (source !== "default") overrides[key] = resolved.values[key];
+    }
+    return overrides;
+  } catch {
+    // Missing or unreadable pi-extensions.json must not break web_fetch; strict
+    // validation is still enforced directly by loadPackageSettings.
+    return {};
+  }
+}
+
 export async function loadSettings({
   cwd,
   globalPath,
   projectPath,
+  extensionsUserPath,
+  extensionsProjectPath,
   projectTrusted = false,
   piSettings,
   env = process.env,
 } = {}) {
+  const extOverrides = extensionSettingsOverrides({
+    cwd,
+    projectTrusted,
+    env,
+    extensionsUserPath,
+    extensionsProjectPath,
+  });
+
   if (piSettings && typeof piSettings === "object") {
     return {
       ...DEFAULT_SETTINGS,
       ...sanitizeSettings(piSettings),
+      ...extOverrides,
     };
   }
 
@@ -149,32 +188,23 @@ export async function loadSettings({
     ...DEFAULT_SETTINGS,
     ...sanitizeSettings(globalRaw),
     ...sanitizeSettings(projectRaw),
+    ...extOverrides,
   };
 }
 
-// Trust is only ever granted by a ctx that answers true: a missing or throwing
-// isProjectTrusted() means the project file stays ignored.
-function ctxTrusted(ctx) {
-  if (typeof ctx?.isProjectTrusted !== "function") return false;
-  try {
-    return ctx.isProjectTrusted() === true;
-  } catch {
-    return false;
-  }
-}
-
-// Prefer Pi's trust-aware merge; otherwise honour ctx.isProjectTrusted() and
-// fail closed when that API is missing (older Pi, tests, or a bare execute).
+// Prefer Pi's trust-aware merge for legacy settings.json, layered under
+// pi-extensions.json (which always honours ctx.isProjectTrusted()).
 export async function resolveSettings(pi, ctx, paths = {}) {
+  const trusted = isProjectTrusted(ctx);
   if (typeof pi?.getSettings === "function") {
     try {
       const piSettings = pi.getSettings();
       if (piSettings && typeof piSettings === "object") {
-        return loadSettings({ ...paths, piSettings });
+        return loadSettings({ cwd: ctx?.cwd, projectTrusted: trusted, ...paths, piSettings });
       }
     } catch {
       // Fall through: trust is still taken from ctx, not assumed.
     }
   }
-  return loadSettings({ cwd: ctx?.cwd, projectTrusted: ctxTrusted(ctx), ...paths });
+  return loadSettings({ cwd: ctx?.cwd, projectTrusted: trusted, ...paths });
 }

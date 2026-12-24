@@ -13,6 +13,7 @@
 
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { join } from "node:path";
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -88,9 +89,8 @@ function anySignal(signals: Array<AbortSignal | undefined>) {
   return live.length === 0 ? undefined : AbortSignal.any(live);
 }
 
-function snapshotDir(env = process.env) {
-  const override =
-    typeof env?.PI_SAFE_COMPACT_DIR === "string" ? env.PI_SAFE_COMPACT_DIR.trim() : "";
+function snapshotDir(env = process.env, ctx?: ExtensionContext) {
+  const override = loadPackageSettings("safeCompact", { env, ctx }).dir ?? "";
   return override || join(homedir(), SNAPSHOT_DIR);
 }
 
@@ -193,7 +193,7 @@ export default function safeCompact(pi: ExtensionAPI, options: { ask?: Ask } = {
    */
   const snapshot = (ctx: ExtensionContext, fallbackEntries?: unknown[]): Snapshot | null => {
     try {
-      const dir = snapshotDir();
+      const dir = snapshotDir(process.env, ctx);
       const branch = ctx.sessionManager?.getBranch?.();
       const source = Array.isArray(branch) && branch.length > 0 ? branch : (fallbackEntries ?? []);
       if (source.length === 0) return null;

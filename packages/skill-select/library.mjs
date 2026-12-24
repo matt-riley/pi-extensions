@@ -7,6 +7,7 @@
 
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { fileURLToPath } from "node:url";
 
 export const DEFAULT_LIMIT = 5;
@@ -161,11 +162,10 @@ export function resolveRoots({
   cwd = process.cwd(),
   home = process.env.HOME ?? "",
   env = process.env,
+  ctx,
+  projectTrusted,
 } = {}) {
-  const configured = String(env?.PI_SKILL_LIBRARY ?? "")
-    .split(/[,:]/)
-    .map((entry) => entry.trim())
-    .filter(Boolean);
+  const configured = loadPackageSettings("skillSelect", { env, cwd, ctx, projectTrusted }).library;
   const candidates = [
     ...configured,
     home ? join(home, ".pi", "agent", "skill-library") : "",

@@ -5,43 +5,27 @@
 // is safe-compact's moment check, moved to shared/jev-moment.mjs unchanged.
 // Plain .mjs so node --test covers it without a TS loader.
 
-import { positiveInteger, positiveNumber } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { judgeMoment } from "../../shared/jev-moment.mjs";
 import { askSystemOne } from "../../shared/systemone.mjs";
 
-const BREAKPOINT_ENV = "PI_QUALITY_BREAKPOINT";
-const THRESHOLD_ENV = "PI_QUALITY_BREAKPOINT_THRESHOLD";
-const COOLDOWN_ENV = "PI_QUALITY_BREAKPOINT_COOLDOWN";
-
-/**
- * Untuned placeholder. 0.5 is the cutoff safe-compact already uses for the
- * `completed` answer of the same moment check; set it later from the
- * jev-decision log (feature "quality-breakpoint"), as the guardrail thresholds
- * were set with scripts/judge-thresholds.mjs.
- */
-const DEFAULT_BREAKPOINT_THRESHOLD = 0.5;
-
 /** safe-compact's own cutoff: mid_flight or debugging at or above this is not settled. */
 const BUSY_BELOW = 0.4;
-
-/** Finished user turns to wait after a suggestion before another can be made. A guess, not a measurement. */
-const DEFAULT_BREAKPOINT_COOLDOWN = 3;
 
 const RECENT_MESSAGES = 8;
 const FEATURE = "quality-breakpoint";
 const EDIT_TOOLS = new Set(["edit", "write"]);
 
-/** Opt-in: only "1" turns it on. Unset, blank or anything else is off. */
-export function breakpointEnabled(env = process.env) {
-  return String(env?.[BREAKPOINT_ENV] ?? "").trim() === "1";
+/** Opt-in: enable via quality.breakpoint in pi-extensions.json (or deprecated PI_QUALITY_BREAKPOINT). */
+export function breakpointEnabled(env = process.env, ctx = undefined) {
+  return loadPackageSettings("quality", { env, ctx }).breakpoint;
 }
 
-function breakpointSettings(env = process.env) {
-  const threshold = positiveNumber(env?.[THRESHOLD_ENV], DEFAULT_BREAKPOINT_THRESHOLD);
+function breakpointSettings(env = process.env, ctx = undefined) {
+  const settings = loadPackageSettings("quality", { env, ctx });
   return {
-    // A probability above 1 can never be passed, so it is junk, not a setting.
-    threshold: threshold <= 1 ? threshold : DEFAULT_BREAKPOINT_THRESHOLD,
-    cooldown: positiveInteger(env?.[COOLDOWN_ENV], DEFAULT_BREAKPOINT_COOLDOWN),
+    threshold: settings.breakpointThreshold,
+    cooldown: settings.breakpointCooldown,
   };
 }
 
@@ -140,10 +124,10 @@ export const SUGGESTION_TEXT = [
  */
 export async function evaluateBreakpoint(
   state,
-  { messages, snapshot = async () => null, ask, signal, env = process.env } = {},
+  { messages, snapshot = async () => null, ask, signal, env = process.env, ctx } = {},
 ) {
   try {
-    if (!breakpointEnabled(env)) return { suggest: false, reason: "off" };
+    if (!breakpointEnabled(env, ctx)) return { suggest: false, reason: "off" };
     if (state.judgedInput) return { suggest: false, reason: "already-judged" };
     // An errored run may be retried by Pi inside the same user input; leave the
     // turn open so the retry's agent_end is the one judged.
@@ -151,7 +135,7 @@ export async function evaluateBreakpoint(
     state.judgedInput = true;
     state.turn += 1;
     if (runOutcome(messages) === "aborted") return { suggest: false, reason: "run-failed" };
-    const { threshold, cooldown } = breakpointSettings(env);
+    const { threshold, cooldown } = breakpointSettings(env, ctx);
     if (inCooldown(state, cooldown)) return { suggest: false, reason: "cooldown" };
     if (!(await codeChanged(state, snapshot))) return { suggest: false, reason: "no-code-change" };
 

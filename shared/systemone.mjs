@@ -15,6 +15,7 @@ import {
   TUNED_MODEL,
   warnModelDrift,
 } from "./jev-ledger.mjs";
+import { loadPackageSettings } from "./package-settings.mjs";
 import { redactSecrets } from "./redact.mjs";
 import {
   DEFAULT_MODEL,
@@ -109,7 +110,8 @@ export async function askSystemOne({
     literals: [],
   };
   try {
-    const config = resolveConfig(env);
+    const effectiveCtx = ctx ?? store?.ctx;
+    const config = resolveConfig(env, { ctx: effectiveCtx });
     const requestedModel = typeof model === "string" && model.trim() ? model.trim() : config.model;
     bag.requestedModel = requestedModel;
     const registry = (ctx ?? store?.ctx)?.modelRegistry;
@@ -134,7 +136,7 @@ export async function askSystemOne({
       privacyCount = 0,
     } = redactSecrets(state, {
       literals,
-      maskEmails: env?.PI_MASK_EMAILS === "1",
+      maskEmails: loadPackageSettings("typesafe", { env, ctx: effectiveCtx }).maskEmails,
     });
     bag.redactions = redactions;
     bag.privacyRedactions = privacyCount;

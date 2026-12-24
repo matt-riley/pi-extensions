@@ -15,12 +15,12 @@
 // result, it takes its own deadline, and every failure of it is simply no
 // classification.
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { findRepoRoot } from "../../shared/inventory.mjs";
 import { installCheckpoint } from "./checkpoint.mjs";
 import { agentDirForEnv, createEnvFactsRuntime } from "./env-facts.mjs";
-import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { messageText } from "../../shared/message-text.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { resolveApiKey } from "../../shared/systemone-config.mjs";
@@ -34,11 +34,9 @@ import {
   triageText,
 } from "./triage.mjs";
 
-const TRIAGE_ENV = "PI_DIAGNOSIS_TRIAGE";
-
 /** Off means off: anything but a yes leaves the deterministic nudge alone. */
-function triageEnabled(env = process.env) {
-  if (flagOff(env?.[TRIAGE_ENV])) {
+function triageEnabled(env = process.env, ctx?: ExtensionContext) {
+  if (!loadPackageSettings("diagnosisNudge", { env, ctx }).triage) {
     return false;
   }
   try {
@@ -97,7 +95,7 @@ export default function piDiagnosisNudgeExtension(pi: ExtensionAPI) {
     }
 
     let original: string | undefined;
-    if (isError && triageEnabled() && !isTriageEcho(state, event)) {
+    if (isError && triageEnabled(process.env, ctx) && !isTriageEcho(state, event)) {
       const output = messageText(event?.content);
       const key = memoKeyFor({ toolName: event?.toolName, output });
       if (shouldTriage(state, key)) {

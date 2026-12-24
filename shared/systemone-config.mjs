@@ -5,7 +5,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { positiveInteger } from "./env-flag.mjs";
+import { loadPackageSettings } from "./package-settings.mjs";
+import { sessionStore } from "./systemone-session.mjs";
 
 const DEFAULT_BASE_URL = "https://api.typesafe.ai/v1";
 
@@ -99,14 +100,22 @@ export function resolveApiKey(env = process.env) {
   return primaryKey || loreKey || apiKeySources(env).key;
 }
 
-/** Resolve runtime configuration from the environment. */
-export function resolveConfig(env = process.env) {
-  const model = typeof env?.TYPESAFE_MODEL === "string" ? env.TYPESAFE_MODEL.trim() : "";
+/** Resolve runtime configuration from pi-extensions.json with deprecated env overrides. */
+export function resolveConfig(env = process.env, options = {}) {
+  const rawEnvBaseUrl =
+    typeof env?.TYPESAFE_BASE_URL === "string" ? env.TYPESAFE_BASE_URL.trim() : "";
+  if (rawEnvBaseUrl) {
+    // Keep exact legacy TYPESAFE_BASE_URL error messages when set via env.
+    normalizeBaseUrl(rawEnvBaseUrl);
+  }
+  const ctx = options.ctx ?? sessionStore()?.ctx;
+  const settings = loadPackageSettings("typesafe", { ...options, env, ctx });
+  const baseUrl = normalizeBaseUrl(rawEnvBaseUrl || settings.baseUrl);
   return {
     apiKey: resolveApiKey(env),
-    baseUrl: normalizeBaseUrl(env?.TYPESAFE_BASE_URL),
-    model: model || DEFAULT_MODEL,
-    timeoutMs: positiveInteger(env?.TYPESAFE_TIMEOUT_MS, DEFAULT_TIMEOUT_MS),
+    baseUrl,
+    model: settings.model || DEFAULT_MODEL,
+    timeoutMs: settings.timeoutMs || DEFAULT_TIMEOUT_MS,
   };
 }
 
@@ -121,5 +130,6 @@ export function missingKeyError(env) {
 /** An explicit base URL (proxy, smoke fixture). Unset keeps the catalog host. */
 export function configuredBaseUrl(env, config) {
   const raw = typeof env?.TYPESAFE_BASE_URL === "string" ? env.TYPESAFE_BASE_URL.trim() : "";
-  return raw ? config.baseUrl : null;
+  if (raw) return config.baseUrl;
+  return config?.baseUrl && config.baseUrl !== DEFAULT_BASE_URL ? config.baseUrl : null;
 }

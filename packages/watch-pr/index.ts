@@ -14,7 +14,7 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { flagOff, positiveNumber } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { messageText } from "../../shared/message-text.mjs";
 import { isLoopActive, isReadOnlyMode } from "../../shared/mode-flags.mjs";
 import { OPEN_READ } from "../../shared/tool-annotations.mjs";
@@ -57,36 +57,44 @@ function ghReader(pi: ExtensionAPI, cwd: string) {
 
 function installWatcher(pi: ExtensionAPI) {
   // A child's PR is its parent's to follow, and a child does not outlive its task.
-  if (process.env.PI_SUBAGENT_CHILD === "1" || flagOff(process.env.PI_PR_WATCH)) return null;
+  if (process.env.PI_SUBAGENT_CHILD === "1") return null;
   let session: ExtensionContext | undefined;
-  const watcher = createPrWatcher({
-    intervalMs: positiveNumber(process.env.PI_PR_WATCH_SECONDS, WATCH_SECONDS) * 1000,
-    fetch: (url: string) => fetchSnapshot(ghReader(pi, session?.cwd ?? process.cwd()), url),
-    // Busy, planning or looping: leave it for a later poll rather than queue it.
-    free: () => session?.isIdle?.() === true && !isReadOnlyMode() && !isLoopActive(),
-    wake: (content: string) =>
-      pi.sendMessage(
-        { customType: WATCH_ENTRY, content, display: true },
-        { deliverAs: "followUp", triggerTurn: true },
-      ),
-    notify: (text: string) => session?.ui?.notify?.(text, "info"),
-    status: (text: string | undefined) => session?.ui?.setStatus?.(WATCH_ENTRY, text),
-    save: (record: unknown) => pi.appendEntry?.(WATCH_ENTRY, record),
-  });
+  const buildWatcher = (seconds: number) =>
+    createPrWatcher({
+      intervalMs: seconds * 1000,
+      fetch: (url: string) => fetchSnapshot(ghReader(pi, session?.cwd ?? process.cwd()), url),
+      // Busy, planning or looping: leave it for a later poll rather than queue it.
+      free: () => session?.isIdle?.() === true && !isReadOnlyMode() && !isLoopActive(),
+      wake: (content: string) =>
+        pi.sendMessage(
+          { customType: WATCH_ENTRY, content, display: true },
+          { deliverAs: "followUp", triggerTurn: true },
+        ),
+      notify: (text: string) => session?.ui?.notify?.(text, "info"),
+      status: (text: string | undefined) => session?.ui?.setStatus?.(WATCH_ENTRY, text),
+      save: (record: unknown) => pi.appendEntry?.(WATCH_ENTRY, record),
+    });
+
+  const initial = loadPackageSettings("watchPr");
+  let watcher: ReturnType<typeof createPrWatcher> | null = initial.enabled
+    ? buildWatcher(initial.seconds ?? WATCH_SECONDS)
+    : null;
 
   pi.on("session_start", (_event, ctx) => {
-    watcher.stop();
+    watcher?.stop();
+    const watchSettings = loadPackageSettings("watchPr", { env: process.env, ctx });
+    watcher = watchSettings.enabled ? buildWatcher(watchSettings.seconds ?? WATCH_SECONDS) : null;
     // A one-shot `pi -p` run ends when it settles; there is nobody to wake.
     session = ctx?.hasUI ? ctx : undefined;
-    if (!session) return;
+    if (!session || !watcher) return;
     watcher.restore(savedRecords(ctx.sessionManager?.getBranch?.() ?? [], WATCH_ENTRY));
   });
   pi.on("session_shutdown", () => {
-    watcher.stop();
+    watcher?.stop();
     session = undefined;
   });
   pi.on("tool_result", (event) => {
-    if (!session || event?.toolName !== "bash" || event.isError) return;
+    if (!session || !watcher || event?.toolName !== "bash" || event.isError) return;
     const url = openedPr(event.input?.command, messageText(event.content));
     if (url) watcher.opened(url);
     watcher.merging(mergeTargets(event.input?.command));

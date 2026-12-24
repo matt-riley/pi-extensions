@@ -4,6 +4,7 @@
 // is active until configured via PI_BUDGET_MAX_* or /budget.
 
 import { positiveInteger, positiveNumber } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 
 export const CHOICE_BUMP = "Continue (+50% cap)";
 export const CHOICE_BYPASS = "Continue (disable cap for this run)";
@@ -29,16 +30,17 @@ function parseCostValue(raw) {
   return positiveNumber(stripDollar(raw), null);
 }
 
-function parseBudgetEnv(env = process.env) {
+function parseBudgetEnv(env = process.env, options = {}) {
+  const settings = loadPackageSettings("budget", { ...options, env });
   return {
-    maxTurns: positiveInteger(env?.PI_BUDGET_MAX_TURNS, null),
-    maxCost: parseCostValue(env?.PI_BUDGET_MAX_COST),
-    maxTokens: positiveInteger(env?.PI_BUDGET_MAX_TOKENS, null),
+    maxTurns: settings.maxTurns,
+    maxCost: settings.maxCost,
+    maxTokens: settings.maxTokens,
   };
 }
 
-export function createBudgetState(env = process.env) {
-  const caps = parseBudgetEnv(env);
+export function createBudgetState(env = process.env, options = {}) {
+  const caps = parseBudgetEnv(env, options);
   return {
     caps: { ...caps },
     runCaps: { ...caps },

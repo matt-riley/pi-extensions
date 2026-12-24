@@ -63,6 +63,7 @@ export default function piSkillSelectExtension(pi: ExtensionAPI) {
         cwd: ctx?.cwd ?? process.cwd(),
         home: homedir(),
         env: process.env,
+        ctx,
       });
       const skills = await discoverSkills({ roots });
       const query = String(params?.query ?? "");
@@ -70,6 +71,7 @@ export default function piSkillSelectExtension(pi: ExtensionAPI) {
         skills,
         query,
         limit: params?.limit ?? DEFAULT_LIMIT,
+        ctx,
         signal,
       });
       return {

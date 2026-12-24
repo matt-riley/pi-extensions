@@ -25,7 +25,7 @@ import path from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { isLoopActive, isReadOnlyMode } from "../../shared/mode-flags.mjs";
 import { repoRelativePath } from "../../shared/paths.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
@@ -126,7 +126,7 @@ async function executePreflight(
 /** Runs change_health by itself when a run that edited files is about to settle. */
 function installSettleCheck(pi: ExtensionAPI) {
   // Children answer to their parent, which gets their edits through the event below.
-  if (process.env.PI_SUBAGENT_CHILD === "1" || flagOff(process.env.PI_CHANGE_CHECK)) return;
+  if (process.env.PI_SUBAGENT_CHILD === "1") return;
   let state = createSettleState();
 
   // Git reports real paths, and a session can be opened through a symlink.
@@ -147,6 +147,7 @@ function installSettleCheck(pi: ExtensionAPI) {
   // The commit a run starts from is the base, so work committed during the run is
   // still checked and an earlier run's commits are not.
   pi.on("before_agent_start", async (_event, ctx) => {
+    if (!loadPackageSettings("review", { env: process.env, ctx }).changeCheck) return;
     const cwd = ctx?.cwd ?? process.cwd();
     const out = await git(pi, cwd, ["rev-parse", "--show-toplevel", "HEAD"]).catch(() => null);
     const [root, base] = out?.trim().split("\n") ?? [];
@@ -155,6 +156,7 @@ function installSettleCheck(pi: ExtensionAPI) {
   });
 
   pi.on("tool_result", async (event, ctx) => {
+    if (!loadPackageSettings("review", { env: process.env, ctx }).changeCheck) return;
     if (!["edit", "write"].includes(event?.toolName) || event.isError) return;
     await noteEdits(ctx?.cwd ?? process.cwd(), [event.input?.path ?? event.input?.file_path]);
   });
@@ -165,6 +167,7 @@ function installSettleCheck(pi: ExtensionAPI) {
   });
 
   pi.on("agent_before_settle", async (event, ctx) => {
+    if (!loadPackageSettings("review", { env: process.env, ctx }).changeCheck) return;
     const done = event?.outcome === undefined || event.outcome === "completed";
     if (!done || state.spoke || !state.root || !state.base || state.edited.size === 0) return;
     if (isLoopActive() || isReadOnlyMode()) return;

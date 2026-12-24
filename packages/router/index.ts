@@ -34,7 +34,7 @@ import type {
   ModelRouteRequest,
 } from "@earendil-works/pi-coding-agent";
 
-import { flagOff, positiveNumber } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { askSystemOne } from "../../shared/systemone.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import {
@@ -192,20 +192,26 @@ export default function piRouterExtension(
   // What the judgement is allowed to send: the prompt alone, or the last few
   // turns as well. Escalation also means the conversation is served by another
   // provider, which is a data-flow decision, not a routing detail.
-  const shareWindow =
-    String(process.env?.PI_ROUTER_SHARE ?? "window")
-      .trim()
-      .toLowerCase() !== "prompt";
-
-  const presentationEnabled = !flagOff(process.env?.PI_ROUTER_PRESENTATION);
-  const playbooksEnabled = !flagOff(process.env?.PI_ROUTER_PLAYBOOKS);
-
+  let shareWindow = true;
+  let presentationEnabled = true;
+  let playbooksEnabled = true;
   const config = {
-    enabled: !flagOff(process.env?.PI_ROUTER),
-    threshold: positiveNumber(process.env.PI_ROUTER_THRESHOLD, DIFFICULTY_THRESHOLD),
-    frontierThreshold: positiveNumber(process.env.PI_ROUTER_FRONTIER_THRESHOLD, FRONTIER_THRESHOLD),
-    timeoutMs: positiveNumber(process.env.PI_ROUTER_TIMEOUT_MS, DEFAULT_TIMEOUT_MS),
+    enabled: true,
+    threshold: DIFFICULTY_THRESHOLD,
+    frontierThreshold: FRONTIER_THRESHOLD,
+    timeoutMs: DEFAULT_TIMEOUT_MS,
   };
+  const applyRouterSettings = (ctx?: ExtensionContext) => {
+    const routerSettings = loadPackageSettings("router", { env: process.env, ctx });
+    shareWindow = routerSettings.share !== "prompt";
+    presentationEnabled = routerSettings.presentation;
+    playbooksEnabled = routerSettings.playbooks;
+    config.enabled = routerSettings.enabled;
+    config.threshold = routerSettings.threshold ?? DIFFICULTY_THRESHOLD;
+    config.frontierThreshold = routerSettings.frontierThreshold ?? FRONTIER_THRESHOLD;
+    config.timeoutMs = routerSettings.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  };
+  applyRouterSettings();
 
   // Counters are for /route status, not decisions; the authoritative routing
   // state lives on the session branch. A fork's counters are the process's,
@@ -241,7 +247,7 @@ export default function piRouterExtension(
 
   /** Baseline for stuck-turn detection in this cwd. */
   function stuckBaseline(ctx: ExtensionContext) {
-    return stuckBaselineForRepo(turnBaselinePath, gitRepoKey(ctx?.cwd), process.env);
+    return stuckBaselineForRepo(turnBaselinePath, gitRepoKey(ctx?.cwd), process.env, ctx);
   }
 
   const notify = (ctx: ExtensionContext, text: string, level = "info") => {
@@ -767,7 +773,7 @@ export default function piRouterExtension(
       const messages = Array.isArray(event?.messages)
         ? event.messages
         : (ctx?.sessionManager?.getBranch?.() ?? []);
-      recordCompletedTurnBaseline({ file: turnBaselinePath, cwd: ctx?.cwd, messages });
+      recordCompletedTurnBaseline({ file: turnBaselinePath, cwd: ctx?.cwd, messages, ctx });
     } catch {
       // Baseline learning must never disturb a session.
     }
@@ -779,6 +785,7 @@ export default function piRouterExtension(
   pi.on("turn_end", noteUsageCap);
 
   pi.on("session_start", (_event, ctx) => {
+    applyRouterSettings(ctx);
     for (const key of Object.keys(counters)) counters[key] = 0;
     last = null;
     lastState = null;

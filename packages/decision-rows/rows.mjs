@@ -12,6 +12,7 @@
 // escape that would repaint the terminal.
 
 import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { shortSha } from "../../shared/revision.mjs";
 import { VERDICT_ENTRY } from "../../shared/verdict.mjs";
 
@@ -315,8 +316,13 @@ const VALID_MODES = new Set(["changes", "all", "off"]);
  * to draw. `truncateToWidth` comes from the host's pi-tui, injected so this
  * module stays testable.
  */
-export function installDecisionRows(pi, { truncateToWidth } = {}, env = process.env) {
-  let mode = rowMode(env.PI_DECISION_ROWS);
+export function installDecisionRows(
+  pi,
+  { truncateToWidth, ctx: initialCtx } = {},
+  env = process.env,
+) {
+  let mode = loadPackageSettings("decisionRows", { env, ctx: initialCtx }).mode;
+  let userOverride = false;
   if (typeof pi?.registerEntryRenderer !== "function") return false;
   let registered = false;
   const ensureRenderers = () => {
@@ -334,6 +340,14 @@ export function installDecisionRows(pi, { truncateToWidth } = {}, env = process.
       });
     }
   };
+  if (typeof pi.on === "function") {
+    pi.on("session_start", (_event, ctx) => {
+      if (!userOverride) {
+        mode = loadPackageSettings("decisionRows", { env, ctx }).mode;
+        if (mode !== "off") ensureRenderers();
+      }
+    });
+  }
   if (typeof pi.registerCommand === "function") {
     pi.registerCommand("decisions", {
       description: "Toggle decision row visibility: /decisions [changes|all|off|status]",
@@ -346,6 +360,7 @@ export function installDecisionRows(pi, { truncateToWidth } = {}, env = process.
           return;
         }
         if (VALID_MODES.has(sub)) {
+          userOverride = true;
           mode = sub;
           if (mode !== "off") ensureRenderers();
           ctx?.ui?.notify?.(`decision-rows: mode set to ${mode}`, "info");

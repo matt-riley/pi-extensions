@@ -33,22 +33,23 @@ function installBreakpointSuggestion(pi: ExtensionAPI) {
 
   // A new user input is a new user turn; the tree as it stands is the baseline.
   pi.on("input", async (_event, ctx) => {
-    if (!breakpointEnabled()) return;
+    if (!breakpointEnabled(process.env, ctx)) return;
     await startUserTurn(breakpoint, () => revisionSnapshot(ctx?.cwd ?? process.cwd()));
   });
 
-  pi.on("tool_result", (event) => {
-    if (!breakpointEnabled()) return;
+  pi.on("tool_result", (event, ctx) => {
+    if (!breakpointEnabled(process.env, ctx)) return;
     noteToolResult(breakpoint, { toolName: event?.toolName, isError: event?.isError });
   });
 
   pi.on("agent_end", async (event, ctx) => {
-    if (!breakpointEnabled()) return;
+    if (!breakpointEnabled(process.env, ctx)) return;
     const cwd = ctx?.cwd ?? process.cwd();
     const result = await evaluateBreakpoint(breakpoint, {
       messages: event?.messages,
       snapshot: () => revisionSnapshot(cwd),
       signal: AbortSignal.timeout(BREAKPOINT_TIMEOUT_MS),
+      ctx,
     });
     if (!result.suggest) return;
     // A suggestion for the next user prompt: nextTurn never starts a turn.
