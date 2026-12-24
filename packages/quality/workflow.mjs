@@ -9,6 +9,7 @@ export function qualityPrompt(report) {
     "",
     "Fix substantiated code smells while preserving observable behavior and public APIs.",
     "Cover dead code and dependencies, duplication, excessive complexity/nesting, swallowed errors, unsafe type escapes, unjustified suppressions, weak tests, needless abstractions, stale or redundant comments and repository-specific smells.",
+    "List caches, retries, fallbacks, queues and duplicate paths, and for each report what breaks if it is deleted, judged from callers, tests and git history (`/why`). Report only; removal stays a separate, tested change. Ask rather than assume: a background job can be a feature. Simpler means easier to understand, not just shorter.",
     "Validate findings against actual callers and runtime conventions before acting; exported APIs, host-provided dependencies and generated code are not automatically dead.",
     "Use small behavior-tested changes, review the diff, and do not overwrite unrelated user edits.",
     "",

@@ -187,3 +187,30 @@ test("implementation review points at a run-proven check for findings that matte
     "When a finding matters enough to prove by a run, recommend `/interrogate` for it rather than asserting it harder.",
   ]);
 });
+
+test("simplify asks what breaks if a cache, retry, fallback or duplicate path is deleted", async () => {
+  const text = await prompt("simplify");
+  const overengineering = text.split("\n").find((line) => line.startsWith("| `overengineering` |"));
+  assert.ok(overengineering, "overengineering slice row");
+  for (const sentence of [
+    "List caches, retries, fallbacks, queues and duplicate paths in scope, and for each say what breaks if it is deleted, judged from callers, tests and git history (`/why`).",
+    "Report only; removal stays a separate, tested change.",
+    "Ask rather than assume: a background job can be a feature.",
+    "Simpler means easier to understand, not just shorter.",
+  ])
+    assert.ok(overengineering.includes(sentence), sentence);
+});
+
+test("simplify re-reads the result with fresh eyes before reporting", async () => {
+  const text = await prompt("simplify");
+  const finish =
+    "Before reporting, re-read the simplified code as someone seeing it for the first time and say whether the end-to-end flow is easier to follow, not just shorter.";
+  assert.ok(text.includes(finish), finish);
+  const testsAt = text.indexOf("Run the repository's required tests after applying fixes.");
+  const freshAt = text.indexOf(finish);
+  const reportAt = text.indexOf("Finish with a short plain-text list");
+  assert.ok(
+    testsAt >= 0 && freshAt > testsAt && reportAt > freshAt,
+    "fresh-eyes check sits after the tests and before the report",
+  );
+});
