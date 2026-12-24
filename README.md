@@ -92,6 +92,35 @@ from other working directories. Other applications' skill roots are searched
 only when explicitly included through `PI_SKILL_LIBRARY` or `--root`. Keep
 project-specific skills in that project's `.agents/skills/`.
 
+## Configuration
+
+Extension settings live in a separate JSON file rather than Pi's `settings.json`, with a generated JSON Schema checked in CI (`schemas/settings.schema.json`):
+
+- **User settings:** `<agent-dir>/pi-extensions.json` (usually `~/.pi/agent/pi-extensions.json`, honouring `PI_CODING_AGENT_DIR`).
+- **Project settings:** `<cwd>/.pi/pi-extensions.json`, read **only** when Pi marks the folder trusted (`ctx.isProjectTrusted()`). Untrusted and unknown-trust folders are ignored.
+- **Precedence:** defaults < user `pi-extensions.json` < trusted project `.pi/pi-extensions.json` < deprecated `PI_*` / `TYPESAFE_*` environment variables.
+- **Secrets stay out of JSON:** keep `TYPESAFE_API_KEY`, `LORE_TYPESAFE_API_KEY`, `OPENAI_API_KEY`, and `DEEPSEEK_API_KEY` in environment variables (or lore's existing key file).
+
+```json
+{
+  "$schema": "https://pi-extensions.mattriley.tools/schemas/settings.schema.json",
+  "footer": {
+    "meter": true
+  },
+  "quality": {
+    "breakpoint": true,
+    "breakpointThreshold": 0.5,
+    "breakpointCooldown": 3
+  },
+  "webFetch": {
+    "defaultFormat": "markdown",
+    "useGh": true
+  }
+}
+```
+
+Existing `PI_*` / `TYPESAFE_*` environment variables and `web-fetch`'s legacy keys in Pi's `settings.json` continue to work during migration. Regenerate the schema after changing `shared/package-settings.mjs` with `npm run schema:generate`.
+
 ## Extensions
 
 | Package | Use it for |

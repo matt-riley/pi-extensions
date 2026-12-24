@@ -25,7 +25,7 @@ import path from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { isLoopActive, isReadOnlyMode } from "../../shared/mode-flags.mjs";
 import { repoRelativePath } from "../../shared/paths.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
@@ -126,7 +126,7 @@ async function executePreflight(
 /** Runs change_health by itself when a run that edited files is about to settle. */
 function installSettleCheck(pi: ExtensionAPI) {
   // Children answer to their parent, which gets their edits through the event below.
-  if (process.env.PI_SUBAGENT_CHILD === "1" || flagOff(process.env.PI_CHANGE_CHECK)) return;
+  if (process.env.PI_SUBAGENT_CHILD === "1" || !loadPackageSettings("review").changeCheck) return;
   let state = createSettleState();
 
   // Git reports real paths, and a session can be opened through a symlink.

@@ -15,6 +15,7 @@ import {
   TUNED_MODEL,
   warnModelDrift,
 } from "./jev-ledger.mjs";
+import { loadPackageSettings } from "./package-settings.mjs";
 import { redactSecrets } from "./redact.mjs";
 import {
   DEFAULT_MODEL,
@@ -134,7 +135,7 @@ export async function askSystemOne({
       privacyCount = 0,
     } = redactSecrets(state, {
       literals,
-      maskEmails: env?.PI_MASK_EMAILS === "1",
+      maskEmails: loadPackageSettings("typesafe", { env }).maskEmails,
     });
     bag.redactions = redactions;
     bag.privacyRedactions = privacyCount;

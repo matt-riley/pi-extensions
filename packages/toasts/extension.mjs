@@ -1,5 +1,5 @@
 // Top-right toast overlay: reroute extension ctx.ui.notify in TUI mode only.
-import { positiveNumber } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import {
   createToastHistory,
   createToastQueue,
@@ -14,17 +14,17 @@ const MIN_HEIGHT = 8;
 
 /** @param {Record<string, string | undefined>} env */
 export function readToastSettings(env = process.env) {
-  const num = (key, fallback) => positiveNumber(env[key], fallback);
+  const s = loadPackageSettings("toasts", { env });
   return {
-    capture: env.PI_TOAST_CAPTURE !== "0",
-    width: num("PI_TOAST_WIDTH", 44),
-    maxVisible: Math.max(1, Math.floor(num("PI_TOAST_MAX_VISIBLE", 3))),
-    maxChars: Math.max(1, Math.floor(num("PI_TOAST_MAX_CHARS", 140))),
-    historyLimit: Math.max(1, Math.floor(num("PI_TOAST_HISTORY", 20))),
+    capture: s.capture,
+    width: s.width,
+    maxVisible: s.maxVisible,
+    maxChars: s.maxChars,
+    historyLimit: s.historyLimit,
     timeout: {
-      info: num("PI_TOAST_TIMEOUT_INFO", 4000),
-      warning: num("PI_TOAST_TIMEOUT_WARNING", 6000),
-      error: num("PI_TOAST_TIMEOUT_ERROR", 8000),
+      info: s.timeoutInfo,
+      warning: s.timeoutWarning,
+      error: s.timeoutError,
     },
   };
 }

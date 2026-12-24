@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { agentDir } from "./config.mjs";
-import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import {
   STUCK_BASELINE_MAX_GOOD_TURNS,
   STUCK_BASELINE_MIN_GOOD_TURNS,
@@ -115,7 +115,7 @@ function median(values) {
 }
 
 function stuckBaselineEnabled(env = process.env) {
-  return !flagOff(env?.PI_ROUTER_STUCK_BASELINE);
+  return loadPackageSettings("router", { env }).stuckBaseline;
 }
 
 /**

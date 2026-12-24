@@ -54,8 +54,8 @@ test("off by default: no Jev call and no suggestion", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("only PI_QUALITY_BREAKPOINT=1 turns it on", async () => {
-  for (const value of ["0", "off", "true", "yes", ""]) {
+test("PI_QUALITY_BREAKPOINT uses the standardized opt-in parser (1/true/on/yes)", async () => {
+  for (const value of ["0", "off", "false", "no", "maybe", ""]) {
     const state = createBreakpointState();
     const snapshot = trees("a", "b");
     await startUserTurn(state, snapshot);
@@ -67,6 +67,19 @@ test("only PI_QUALITY_BREAKPOINT=1 turns it on", async () => {
       env: { PI_QUALITY_BREAKPOINT: value },
     });
     assert.equal(calls.length, 0, value);
+  }
+  for (const value of ["1", "true", "on", "yes"]) {
+    const state = createBreakpointState();
+    const snapshot = trees("a", "b");
+    await startUserTurn(state, snapshot);
+    const { ask, calls } = jev();
+    await evaluateBreakpoint(state, {
+      messages: done,
+      snapshot,
+      ask,
+      env: { PI_QUALITY_BREAKPOINT: value },
+    });
+    assert.equal(calls.length, 1, value);
   }
 });
 

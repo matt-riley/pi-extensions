@@ -34,7 +34,7 @@ import type {
   ModelRouteRequest,
 } from "@earendil-works/pi-coding-agent";
 
-import { flagOff, positiveNumber } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { askSystemOne } from "../../shared/systemone.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import {
@@ -192,19 +192,16 @@ export default function piRouterExtension(
   // What the judgement is allowed to send: the prompt alone, or the last few
   // turns as well. Escalation also means the conversation is served by another
   // provider, which is a data-flow decision, not a routing detail.
-  const shareWindow =
-    String(process.env?.PI_ROUTER_SHARE ?? "window")
-      .trim()
-      .toLowerCase() !== "prompt";
-
-  const presentationEnabled = !flagOff(process.env?.PI_ROUTER_PRESENTATION);
-  const playbooksEnabled = !flagOff(process.env?.PI_ROUTER_PLAYBOOKS);
+  const routerSettings = loadPackageSettings("router");
+  const shareWindow = routerSettings.share !== "prompt";
+  const presentationEnabled = routerSettings.presentation;
+  const playbooksEnabled = routerSettings.playbooks;
 
   const config = {
-    enabled: !flagOff(process.env?.PI_ROUTER),
-    threshold: positiveNumber(process.env.PI_ROUTER_THRESHOLD, DIFFICULTY_THRESHOLD),
-    frontierThreshold: positiveNumber(process.env.PI_ROUTER_FRONTIER_THRESHOLD, FRONTIER_THRESHOLD),
-    timeoutMs: positiveNumber(process.env.PI_ROUTER_TIMEOUT_MS, DEFAULT_TIMEOUT_MS),
+    enabled: routerSettings.enabled,
+    threshold: routerSettings.threshold ?? DIFFICULTY_THRESHOLD,
+    frontierThreshold: routerSettings.frontierThreshold ?? FRONTIER_THRESHOLD,
+    timeoutMs: routerSettings.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   };
 
   // Counters are for /route status, not decisions; the authoritative routing

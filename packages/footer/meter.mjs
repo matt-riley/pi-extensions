@@ -7,19 +7,15 @@
 // cached prefix is unchanged and no second user turn is added. The payload is
 // per request and never saved, so only the latest line is present.
 
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { summarizeUsage } from "./usage.mjs";
 import { fmtCost, fmtTokens } from "./workspace.mjs";
 
-const ON = new Set(["1", "true", "on", "yes"]);
 const METER_PREFIX = "[meter] ";
 
-/** Off by default: only an explicit yes turns the model-visible meter on. */
-function meterEnabled(env = process.env) {
-  return ON.has(
-    String(env?.PI_FOOTER_METER ?? "")
-      .trim()
-      .toLowerCase(),
-  );
+/** Off by default: enable via footer.meter in pi-extensions.json (or deprecated PI_FOOTER_METER). */
+function meterEnabled(env = process.env, ctx = undefined) {
+  return loadPackageSettings("footer", { env, ctx }).meter;
 }
 
 const finite = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -184,7 +180,7 @@ function placeMeterInPayload(payload, api, line) {
 
 export function installMeter(pi, { env = process.env, now = Date.now } = {}) {
   pi.on("before_provider_request", (event, ctx) => {
-    if (!meterEnabled(env)) return undefined;
+    if (!meterEnabled(env, ctx)) return undefined;
     try {
       const manager = ctx?.sessionManager;
       const line = meterLine({

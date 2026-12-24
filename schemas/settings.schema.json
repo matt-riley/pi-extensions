@@ -1,0 +1,548 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pi-extensions.mattriley.tools/schemas/settings.schema.json",
+  "title": "pi-extensions settings",
+  "description": "User (<agent-dir>/pi-extensions.json) and trusted project (<cwd>/.pi/pi-extensions.json) configuration for matt-riley/pi-extensions. Keep API keys in environment variables.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema URL for editor validation and autocomplete.",
+      "default": "https://pi-extensions.mattriley.tools/schemas/settings.schema.json"
+    },
+    "budget": {
+      "type": "object",
+      "description": "Proactive turn, token, and USD cost guardrails.",
+      "additionalProperties": false,
+      "properties": {
+        "maxTurns": {
+          "description": "Maximum turns per run before pausing for confirmation (null disables).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "default": null
+        },
+        "maxCost": {
+          "description": "Maximum USD cost per run before pausing for confirmation (null disables).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "default": null
+        },
+        "maxTokens": {
+          "description": "Maximum tokens per run before pausing for confirmation (null disables).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "default": null
+        }
+      }
+    },
+    "decisionRows": {
+      "type": "object",
+      "description": "Compact transcript rows for extension decisions.",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "description": "Transcript row verbosity: changes, all, or off.",
+          "type": "string",
+          "enum": [
+            "changes",
+            "all",
+            "off"
+          ],
+          "default": "changes"
+        }
+      }
+    },
+    "deslop": {
+      "type": "object",
+      "description": "Machine-writing pattern detector and TypeSafe verifier.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Enable deslop checks on edited prose.",
+          "type": "boolean",
+          "default": true
+        },
+        "verify": {
+          "description": "Send pattern findings to TypeSafe for verification.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "diagnosisNudge": {
+      "type": "object",
+      "description": "Failure triage and environment-fact learning.",
+      "additionalProperties": false,
+      "properties": {
+        "triage": {
+          "description": "Classify tool failures with TypeSafe Jev.",
+          "type": "boolean",
+          "default": true
+        },
+        "envFacts": {
+          "description": "Learn recurring environment facts across sessions.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "emphasis": {
+      "type": "object",
+      "description": "Transcript emphasis rendering, claim pills, and reply-style guidance.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Enable transcript emphasis drawing and guidance.",
+          "type": "boolean",
+          "default": true
+        },
+        "guidance": {
+          "description": "Add the reply-style guidance section to the system prompt.",
+          "type": "boolean",
+          "default": true
+        },
+        "evidence": {
+          "description": "Match claim pills against done-gate evidence.",
+          "type": "boolean",
+          "default": true
+        },
+        "paths": {
+          "description": "Check mentioned file paths on disk.",
+          "type": "boolean",
+          "default": true
+        },
+        "color": {
+          "description": "Theme colour token used for emphasised bold spans.",
+          "type": "string",
+          "default": "mdLink"
+        },
+        "roundCaps": {
+          "description": "Draw rounded pill caps in the terminal.",
+          "type": "boolean",
+          "default": true
+        },
+        "pillIcons": {
+          "description": "Draw icons inside emphasis pills.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "footer": {
+      "type": "object",
+      "description": "Status footer, usage inspector, and optional model-visible meter.",
+      "additionalProperties": false,
+      "properties": {
+        "meter": {
+          "description": "Include the model-visible cost and context meter in provider requests.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "guardrail": {
+      "type": "object",
+      "description": "Tool-call approval gate, dependency sentinel, and sensitive-result masking.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Enable guardrail checks.",
+          "type": "boolean",
+          "default": true
+        },
+        "deps": {
+          "description": "Confirm dependency manifest edits.",
+          "type": "boolean",
+          "default": true
+        },
+        "mask": {
+          "description": "Mask sensitive values in tool results.",
+          "type": "boolean",
+          "default": true
+        },
+        "timeoutMs": {
+          "description": "Guardrail judge timeout in milliseconds.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 4000
+        }
+      }
+    },
+    "promptCoach": {
+      "type": "object",
+      "description": "Prompt rewriting and intent checks.",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "description": "Force a specific provider (openai or deepseek) instead of auto-selecting.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "openai",
+            "deepseek",
+            null
+          ],
+          "default": null
+        },
+        "baseUrl": {
+          "description": "Override the provider base URL (http or https).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri",
+          "default": null
+        },
+        "model": {
+          "description": "Override the rewrite model ID.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "timeoutMs": {
+          "description": "Rewrite request deadline in milliseconds.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 60000
+        },
+        "intentThreshold": {
+          "description": "Intent-classifier confidence threshold (0 to 1).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.7
+        },
+        "intentTimeoutMs": {
+          "description": "Intent check deadline in milliseconds.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2500
+        },
+        "readFiles": {
+          "description": "Allow prompt-coach to read repository files for context.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "description": "Code quality checks and optional breakpoint suggestions.",
+      "additionalProperties": false,
+      "properties": {
+        "breakpoint": {
+          "description": "Suggest /simplify when a turn looks like a good refactoring breakpoint.",
+          "type": "boolean",
+          "default": false
+        },
+        "breakpointThreshold": {
+          "description": "Minimum probability (0 < x <= 1) to trigger a breakpoint suggestion.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
+        "breakpointCooldown": {
+          "description": "Minimum user turns between breakpoint suggestions.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 3
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "description": "Diff review tools and automatic change-check settle hook.",
+      "additionalProperties": false,
+      "properties": {
+        "changeCheck": {
+          "description": "Enable the automatic change-check hook after edits settle.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "router": {
+      "type": "object",
+      "description": "Difficulty-based model routing and stuck-turn baseline tracking.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Enable the virtual router model.",
+          "type": "boolean",
+          "default": true
+        },
+        "share": {
+          "description": "Context shared with the difficulty judge: window or prompt.",
+          "type": "string",
+          "enum": [
+            "window",
+            "prompt"
+          ],
+          "default": "window"
+        },
+        "presentation": {
+          "description": "Show routing status and annotations.",
+          "type": "boolean",
+          "default": true
+        },
+        "playbooks": {
+          "description": "Enable router playbook guidance.",
+          "type": "boolean",
+          "default": true
+        },
+        "threshold": {
+          "description": "Difficulty rating at or above which requests escalate to the mid tier.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1.5
+        },
+        "frontierThreshold": {
+          "description": "Difficulty rating at or above which requests escalate to the frontier tier.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.5
+        },
+        "timeoutMs": {
+          "description": "Difficulty judge deadline in milliseconds.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 4000
+        },
+        "stuckBaseline": {
+          "description": "Record per-repo completed turn baselines for stuck detection.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "safeCompact": {
+      "type": "object",
+      "description": "Handoff snapshot persistence before compaction.",
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "description": "Override directory for safe-compact handoff snapshots.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "skillSelect": {
+      "type": "object",
+      "description": "Skill discovery roots and TypeSafe tie-breaking.",
+      "additionalProperties": false,
+      "properties": {
+        "library": {
+          "description": "Additional skill library root directories (searched before default roots).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "tiebreak": {
+          "description": "Use TypeSafe Jev to break close skill-ranking ties.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "toasts": {
+      "type": "object",
+      "description": "Overlay toast notifications.",
+      "additionalProperties": false,
+      "properties": {
+        "capture": {
+          "description": "Capture ctx.ui.notify calls into the toast overlay.",
+          "type": "boolean",
+          "default": true
+        },
+        "width": {
+          "description": "Toast overlay width in columns.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 44
+        },
+        "maxVisible": {
+          "description": "Maximum number of toasts shown at once.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 3
+        },
+        "maxChars": {
+          "description": "Maximum characters per toast message.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 140
+        },
+        "historyLimit": {
+          "description": "Maximum entries retained in toast history.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 20
+        },
+        "timeoutInfo": {
+          "description": "Auto-dismiss timeout for info toasts in milliseconds.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 4000
+        },
+        "timeoutWarning": {
+          "description": "Auto-dismiss timeout for warning toasts in milliseconds.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 6000
+        },
+        "timeoutError": {
+          "description": "Auto-dismiss timeout for error toasts in milliseconds.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 8000
+        }
+      }
+    },
+    "typesafe": {
+      "type": "object",
+      "description": "TypeSafe System One client settings (keep TYPESAFE_API_KEY in the environment).",
+      "additionalProperties": false,
+      "properties": {
+        "baseUrl": {
+          "description": "TypeSafe API base URL (http or https).",
+          "type": "string",
+          "format": "uri",
+          "default": "https://api.typesafe.ai/v1"
+        },
+        "model": {
+          "description": "Default TypeSafe Jev model.",
+          "type": "string",
+          "default": "jev-1.16.0"
+        },
+        "timeoutMs": {
+          "description": "Default TypeSafe request timeout in milliseconds.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 30000
+        },
+        "injectionWarnings": {
+          "description": "Screen untrusted tool results for prompt injection.",
+          "type": "boolean",
+          "default": true
+        },
+        "maskEmails": {
+          "description": "Mask email addresses before sending state to TypeSafe.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "watchPr": {
+      "type": "object",
+      "description": "Automatic pull-request watcher.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Watch PRs opened during the session and wake the agent on updates.",
+          "type": "boolean",
+          "default": true
+        },
+        "seconds": {
+          "description": "Polling interval in seconds.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 60
+        }
+      }
+    },
+    "webFetch": {
+      "type": "object",
+      "description": "Browser-grade web fetching, extraction, and web search defaults.",
+      "additionalProperties": false,
+      "properties": {
+        "defaultFormat": {
+          "description": "Default output format for web_fetch.",
+          "type": "string",
+          "enum": [
+            "markdown",
+            "html",
+            "text",
+            "json",
+            "raw"
+          ],
+          "default": "markdown"
+        },
+        "defaultMaxChars": {
+          "description": "Default character budget for fetched content.",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 1000000,
+          "default": 60000
+        },
+        "defaultTimeoutMs": {
+          "description": "Default fetch timeout in milliseconds.",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 120000,
+          "default": 15000
+        },
+        "batchConcurrency": {
+          "description": "Maximum parallel fetches in batch_web_fetch.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 4
+        },
+        "userAgent": {
+          "description": "Custom User-Agent header (empty uses the built-in browser UA).",
+          "type": "string",
+          "default": ""
+        },
+        "extraHeaders": {
+          "description": "Additional HTTP request headers sent with fetches.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "followAlternates": {
+          "description": "Follow <link rel=alternate> feeds when HTML extracts thin.",
+          "type": "boolean",
+          "default": true
+        },
+        "includeImages": {
+          "description": "Include image links in markdown output.",
+          "type": "boolean",
+          "default": false
+        },
+        "useGh": {
+          "description": "Prefer the gh CLI for GitHub URLs when available.",
+          "type": "boolean",
+          "default": true
+        },
+        "searxngUrl": {
+          "description": "Optional SearXNG instance URL for web_search (empty uses DuckDuckGo).",
+          "type": "string",
+          "default": ""
+        }
+      }
+    }
+  }
+}

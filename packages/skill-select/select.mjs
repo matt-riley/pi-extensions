@@ -5,7 +5,8 @@
 // says so when no skill fits. Strictly fail-open: disabled, keyless, a provider
 // error or an unusable answer all leave the lexical order untouched.
 
-import { flagOff, positiveInteger } from "../../shared/env-flag.mjs";
+import { positiveInteger } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { askSystemOne } from "../../shared/systemone.mjs";
 import { resolveApiKey } from "../../shared/systemone-config.mjs";
 import { DEFAULT_LIMIT, rankSkills } from "./library.mjs";
@@ -25,7 +26,7 @@ export function tiebreakEnabled(env = process.env) {
   if (!resolveApiKey(env)) {
     return false;
   }
-  return !flagOff(env?.[TIEBREAK_ENV]);
+  return loadPackageSettings("skillSelect", { env }).tiebreak;
 }
 
 /** A usable override only; a blank or junk value must not fall back to 30s. */

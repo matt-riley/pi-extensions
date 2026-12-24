@@ -9,7 +9,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { messageText } from "../../shared/message-text.mjs";
 
 export const ENV_FACTS_ENV = "PI_DIAGNOSIS_ENV_FACTS";
@@ -21,8 +21,8 @@ const PATH_KEYS = new Set(["path", "file_path", "filePath", "target", "filename"
 
 /** @typedef {{ version: number, facts: object[], retiredKeys: string[] }} Ledger */
 
-export function envFactsEnabled(env = process.env) {
-  return !flagOff(env?.[ENV_FACTS_ENV]);
+export function envFactsEnabled(env = process.env, ctx = undefined) {
+  return loadPackageSettings("diagnosisNudge", { env, ctx }).envFacts;
 }
 
 /** @returns {string|null} Distinct session identity for ledger confirmations, or null if unknown. */

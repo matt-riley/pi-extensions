@@ -12,6 +12,7 @@
 // escape that would repaint the terminal.
 
 import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { shortSha } from "../../shared/revision.mjs";
 import { VERDICT_ENTRY } from "../../shared/verdict.mjs";
 
@@ -316,7 +317,7 @@ const VALID_MODES = new Set(["changes", "all", "off"]);
  * module stays testable.
  */
 export function installDecisionRows(pi, { truncateToWidth } = {}, env = process.env) {
-  let mode = rowMode(env.PI_DECISION_ROWS);
+  let mode = loadPackageSettings("decisionRows", { env }).mode;
   if (typeof pi?.registerEntryRenderer !== "function") return false;
   let registered = false;
   const ensureRenderers = () => {

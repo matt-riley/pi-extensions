@@ -19,18 +19,13 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { createPalette, decorate, replyGuidance } from "./emphasis.mjs";
 import { createStaleLookup, replyMarks } from "./marks.mjs";
 
-/** `PI_EMPHASIS=0` turns drawing and guidance off. */
-const ENABLED_ENV = "PI_EMPHASIS";
-/** `PI_EMPHASIS_GUIDANCE=0` keeps the drawing and adds no prompt section. */
-const GUIDANCE_ENV = "PI_EMPHASIS_GUIDANCE";
-/** `PI_EMPHASIS_EVIDENCE=0` draws claim pills as written, whatever done-gate saw. */
-const EVIDENCE_ENV = "PI_EMPHASIS_EVIDENCE";
-/** `PI_EMPHASIS_PATHS=0` checks no paths. */
-const PATHS_ENV = "PI_EMPHASIS_PATHS";
+function emphasisSettings(ctx?: ExtensionContext) {
+  return loadPackageSettings("emphasis", { env: process.env, ctx });
+}
 const SECTION = "reply_style";
 /** Surfaces drawn. pi before 1.5.1 ignores the option and offers only user, assistant and thinking. */
 const SURFACES = ["assistant", "custom", "summary"];
@@ -43,9 +38,9 @@ export default function piEmphasisExtension(pi: ExtensionAPI) {
   let guidanceOverride: boolean | undefined;
   const stale = createStaleLookup();
 
-  const isEnabled = () => enabledOverride ?? !flagOff(process.env[ENABLED_ENV]);
-  const isGuidanceEnabled = () =>
-    isEnabled() && (guidanceOverride ?? !flagOff(process.env[GUIDANCE_ENV]));
+  const isEnabled = (ctx?: ExtensionContext) => enabledOverride ?? emphasisSettings(ctx).enabled;
+  const isGuidanceEnabled = (ctx?: ExtensionContext) =>
+    isEnabled(ctx) && (guidanceOverride ?? emphasisSettings(ctx).guidance);
 
   pi.on("session_start", async (_event, ctx) => {
     ui = ctx.mode === "tui" ? ctx.ui : undefined;
@@ -89,8 +84,7 @@ export default function piEmphasisExtension(pi: ExtensionAPI) {
         const arg = parts[1];
         if (arg === "on") guidanceOverride = true;
         else if (arg === "off") guidanceOverride = false;
-        else if (!arg)
-          guidanceOverride = !(guidanceOverride ?? !flagOff(process.env[GUIDANCE_ENV]));
+        else if (!arg) guidanceOverride = !(guidanceOverride ?? emphasisSettings(ctx).guidance);
         else {
           ctx.ui?.notify?.("Usage: /emphasis [on|off|guidance [on|off]|status]", "warning");
           return;
@@ -116,9 +110,9 @@ export default function piEmphasisExtension(pi: ExtensionAPI) {
         built = {
           theme,
           palette: createPalette(theme, {
-            boldColor: process.env.PI_EMPHASIS_COLOR || "mdLink",
-            roundCaps: !flagOff(process.env.PI_EMPHASIS_ROUND_CAPS),
-            icons: !flagOff(process.env.PI_EMPHASIS_PILL_ICONS),
+            boldColor: emphasisSettings().color || "mdLink",
+            roundCaps: emphasisSettings().roundCaps,
+            icons: emphasisSettings().pillIcons,
           }),
         };
       }
@@ -128,8 +122,8 @@ export default function piEmphasisExtension(pi: ExtensionAPI) {
           ? replyMarks(markdown, context, {
               cwd,
               stale,
-              evidence: !flagOff(process.env[EVIDENCE_ENV]),
-              paths: !flagOff(process.env[PATHS_ENV]),
+              evidence: emphasisSettings().evidence,
+              paths: emphasisSettings().paths,
             })
           : {};
       return decorate(markdown, built.palette, marks);

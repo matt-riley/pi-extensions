@@ -13,6 +13,7 @@
 
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { join } from "node:path";
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -89,8 +90,7 @@ function anySignal(signals: Array<AbortSignal | undefined>) {
 }
 
 function snapshotDir(env = process.env) {
-  const override =
-    typeof env?.PI_SAFE_COMPACT_DIR === "string" ? env.PI_SAFE_COMPACT_DIR.trim() : "";
+  const override = loadPackageSettings("safeCompact", { env }).dir ?? "";
   return override || join(homedir(), SNAPSHOT_DIR);
 }
 

@@ -15,17 +15,16 @@
 // flagged text said. Prose files inside the session cwd only. It never blocks
 // a tool call and never edits a file itself.
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { reviewBranch } from "./codeslop.mjs";
 import { createDeslopState, observeEdit, resetDeslopState } from "./deslop.mjs";
 
-/** `PI_DESLOP=0` turns the extension off. */
-const DESLOP_ENV = "PI_DESLOP";
-/** `PI_DESLOP_VERIFY=0` keeps the pattern check and sends nothing to TypeSafe. */
-const VERIFY_ENV = "PI_DESLOP_VERIFY";
+function deslopSettings(ctx?: ExtensionContext) {
+  return loadPackageSettings("deslop", { env: process.env, ctx });
+}
 
 export default function piDeslopExtension(pi: ExtensionAPI) {
   // Before any `on`: Jev's token usage has to land on the tool result it rode on.
@@ -36,7 +35,7 @@ export default function piDeslopExtension(pi: ExtensionAPI) {
     description:
       "Rewrite existing prose plainly: /deslop <file-or-directory>. Review a branch's code and any lowered bar: /deslop code [base]",
     handler: async (args, ctx) => {
-      if (flagOff(process.env[DESLOP_ENV])) {
+      if (!deslopSettings(ctx).enabled) {
         ctx.ui?.notify?.("deslop is disabled (PI_DESLOP).", "info");
         return;
       }
@@ -86,7 +85,8 @@ export default function piDeslopExtension(pi: ExtensionAPI) {
   });
 
   pi.on("tool_result", async (event, ctx) => {
-    if (flagOff(process.env[DESLOP_ENV])) return;
+    const settings = deslopSettings(ctx);
+    if (!settings.enabled) return;
     const note = await observeEdit(
       state,
       {
@@ -95,7 +95,7 @@ export default function piDeslopExtension(pi: ExtensionAPI) {
         isError: event?.isError,
         cwd: ctx?.cwd,
       },
-      { verify: !flagOff(process.env[VERIFY_ENV]) },
+      { verify: settings.verify },
     );
     if (!note || !Array.isArray(event?.content)) return;
     return { content: [...event.content, { type: "text", text: note }] };

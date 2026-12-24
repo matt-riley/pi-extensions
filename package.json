@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "check": "node scripts/check-conventions.mjs && npm run lint:comments && tsc --noEmit && oxlint --deny-warnings --report-unused-disable-directives . && oxfmt --check . && knip && fallow dead-code && node --test 'packages/**/*.test.mjs' 'scripts/**/*.test.mjs' 'shared/**/*.test.mjs'",
+    "check": "node scripts/check-conventions.mjs && npm run schema:check && npm run lint:comments && tsc --noEmit && oxlint --deny-warnings --report-unused-disable-directives . && oxfmt --check . && knip && fallow dead-code && node --test 'packages/**/*.test.mjs' 'scripts/**/*.test.mjs' 'shared/**/*.test.mjs'",
     "lint": "npm run lint:comments && oxlint --deny-warnings --report-unused-disable-directives .",
     "lint:comments": "tsc --allowJs --checkJs --noEmit --strict --esModuleInterop --skipLibCheck --target es2022 --module nodenext scripts/comment-lint.mjs && node scripts/comment-lint.mjs",
     "lint:fix": "oxlint --fix .",
@@ -21,6 +21,8 @@
     "verify": "node scripts/verify-tools.mjs",
     "collisions": "node packages/skill-select/collisions.mjs",
     "conventions": "node scripts/check-conventions.mjs",
+    "schema:generate": "node scripts/generate-settings-schema.mjs",
+    "schema:check": "node scripts/generate-settings-schema.mjs --check",
     "smoke": "node scripts/smoke-pi.mjs"
   },
   "devDependencies": {

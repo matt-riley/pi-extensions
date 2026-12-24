@@ -28,7 +28,7 @@ import { readFileSync, statSync, realpathSync, lstatSync, readlinkSync } from "n
 import { isAbsolute, resolve, dirname, basename, join } from "node:path";
 
 import { OWNED_TOOL_NAMES } from "../../shared/tool-annotations.mjs";
-import { flagOff, positiveNumber } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { enqueueDialog } from "../../shared/dialog-queue.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { evaluateToolCall } from "./policy.mjs";
@@ -55,8 +55,12 @@ const APPROVE = "✅ Approve";
 const DENY = "⛔ Deny";
 const SUGGEST = "✏️ Suggest an alternative";
 
-function timeoutMs(env = process.env) {
-  return positiveNumber(env?.PI_GUARDRAIL_TIMEOUT_MS, DEFAULT_TIMEOUT_MS);
+function guardrailSettings(env = process.env, ctx?: ExtensionContext) {
+  return loadPackageSettings("guardrail", { env, ctx });
+}
+
+function timeoutMs(env = process.env, ctx?: ExtensionContext) {
+  return guardrailSettings(env, ctx).timeoutMs ?? DEFAULT_TIMEOUT_MS;
 }
 
 /** One-line rendering of what is about to run. */
@@ -104,7 +108,7 @@ function readScriptRefs(refs, cwd) {
  * judged against the file as it is now; an unreadable file counts as new.
  */
 function dependencyGate(toolName: string, input: any, cwd: string) {
-  if (flagOff(process.env?.PI_GUARDRAIL_DEPS)) return null;
+  if (!guardrailSettings().deps) return null;
   let before: string | undefined;
   const path = dependencyEditPath(toolName, input);
   if (path) {
@@ -155,7 +159,7 @@ export default function piGuardrailExtension(pi: ExtensionAPI) {
   // A switch replaces the runtime, which fires session_start again.
   pi.on("session_start", revoke);
   const state = {
-    enabled: !flagOff(process.env?.PI_GUARDRAIL),
+    enabled: guardrailSettings().enabled,
     judged: 0,
     confirmed: 0,
     blocked: 0,
@@ -405,7 +409,8 @@ export default function piGuardrailExtension(pi: ExtensionAPI) {
   // before every other tool_result consumer, so guardrail registers early in
   // the root manifest (a test pins the order).
   pi.on("tool_result", async (event) => {
-    if (flagOff(process.env?.PI_GUARDRAIL) || flagOff(process.env?.PI_GUARDRAIL_MASK)) {
+    const gs = guardrailSettings();
+    if (!gs.enabled || !gs.mask) {
       return undefined;
     }
     return maskToolResult(event);

@@ -1,6 +1,6 @@
 // Advisory only: silence never means safe. No blocking, rewriting payloads,
 // or treating a classifier verdict as authority to execute instructions.
-import { flagOff } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { excerpt } from "../../shared/spans.mjs";
 import { askSystemOne } from "../../shared/systemone.mjs";
 import { resolveApiKey } from "../../shared/systemone-config.mjs";
@@ -36,7 +36,7 @@ export function createInjectionScreen({
 } = {}) {
   const pendingParents = new Set();
   return async (event) => {
-    if (flagOff(env.PI_INJECTION_WARNINGS)) return undefined;
+    if (!loadPackageSettings("typesafe", { env }).injectionWarnings) return undefined;
     const flaggedChild = pendingParents.delete(event.toolCallId);
     if (flaggedChild) {
       if (event.parentToolCallId) pendingParents.add(event.parentToolCallId);

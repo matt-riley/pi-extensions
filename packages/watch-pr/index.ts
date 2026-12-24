@@ -14,7 +14,7 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { flagOff, positiveNumber } from "../../shared/env-flag.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { messageText } from "../../shared/message-text.mjs";
 import { isLoopActive, isReadOnlyMode } from "../../shared/mode-flags.mjs";
 import { OPEN_READ } from "../../shared/tool-annotations.mjs";
@@ -57,10 +57,11 @@ function ghReader(pi: ExtensionAPI, cwd: string) {
 
 function installWatcher(pi: ExtensionAPI) {
   // A child's PR is its parent's to follow, and a child does not outlive its task.
-  if (process.env.PI_SUBAGENT_CHILD === "1" || flagOff(process.env.PI_PR_WATCH)) return null;
+  const watchSettings = loadPackageSettings("watchPr");
+  if (process.env.PI_SUBAGENT_CHILD === "1" || !watchSettings.enabled) return null;
   let session: ExtensionContext | undefined;
   const watcher = createPrWatcher({
-    intervalMs: positiveNumber(process.env.PI_PR_WATCH_SECONDS, WATCH_SECONDS) * 1000,
+    intervalMs: (watchSettings.seconds ?? WATCH_SECONDS) * 1000,
     fetch: (url: string) => fetchSnapshot(ghReader(pi, session?.cwd ?? process.cwd()), url),
     // Busy, planning or looping: leave it for a later poll rather than queue it.
     free: () => session?.isIdle?.() === true && !isReadOnlyMode() && !isLoopActive(),

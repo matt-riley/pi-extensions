@@ -321,3 +321,41 @@ test("PI_CODING_AGENT_DIR expands a lone ~ and a Windows ~\\ prefix", () => {
     path.join(os.homedir(), "profiles\\work", "settings.json"),
   );
 });
+
+test("pi-extensions.json overrides legacy settings.json and honours project trust", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "web-fetch-ext-json-"));
+  try {
+    const legacyPaths = writeProjectLayout(dir, {
+      user: { webFetch: { defaultFormat: "text", defaultMaxChars: 2000 } },
+      project: { webFetch: { defaultFormat: "json" } },
+    });
+    const extensionsUserPath = path.join(dir, "user-pi-extensions.json");
+    const extensionsProjectPath = path.join(dir, ".pi", "pi-extensions.json");
+    writeFileSync(
+      extensionsUserPath,
+      JSON.stringify({ webFetch: { defaultFormat: "html", useGh: false } }),
+    );
+    writeFileSync(extensionsProjectPath, JSON.stringify({ webFetch: { defaultFormat: "raw" } }));
+
+    const untrusted = await loadSettings({
+      ...legacyPaths,
+      extensionsUserPath,
+      extensionsProjectPath,
+      projectTrusted: false,
+    });
+    assert.equal(untrusted.defaultFormat, "html"); // user pi-extensions.json beats legacy settings.json
+    assert.equal(untrusted.defaultMaxChars, 2000); // unset in pi-extensions.json falls back to legacy
+    assert.equal(untrusted.useGh, false);
+
+    const trusted = await loadSettings({
+      ...legacyPaths,
+      extensionsUserPath,
+      extensionsProjectPath,
+      projectTrusted: true,
+    });
+    assert.equal(trusted.defaultFormat, "raw"); // trusted project pi-extensions.json wins
+    assert.equal(trusted.useGh, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
