@@ -381,7 +381,6 @@ export default function (pi) {
       PI_CODING_AGENT_DIR: agentDir,
       PI_CODING_AGENT_SESSION_DIR: path.join(fixture, "sessions"),
       PI_OFFLINE: "1",
-      PI_TELEMETRY: "0",
       PI_PR_WATCH_SECONDS: "1",
       TYPESAFE_API_KEY: "fixture",
       TYPESAFE_BASE_URL: baseUrl,

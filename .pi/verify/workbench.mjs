@@ -174,7 +174,6 @@ try {
     "PI_CODING_AGENT_DIR=" + agent,
     "PI_CODING_AGENT_SESSION_DIR=" + path.join(fixture, "sessions"),
     "PI_OFFLINE=1",
-    "PI_TELEMETRY=0",
     "pi",
     "--offline",
     "--no-extensions",

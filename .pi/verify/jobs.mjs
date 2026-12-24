@@ -105,7 +105,7 @@ try {
     JSON.stringify({ quietStartup: true, retry: { enabled: false }, compaction: { enabled: false } }));
   tmux("new-session", "-d", "-s", "jobs", "-x", "100", "-y", "35", "-c", cwd,
     "/usr/bin/env", "-i", "PATH=" + process.env.PATH, "HOME=" + fixture,
-    "XDG_CONFIG_HOME=" + fixture, "TERM=xterm-256color", "PI_OFFLINE=1", "PI_TELEMETRY=0",
+    "XDG_CONFIG_HOME=" + fixture, "TERM=xterm-256color", "PI_OFFLINE=1",
     "PI_CODING_AGENT_DIR=" + agent, "PI_CODING_AGENT_SESSION_DIR=" + path.join(fixture, "sessions"),
     "pi", "--offline", "--no-extensions", "--no-mcp", "--no-context-files",
     "--no-skills", "--no-prompt-templates", "--no-themes", "--no-approve",

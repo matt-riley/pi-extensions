@@ -43,7 +43,7 @@ try {
     "--prompt-template", path.join(root, "prompts/workflow.md"),
   ], {
     cwd,
-    env: { PATH: process.env.PATH, HOME: fixture, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: "1", PI_TELEMETRY: "0" },
+    env: { PATH: process.env.PATH, HOME: fixture, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: "1" },
     stdio: ["pipe", "pipe", "pipe"],
   });
   child.stderr.on("data", (data) => { stderr += data; });
