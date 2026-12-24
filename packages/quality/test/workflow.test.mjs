@@ -20,3 +20,14 @@ test("requests repository-wide remediation and durable native linting, not just 
     assert.ok(prompt.includes(sentence), sentence);
   assert.ok(prompt.includes(JSON.stringify("/repo with spaces")));
 });
+
+test("asks what breaks if a cache, retry, fallback or duplicate path is deleted, and only reports", () => {
+  const prompt = qualityPrompt({ root: "/repo", checks: [] });
+  for (const sentence of [
+    "List caches, retries, fallbacks, queues and duplicate paths, and for each report what breaks if it is deleted, judged from callers, tests and git history (`/why`).",
+    "Report only; removal stays a separate, tested change.",
+    "Ask rather than assume: a background job can be a feature.",
+    "Simpler means easier to understand, not just shorter.",
+  ])
+    assert.ok(prompt.includes(sentence), sentence);
+});
