@@ -773,7 +773,7 @@ export default function piRouterExtension(
       const messages = Array.isArray(event?.messages)
         ? event.messages
         : (ctx?.sessionManager?.getBranch?.() ?? []);
-      recordCompletedTurnBaseline({ file: turnBaselinePath, cwd: ctx?.cwd, messages });
+      recordCompletedTurnBaseline({ file: turnBaselinePath, cwd: ctx?.cwd, messages, ctx });
     } catch {
       // Baseline learning must never disturb a session.
     }

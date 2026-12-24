@@ -154,6 +154,8 @@ export function installToasts(pi, piTui) {
 
   pi.on("session_start", (_event, ctx) => {
     teardown();
+    settings = readToastSettings(process.env, { ctx });
+    history = createToastHistory(settings.historyLimit);
     if (ctx.mode !== "tui") return;
 
     ctx.ui.setWidget(WIDGET_KEY, (t) => {

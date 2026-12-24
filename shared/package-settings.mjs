@@ -192,7 +192,7 @@ function readSettingsFile(filePath, sourceLabel) {
     throw settingsError(filePath, sourceLabel, "top-level value must be a JSON object");
   }
   for (const key of Object.keys(parsed)) {
-    if (key !== "$schema" && !(key in SETTINGS_SCHEMA)) {
+    if (key !== "$schema" && !Object.hasOwn(SETTINGS_SCHEMA, key)) {
       throw settingsError(
         key,
         sourceLabel,
@@ -204,13 +204,15 @@ function readSettingsFile(filePath, sourceLabel) {
 }
 
 function applySectionFromFile(section, sectionSpec, fileObj, sourceLabel, values, sources) {
-  if (!fileObj || !(section in fileObj)) return;
+  if (!fileObj || !Object.hasOwn(fileObj, section)) return;
   const rawSection = fileObj[section];
   if (!rawSection || typeof rawSection !== "object" || Array.isArray(rawSection)) {
     throw settingsError(section, sourceLabel, "section must be a JSON object");
   }
   for (const [key, rawValue] of Object.entries(rawSection)) {
-    const spec = sectionSpec.properties[key];
+    const spec = Object.hasOwn(sectionSpec.properties, key)
+      ? sectionSpec.properties[key]
+      : undefined;
     if (!spec) {
       throw settingsError(`${section}.${key}`, sourceLabel, `unknown setting key in ${section}`);
     }

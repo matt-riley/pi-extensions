@@ -245,6 +245,26 @@ describe("validation and fail-closed error reporting", () => {
     }
   });
 
+  it("rejects inherited Object.prototype keys like constructor at top level and inside a section", () => {
+    const dir = makeTempDir();
+    try {
+      const userPath = path.join(dir, "pi-extensions.json");
+      writeJson(userPath, { constructor: {} });
+      assert.throws(
+        () => loadPackageSettings("footer", { userPath, env: {} }),
+        (err) => /constructor/.test(err.message) && /user/i.test(err.message),
+      );
+
+      writeJson(userPath, { footer: { toString: true } });
+      assert.throws(
+        () => loadPackageSettings("footer", { userPath, env: {} }),
+        (err) => /footer\.toString/.test(err.message) && /user/i.test(err.message),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects unknown keys inside a package section", () => {
     const dir = makeTempDir();
     try {

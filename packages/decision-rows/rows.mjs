@@ -360,6 +360,7 @@ export function installDecisionRows(
           return;
         }
         if (VALID_MODES.has(sub)) {
+          userOverride = true;
           mode = sub;
           if (mode !== "off") ensureRenderers();
           ctx?.ui?.notify?.(`decision-rows: mode set to ${mode}`, "info");

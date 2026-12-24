@@ -223,7 +223,8 @@ export default function piGuardrailExtension(pi: ExtensionAPI) {
     // A new dependency is a human decision: it lifts an allow to a confirm, and
     // joins the reason and scopes of a call that already needed one. A refusal
     // stays a refusal.
-    const dependency = decision?.verdict === "block" ? null : dependencyGate(toolName, input, cwd);
+    const dependency =
+      decision?.verdict === "block" ? null : dependencyGate(toolName, input, cwd, ctx);
     if (dependency) {
       const confirming = decision?.verdict === "confirm";
       let reason = dependency.reason;

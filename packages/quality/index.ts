@@ -49,6 +49,7 @@ function installBreakpointSuggestion(pi: ExtensionAPI) {
       messages: event?.messages,
       snapshot: () => revisionSnapshot(cwd),
       signal: AbortSignal.timeout(BREAKPOINT_TIMEOUT_MS),
+      ctx,
     });
     if (!result.suggest) return;
     // A suggestion for the next user prompt: nextTurn never starts a turn.

@@ -87,6 +87,8 @@ export function createShadowLogger({
       stuckBaseline: stuckBaselineForRepo(
         turnBaselinePath ?? path.join(path.dirname(configPath), "router-turn-baseline.json"),
         gitRepoKey(ctx?.cwd),
+        process.env,
+        ctx,
       ),
     });
     shadowStates.set(sid, nextState);
