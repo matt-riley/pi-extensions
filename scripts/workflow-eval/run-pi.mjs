@@ -89,7 +89,6 @@ export async function runPi({
       PATH: process.env.PATH,
       PI_CODING_AGENT_DIR: agentDir,
       PI_OFFLINE: "1",
-      PI_TELEMETRY: "0",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
