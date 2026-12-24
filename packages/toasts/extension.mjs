@@ -13,8 +13,8 @@ const MIN_WIDTH = 30;
 const MIN_HEIGHT = 8;
 
 /** @param {Record<string, string | undefined>} env */
-export function readToastSettings(env = process.env) {
-  const s = loadPackageSettings("toasts", { env });
+export function readToastSettings(env = process.env, options = {}) {
+  const s = loadPackageSettings("toasts", { ...options, env });
   return {
     capture: s.capture,
     width: s.width,
@@ -91,8 +91,8 @@ export function installToasts(pi, piTui) {
   /** @type {((title: string, level?: string) => void) | undefined} */
   let installed;
 
-  const settings = readToastSettings();
-  const history = createToastHistory(settings.historyLimit);
+  let settings = readToastSettings();
+  let history = createToastHistory(settings.historyLimit);
 
   const overlayOptions = () => ({
     anchor: "top-right",

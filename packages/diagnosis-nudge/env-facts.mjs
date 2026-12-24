@@ -401,31 +401,34 @@ export function createEnvFactsRuntime({
   env = process.env,
   fs = defaultFs,
 }) {
+  let currentCtx;
   let session = createEnvFactsSession();
   let ledger = emptyLedger();
   let ledgerFile = "";
 
-  async function refreshLedger(cwd, _ctx) {
-    if (!envFactsEnabled(env)) return;
+  async function refreshLedger(cwd, ctx) {
+    if (!envFactsEnabled(env, ctx)) return;
     const { root } = await findRepoRoot(cwd, exec);
     ledgerFile = ledgerPath(getAgentDir(), root);
     ledger = await loadLedger(ledgerFile, fs);
   }
 
   return {
-    enabled() {
-      return envFactsEnabled(env);
+    enabled(ctx = currentCtx) {
+      return envFactsEnabled(env, ctx);
     },
     async onSessionStart(ctx) {
+      currentCtx = ctx;
       session = createEnvFactsSession();
       await refreshLedger(ctx?.cwd ?? process.cwd(), ctx);
     },
     onToolCall(event) {
-      if (!envFactsEnabled(env)) return;
+      if (!envFactsEnabled(env, currentCtx)) return;
       collectEditedPaths(session, event);
     },
     async onToolResult(event, ctx) {
-      if (!envFactsEnabled(env)) return null;
+      currentCtx = ctx ?? currentCtx;
+      if (!envFactsEnabled(env, currentCtx)) return null;
       const output = messageText(event?.content);
       const exitCode = event?.result?.structuredContent?.exit_code;
       const wrapped = {

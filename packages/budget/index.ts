@@ -59,6 +59,9 @@ export default function piBudgetExtension(pi: ExtensionAPI) {
 
   pi.on("session_start", (_event, ctx) => {
     generation += 1;
+    const loaded = createBudgetState(process.env, { ctx }).caps;
+    state.caps = { ...loaded };
+    state.runCaps = { ...loaded };
     resetSession(state, readBranch(ctx));
     updateStatus(ctx);
   });

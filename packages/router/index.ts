@@ -192,17 +192,26 @@ export default function piRouterExtension(
   // What the judgement is allowed to send: the prompt alone, or the last few
   // turns as well. Escalation also means the conversation is served by another
   // provider, which is a data-flow decision, not a routing detail.
-  const routerSettings = loadPackageSettings("router");
-  const shareWindow = routerSettings.share !== "prompt";
-  const presentationEnabled = routerSettings.presentation;
-  const playbooksEnabled = routerSettings.playbooks;
-
+  let shareWindow = true;
+  let presentationEnabled = true;
+  let playbooksEnabled = true;
   const config = {
-    enabled: routerSettings.enabled,
-    threshold: routerSettings.threshold ?? DIFFICULTY_THRESHOLD,
-    frontierThreshold: routerSettings.frontierThreshold ?? FRONTIER_THRESHOLD,
-    timeoutMs: routerSettings.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    enabled: true,
+    threshold: DIFFICULTY_THRESHOLD,
+    frontierThreshold: FRONTIER_THRESHOLD,
+    timeoutMs: DEFAULT_TIMEOUT_MS,
   };
+  const applyRouterSettings = (ctx?: ExtensionContext) => {
+    const routerSettings = loadPackageSettings("router", { env: process.env, ctx });
+    shareWindow = routerSettings.share !== "prompt";
+    presentationEnabled = routerSettings.presentation;
+    playbooksEnabled = routerSettings.playbooks;
+    config.enabled = routerSettings.enabled;
+    config.threshold = routerSettings.threshold ?? DIFFICULTY_THRESHOLD;
+    config.frontierThreshold = routerSettings.frontierThreshold ?? FRONTIER_THRESHOLD;
+    config.timeoutMs = routerSettings.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  };
+  applyRouterSettings();
 
   // Counters are for /route status, not decisions; the authoritative routing
   // state lives on the session branch. A fork's counters are the process's,
@@ -238,7 +247,7 @@ export default function piRouterExtension(
 
   /** Baseline for stuck-turn detection in this cwd. */
   function stuckBaseline(ctx: ExtensionContext) {
-    return stuckBaselineForRepo(turnBaselinePath, gitRepoKey(ctx?.cwd), process.env);
+    return stuckBaselineForRepo(turnBaselinePath, gitRepoKey(ctx?.cwd), process.env, ctx);
   }
 
   const notify = (ctx: ExtensionContext, text: string, level = "info") => {
@@ -776,6 +785,7 @@ export default function piRouterExtension(
   pi.on("turn_end", noteUsageCap);
 
   pi.on("session_start", (_event, ctx) => {
+    applyRouterSettings(ctx);
     for (const key of Object.keys(counters)) counters[key] = 0;
     last = null;
     lastState = null;

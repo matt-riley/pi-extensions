@@ -89,8 +89,8 @@ function anySignal(signals: Array<AbortSignal | undefined>) {
   return live.length === 0 ? undefined : AbortSignal.any(live);
 }
 
-function snapshotDir(env = process.env) {
-  const override = loadPackageSettings("safeCompact", { env }).dir ?? "";
+function snapshotDir(env = process.env, ctx?: ExtensionContext) {
+  const override = loadPackageSettings("safeCompact", { env, ctx }).dir ?? "";
   return override || join(homedir(), SNAPSHOT_DIR);
 }
 
@@ -193,7 +193,7 @@ export default function safeCompact(pi: ExtensionAPI, options: { ask?: Ask } = {
    */
   const snapshot = (ctx: ExtensionContext, fallbackEntries?: unknown[]): Snapshot | null => {
     try {
-      const dir = snapshotDir();
+      const dir = snapshotDir(process.env, ctx);
       const branch = ctx.sessionManager?.getBranch?.();
       const source = Array.isArray(branch) && branch.length > 0 ? branch : (fallbackEntries ?? []);
       if (source.length === 0) return null;

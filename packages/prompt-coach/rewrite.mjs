@@ -60,8 +60,8 @@ const NO_AUTH_FOR = {
  * the first wanted model that Pi has a login for. Throws a plain message when
  * nothing is usable.
  */
-export async function resolveSource(env = process.env, modelRegistry) {
-  const settings = loadPackageSettings("promptCoach", { env });
+export async function resolveSource(env = process.env, modelRegistry, options = {}) {
+  const settings = loadPackageSettings("promptCoach", { ...options, env });
   const wanted = String(env.PI_PROMPT_COACH_PROVIDER ?? settings.provider ?? "")
     .trim()
     .toLowerCase();
@@ -310,12 +310,15 @@ export async function rewriteWithModel({
   probe,
   cwd,
   env = process.env,
+  ctx,
+  projectTrusted,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   fetchImpl = globalThis.fetch,
   modelRegistry,
 } = {}) {
-  const source = await resolveSource(env, modelRegistry);
-  const useTools = Boolean(cwd) && loadPackageSettings("promptCoach", { env, cwd }).readFiles;
+  const source = await resolveSource(env, modelRegistry, { cwd, ctx, projectTrusted });
+  const useTools =
+    Boolean(cwd) && loadPackageSettings("promptCoach", { env, cwd, ctx, projectTrusted }).readFiles;
   const signal = AbortSignal.timeout(timeoutMs);
   // Only when the probe names nothing but the repository: read its key files first.
   const projectContext = useTools && identityOnly(probe) ? await gatherProjectContext(cwd) : null;

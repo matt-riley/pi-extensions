@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { loadPackageSettings } from "./package-settings.mjs";
+import { sessionStore } from "./systemone-session.mjs";
 
 const DEFAULT_BASE_URL = "https://api.typesafe.ai/v1";
 
@@ -107,7 +108,8 @@ export function resolveConfig(env = process.env, options = {}) {
     // Keep exact legacy TYPESAFE_BASE_URL error messages when set via env.
     normalizeBaseUrl(rawEnvBaseUrl);
   }
-  const settings = loadPackageSettings("typesafe", { ...options, env });
+  const ctx = options.ctx ?? sessionStore()?.ctx;
+  const settings = loadPackageSettings("typesafe", { ...options, env, ctx });
   const baseUrl = normalizeBaseUrl(rawEnvBaseUrl || settings.baseUrl);
   return {
     apiKey: resolveApiKey(env),

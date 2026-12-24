@@ -124,10 +124,10 @@ export const SUGGESTION_TEXT = [
  */
 export async function evaluateBreakpoint(
   state,
-  { messages, snapshot = async () => null, ask, signal, env = process.env } = {},
+  { messages, snapshot = async () => null, ask, signal, env = process.env, ctx } = {},
 ) {
   try {
-    if (!breakpointEnabled(env)) return { suggest: false, reason: "off" };
+    if (!breakpointEnabled(env, ctx)) return { suggest: false, reason: "off" };
     if (state.judgedInput) return { suggest: false, reason: "already-judged" };
     // An errored run may be retried by Pi inside the same user input; leave the
     // turn open so the retry's agent_end is the one judged.
@@ -135,7 +135,7 @@ export async function evaluateBreakpoint(
     state.judgedInput = true;
     state.turn += 1;
     if (runOutcome(messages) === "aborted") return { suggest: false, reason: "run-failed" };
-    const { threshold, cooldown } = breakpointSettings(env);
+    const { threshold, cooldown } = breakpointSettings(env, ctx);
     if (inCooldown(state, cooldown)) return { suggest: false, reason: "cooldown" };
     if (!(await codeChanged(state, snapshot))) return { suggest: false, reason: "no-code-change" };
 

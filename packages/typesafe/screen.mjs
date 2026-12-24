@@ -35,8 +35,8 @@ export function createInjectionScreen({
   timeoutMs = 1500,
 } = {}) {
   const pendingParents = new Set();
-  return async (event) => {
-    if (!loadPackageSettings("typesafe", { env }).injectionWarnings) return undefined;
+  return async (event, ctx) => {
+    if (!loadPackageSettings("typesafe", { env, ctx }).injectionWarnings) return undefined;
     const flaggedChild = pendingParents.delete(event.toolCallId);
     if (flaggedChild) {
       if (event.parentToolCallId) pendingParents.add(event.parentToolCallId);

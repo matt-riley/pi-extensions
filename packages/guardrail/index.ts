@@ -107,8 +107,8 @@ function readScriptRefs(refs, cwd) {
  * Whether this call adds a dependency: null, or { reason, scopes }. An edit is
  * judged against the file as it is now; an unreadable file counts as new.
  */
-function dependencyGate(toolName: string, input: any, cwd: string) {
-  if (!guardrailSettings().deps) return null;
+function dependencyGate(toolName: string, input: any, cwd: string, ctx?: ExtensionContext) {
+  if (!guardrailSettings(process.env, ctx).deps) return null;
   let before: string | undefined;
   const path = dependencyEditPath(toolName, input);
   if (path) {
@@ -157,7 +157,10 @@ export default function piGuardrailExtension(pi: ExtensionAPI) {
   };
   pi.on("input", revoke);
   // A switch replaces the runtime, which fires session_start again.
-  pi.on("session_start", revoke);
+  pi.on("session_start", (_event, ctx) => {
+    revoke();
+    state.enabled = guardrailSettings(process.env, ctx).enabled;
+  });
   const state = {
     enabled: guardrailSettings().enabled,
     judged: 0,
@@ -276,7 +279,7 @@ export default function piGuardrailExtension(pi: ExtensionAPI) {
         policyReason: decision?.reason ?? null,
         // No UI means no human to ask, so the fallback has to be the refusal.
         fallbackVerdict: hasUI ? "confirm" : "block",
-        timeoutMs: timeoutMs(),
+        timeoutMs: timeoutMs(process.env, ctx),
       });
       state.judged += 1;
       finalVerdict = judged.verdict ?? "confirm";
@@ -408,8 +411,8 @@ export default function piGuardrailExtension(pi: ExtensionAPI) {
   // PI_GUARDRAIL=off or PI_GUARDRAIL_MASK=off for a whole process. It must run
   // before every other tool_result consumer, so guardrail registers early in
   // the root manifest (a test pins the order).
-  pi.on("tool_result", async (event) => {
-    const gs = guardrailSettings();
+  pi.on("tool_result", async (event, ctx) => {
+    const gs = guardrailSettings(process.env, ctx);
     if (!gs.enabled || !gs.mask) {
       return undefined;
     }
@@ -442,7 +445,7 @@ export default function piGuardrailExtension(pi: ExtensionAPI) {
       const status = [
         `Guardrail ${state.enabled ? "on" : "OFF"} (PI_GUARDRAIL=${state.enabled ? "unset" : "off"})`,
         `this session: ${state.allowed} allowed · ${state.confirmed} asked · ${state.blocked} refused · ${state.judged} judged`,
-        `judge timeout ${timeoutMs()}ms; ${approvals.size} current-input approvals; /guardrail on|off|revoke`,
+        `judge timeout ${timeoutMs(process.env, ctx)}ms; ${approvals.size} current-input approvals; /guardrail on|off|revoke`,
       ].join("\n");
       notify(ctx, status, "info");
     },

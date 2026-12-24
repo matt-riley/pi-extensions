@@ -70,6 +70,7 @@ export default function piSkillSelectExtension(pi: ExtensionAPI) {
         skills,
         query,
         limit: params?.limit ?? DEFAULT_LIMIT,
+        ctx,
         signal,
       });
       return {

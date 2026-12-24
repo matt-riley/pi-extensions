@@ -39,8 +39,8 @@ function parseBudgetEnv(env = process.env, options = {}) {
   };
 }
 
-export function createBudgetState(env = process.env) {
-  const caps = parseBudgetEnv(env);
+export function createBudgetState(env = process.env, options = {}) {
+  const caps = parseBudgetEnv(env, options);
   return {
     caps: { ...caps },
     runCaps: { ...caps },

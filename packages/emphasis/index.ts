@@ -38,19 +38,22 @@ export default function piEmphasisExtension(pi: ExtensionAPI) {
   let guidanceOverride: boolean | undefined;
   const stale = createStaleLookup();
 
-  const isEnabled = (ctx?: ExtensionContext) => enabledOverride ?? emphasisSettings(ctx).enabled;
+  const isEnabled = (ctx?: ExtensionContext) =>
+    enabledOverride ?? emphasisSettings(ctx ?? sessionCtx).enabled;
   const isGuidanceEnabled = (ctx?: ExtensionContext) =>
-    isEnabled(ctx) && (guidanceOverride ?? emphasisSettings(ctx).guidance);
+    isEnabled(ctx) && (guidanceOverride ?? emphasisSettings(ctx ?? sessionCtx).guidance);
 
+  let sessionCtx: ExtensionContext | undefined;
   pi.on("session_start", async (_event, ctx) => {
+    sessionCtx = ctx;
     ui = ctx.mode === "tui" ? ctx.ui : undefined;
     cwd = ctx.cwd ?? process.cwd();
     built = undefined;
   });
 
-  pi.on("before_agent_start", async (event) => {
+  pi.on("before_agent_start", async (event, ctx) => {
     const sections = event.systemPromptOptions.sections;
-    if (ui && isGuidanceEnabled()) {
+    if (ui && isGuidanceEnabled(ctx)) {
       sections[SECTION] = replyGuidance();
     } else {
       delete sections[SECTION];
@@ -110,9 +113,9 @@ export default function piEmphasisExtension(pi: ExtensionAPI) {
         built = {
           theme,
           palette: createPalette(theme, {
-            boldColor: emphasisSettings().color || "mdLink",
-            roundCaps: emphasisSettings().roundCaps,
-            icons: emphasisSettings().pillIcons,
+            boldColor: emphasisSettings(sessionCtx).color || "mdLink",
+            roundCaps: emphasisSettings(sessionCtx).roundCaps,
+            icons: emphasisSettings(sessionCtx).pillIcons,
           }),
         };
       }
@@ -122,8 +125,8 @@ export default function piEmphasisExtension(pi: ExtensionAPI) {
           ? replyMarks(markdown, context, {
               cwd,
               stale,
-              evidence: emphasisSettings().evidence,
-              paths: emphasisSettings().paths,
+              evidence: emphasisSettings(sessionCtx).evidence,
+              paths: emphasisSettings(sessionCtx).paths,
             })
           : {};
       return decorate(markdown, built.palette, marks);

@@ -22,11 +22,11 @@ const DECLINE_OPTION = "none_of_these";
  * or the lore config file. Set PI_SKILL_SELECT_TIEBREAK to 0/false/off/no to
  * keep selection fully local.
  */
-export function tiebreakEnabled(env = process.env) {
+export function tiebreakEnabled(env = process.env, options = {}) {
   if (!resolveApiKey(env)) {
     return false;
   }
-  return loadPackageSettings("skillSelect", { env }).tiebreak;
+  return loadPackageSettings("skillSelect", { ...options, env }).tiebreak;
 }
 
 /** A usable override only; a blank or junk value must not fall back to 30s. */
@@ -56,6 +56,8 @@ export async function selectSkills({
   query,
   limit = DEFAULT_LIMIT,
   env = process.env,
+  ctx,
+  projectTrusted,
   ask = askSystemOne,
   signal,
 } = {}) {
@@ -71,7 +73,7 @@ export async function selectSkills({
   });
   if (!text) return fallback("no_query");
   if (exact) return fallback("exact_name");
-  if (!tiebreakEnabled(env)) return fallback("disabled");
+  if (!tiebreakEnabled(env, { ctx, projectTrusted })) return fallback("disabled");
 
   // Lexical can be confidently wrong ("build" in a name), so it only orders the
   // pool; when the library is small enough, the pool is all of it.

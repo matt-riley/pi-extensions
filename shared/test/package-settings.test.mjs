@@ -203,6 +203,48 @@ describe("validation and fail-closed error reporting", () => {
     }
   });
 
+  it("rejects unknown top-level keys in user and project pi-extensions.json while allowing $schema", () => {
+    const dir = makeTempDir();
+    try {
+      const userPath = path.join(dir, "agent", "pi-extensions.json");
+      const cwd = path.join(dir, "repo");
+      const projectPath = projectSettingsPath(cwd);
+
+      // $schema at root is allowed
+      writeJson(userPath, {
+        $schema: SCHEMA_URL,
+        footer: { meter: true },
+      });
+      assert.equal(loadPackageSettings("footer", { userPath, env: {} }).meter, true);
+
+      // Typo in top-level section name in user file fails closed even when reading another section
+      writeJson(userPath, {
+        $schema: SCHEMA_URL,
+        guardrails: { enabled: false },
+      });
+      assert.throws(
+        () => loadPackageSettings("guardrail", { userPath, env: {} }),
+        (err) => /guardrails/.test(err.message) && /user/i.test(err.message),
+      );
+
+      // Typo in top-level section name in trusted project file also fails closed
+      writeJson(userPath, { $schema: SCHEMA_URL });
+      writeJson(projectPath, { routers: { enabled: false } });
+      assert.throws(
+        () =>
+          loadPackageSettings("router", {
+            userPath,
+            cwd,
+            ctx: { isProjectTrusted: () => true },
+            env: {},
+          }),
+        (err) => /routers/.test(err.message) && /project/i.test(err.message),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects unknown keys inside a package section", () => {
     const dir = makeTempDir();
     try {

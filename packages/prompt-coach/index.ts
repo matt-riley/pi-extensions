@@ -71,13 +71,6 @@ export default function piPromptCoachExtension(
   const run: CoachExec = deps.exec ?? ((cmd, args, opts) => pi.exec(cmd, args, opts));
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
   const env = deps.env ?? process.env;
-  const pcSettings = loadPackageSettings("promptCoach", { env });
-  const intentThreshold = Math.min(
-    1,
-    Math.max(0, pcSettings.intentThreshold ?? DEFAULT_INTENT_THRESHOLD),
-  );
-  const rewriteTimeoutMs = pcSettings.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const intentTimeoutMs = pcSettings.intentTimeoutMs ?? DEFAULT_INTENT_TIMEOUT_MS;
 
   const record = (data: Record<string, unknown>) => {
     try {
@@ -130,6 +123,13 @@ export default function piPromptCoachExtension(
     ctx: ExtensionContext,
     { editorOnly = false }: { editorOnly?: boolean } = {},
   ) => {
+    const pcSettings = loadPackageSettings("promptCoach", { env, ctx });
+    const intentThreshold = Math.min(
+      1,
+      Math.max(0, pcSettings.intentThreshold ?? DEFAULT_INTENT_THRESHOLD),
+    );
+    const rewriteTimeoutMs = pcSettings.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const intentTimeoutMs = pcSettings.intentTimeoutMs ?? DEFAULT_INTENT_TIMEOUT_MS;
     const { concise, prompt: typed } = parseImproveArgs(args);
     const editorDraft = (ctx.ui?.getEditorText?.() ?? "").trim();
     const branch = ctx.sessionManager?.getBranch?.() ?? [];
@@ -161,6 +161,7 @@ export default function piPromptCoachExtension(
         probe,
         cwd: ctx.cwd,
         env,
+        ctx,
         timeoutMs: rewriteTimeoutMs,
         fetchImpl,
         modelRegistry: ctx.modelRegistry,

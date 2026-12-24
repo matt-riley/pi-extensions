@@ -95,7 +95,7 @@ export default function piDiagnosisNudgeExtension(pi: ExtensionAPI) {
     }
 
     let original: string | undefined;
-    if (isError && triageEnabled() && !isTriageEcho(state, event)) {
+    if (isError && triageEnabled(process.env, ctx) && !isTriageEcho(state, event)) {
       const output = messageText(event?.content);
       const key = memoKeyFor({ toolName: event?.toolName, output });
       if (shouldTriage(state, key)) {

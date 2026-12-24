@@ -162,8 +162,10 @@ export function resolveRoots({
   cwd = process.cwd(),
   home = process.env.HOME ?? "",
   env = process.env,
+  ctx,
+  projectTrusted,
 } = {}) {
-  const configured = loadPackageSettings("skillSelect", { env }).library;
+  const configured = loadPackageSettings("skillSelect", { env, cwd, ctx, projectTrusted }).library;
   const candidates = [
     ...configured,
     home ? join(home, ".pi", "agent", "skill-library") : "",
