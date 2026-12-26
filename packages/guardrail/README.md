@@ -215,6 +215,21 @@ edit (`package-lock.json`, `Cargo.lock`, `uv.lock`, `poetry.lock`), `overrides` 
 or a TOML file the reader cannot parse is not seen. Global installs
 (`npm install -g x`) are asked about like any other.
 
+## New repositories need a Renovate config
+
+`gh repo create --source <folder>` is sent back to the agent when the folder has no
+`.github/renovate.json`. There is no dialog: the agent adds the file, commits it and tries again.
+Creating the repository still needs your approval.
+
+Change the list in `pi-extensions.json`, or set it to `[]` to turn this off:
+
+```json
+{ "guardrail": { "repoFiles": [".github/renovate.json", "LICENSE"] } }
+```
+
+It checks that the files exist, not what they say or whether they are committed. It does not see a
+repository made without `--source`, from a template, or from a folder named by a shell variable.
+
 ## Configuration
 
 | Variable | Default | Meaning |

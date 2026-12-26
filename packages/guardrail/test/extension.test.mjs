@@ -860,3 +860,22 @@ test("one yes covers one step: a different risky command asks again", async () =
   assert.equal(next.block, true);
   assert.equal(h.dialogs.length, 2);
 });
+
+test("a new GitHub repository without a Renovate config is sent back, without a dialog", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "guardrail-repo-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const command = "gh repo create me/app --private --source=. --push";
+  const h = harness({ cwd, choices: [APPROVE] });
+  for (const tool of ["bash", "terminal_start"]) {
+    const refused = await h.run(tool, { command });
+    assert.equal(refused.block, true, tool);
+    assert.match(refused.reason, /has no `\.github\/renovate\.json`/);
+    assert.match(refused.reason, /Add and commit it, then run the command again\./);
+  }
+  assert.equal(h.dialogs.length, 0);
+
+  mkdirSync(join(cwd, ".github"));
+  writeFileSync(join(cwd, ".github", "renovate.json"), "{}");
+  assert.equal(await h.run("bash", { command }), undefined);
+  assert.equal(h.dialogs.length, 1, "creating a repository still needs approval");
+});

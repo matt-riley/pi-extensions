@@ -178,6 +178,12 @@ export const SETTINGS_SCHEMA = {
         env: "PI_GUARDRAIL_MASK",
         description: "Mask sensitive values in tool results.",
       },
+      repoFiles: {
+        type: "stringArray",
+        default: [".github/renovate.json"],
+        description:
+          "Files a folder needs before `gh repo create --source` may publish it (an empty list turns this off).",
+      },
       timeoutMs: {
         type: "number",
         exclusiveMin: 0,

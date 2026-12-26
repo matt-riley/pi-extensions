@@ -19,6 +19,9 @@
 // confirm when it adds a package: npm, pnpm, yarn, bun or go installs, and
 // edits of package.json dependency sections or go.mod require lines.
 //
+// A new GitHub repository made from a folder must have the files named by the
+// `repoFiles` setting (repo-create.mjs). That refusal is for the agent to fix.
+//
 // Escape hatches, in order of blast radius: the deny button, `/guardrail off`
 // for the session, PI_GUARDRAIL_DEPS=off for the sentinel alone, and
 // PI_GUARDRAIL=off for a whole process.
@@ -34,6 +37,7 @@ import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { evaluateToolCall } from "./policy.mjs";
 import { maskToolResult } from "./mask.mjs";
 import { quotedFromOutput } from "./provenance.mjs";
+import { missingRepoFiles } from "./repo-create.mjs";
 import { dependencyConfirmation, dependencyEditPath } from "./deps.mjs";
 import {
   DEFAULT_TIMEOUT_MS,
@@ -218,6 +222,23 @@ export default function piGuardrailExtension(pi: ExtensionAPI) {
         scriptTexts,
         unresolvedScripts: unresolved,
       });
+    }
+
+    const missing =
+      decision?.verdict === "block"
+        ? null
+        : missingRepoFiles({
+            command: input?.command,
+            cwd,
+            required: guardrailSettings(process.env, ctx).repoFiles,
+          });
+    if (missing) {
+      state.blocked += 1;
+      const files = missing.files.map((file) => `\`${file}\``).join(", ");
+      return {
+        block: true,
+        reason: `${missing.directory} has no ${files}, which every new repository here starts with. Add and commit it, then run the command again. Follow the version in the user's other repositories. If the user said this repository should not have it, ask them to run the command.`,
+      };
     }
 
     // A new dependency is a human decision: it lifts an allow to a confirm, and
