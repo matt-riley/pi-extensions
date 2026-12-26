@@ -640,3 +640,36 @@ test("a failed check is not sent back once the edit is reverted", async (t) => {
   h.write("export default 1;\n");
   assert.equal(await h.settle(), undefined);
 });
+
+test("a command the user cannot run as written is sent back once per prompt", async (t) => {
+  const h = harness(t);
+  const broken = "Then run `nc -vz <public-ip> 22`.";
+  await h.say(broken);
+  assert.equal(await h.handlersSettle({ outcome: "error", entries: [] }), undefined);
+  const earlier = { customType: "other" };
+  const sent = await h.handlersSettle({ outcome: "completed", entries: [earlier] });
+  assert.equal(sent.continue, true);
+  assert.equal(sent.entries[0], earlier);
+  assert.match(sent.entries[1].content, /`<public-ip>` is not filled in/);
+  assert.equal(sent.entries[1].display, false);
+  assert.equal(await h.settle(), undefined);
+  await h.reset();
+  await h.say("Then run `nc -vz 192.0.2.1 22`.");
+  assert.equal(await h.settle(), undefined);
+  await h.say(broken);
+  assert.equal((await h.settle()).continue, true);
+});
+
+test("the check reminder goes first, and a subagent's reply is its parent's to read", async (t) => {
+  const h = harness(t);
+  h.write("export default 2;\n");
+  await h.edit();
+  await h.say("Run `ssh <host> ls`.");
+  assert.match((await h.settle()).entries[0].content, /Done check/);
+  assert.match((await h.settle()).entries[0].content, /`<host>` is not filled in/);
+  await h.reset();
+  await h.say("Run `ssh <host> ls`.");
+  process.env.PI_SUBAGENT_CHILD = "1";
+  t.after(() => delete process.env.PI_SUBAGENT_CHILD);
+  assert.equal(await h.settle(), undefined);
+});

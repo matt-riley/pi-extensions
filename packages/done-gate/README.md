@@ -51,6 +51,16 @@ Each new failure earns another reminder, up to three per prompt. If the agent st
 running the check, the gate takes that as "blocked on you" and stays quiet. It covers checks run
 here on edited files. A run that changed nothing, or a CI failure, does not trigger it.
 
+## Commands you are told to run
+
+A reply can end with a command for you that cannot work: `nc -vz <public-ip> 22` with nothing
+filled in, or a script in `/tmp` that a restart has already deleted. The agent is sent back once per
+prompt to give you a working one. This applies whether or not it edited anything.
+
+It checks shell code blocks, and inline code straight after the word "run". Usage notes such as
+`npm run <name>` are left alone. It does not run or look up the command, so other mistakes, such as
+a program that is not installed on the server, still get through.
+
 ## Which commands
 
 The reminder names the commands that cover the files still dirty at settle.
