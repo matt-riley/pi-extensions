@@ -17,11 +17,12 @@ const THREADS_QUERY = `query($o:String!,$r:String!,$n:Int!,$endCursor:String) {
   repository(owner:$o,name:$r) {
     pullRequest(number:$n) {
       headRefOid
-      comments(last:50) { nodes { id isMinimized viewerDidAuthor authorAssociation author { __typename } } }
+      comments(last:50) { nodes { id createdAt isMinimized viewerDidAuthor authorAssociation author { __typename } } }
+      reviews(last:20) { nodes { id body state createdAt:submittedAt isMinimized viewerDidAuthor authorAssociation author { __typename } } }
       reviewThreads(first:100,after:$endCursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { id isResolved isOutdated path comments(first:1) { nodes { body viewerDidAuthor authorAssociation author { __typename } } }
-          latest: comments(last:1) { totalCount nodes { id isMinimized viewerDidAuthor authorAssociation author { __typename } } } }
+        nodes { id isResolved isOutdated path comments(first:1) { nodes { body state viewerDidAuthor authorAssociation author { __typename } } }
+          latest: comments(last:1) { totalCount nodes { id state createdAt isMinimized viewerDidAuthor authorAssociation author { __typename } } } }
       }
     }
   }
@@ -225,7 +226,7 @@ export async function fetchSnapshot(exec, ref) {
   }
   if (pages.at(-1).data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage)
     return unavailable("pagination incomplete");
-  // For the watcher only: a conversation comment does not change the verdict.
-  const comments = pages.at(-1).data.repository.pullRequest.comments?.nodes ?? [];
-  return { pr, threads, comments };
+  // For the watcher only: neither changes the verdict.
+  const { comments, reviews } = pages.at(-1).data.repository.pullRequest;
+  return { pr, threads, comments: comments?.nodes ?? [], reviews: reviews?.nodes ?? [] };
 }

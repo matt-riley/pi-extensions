@@ -104,6 +104,21 @@ test("typed approval needs the user's own words and one PR it can mean", (t) => 
   assert.equal(h.status, "watching PR #7 (auto-merge), #8 (auto-fix)");
 });
 
+test("a posting command is saved with the watch, even when it fails; a read is not", (t) => {
+  const h = host();
+  t.after(() => h.handlers.session_shutdown());
+  h.open(URL_7);
+  const run = (toolCallId, command, isError) => {
+    const event = { toolName: "bash", toolCallId, input: { command } };
+    h.handlers.tool_call(event, h.ctx);
+    h.handlers.tool_result({ ...event, isError, content: [] }, h.ctx);
+  };
+  run("1", "gh pr view 7 --comments", false);
+  assert.deepEqual(h.saved.at(-1).posts, []);
+  run("2", "gh pr comment 7 -b done && false", true);
+  assert.equal(h.saved.at(-1).posts.length, 1);
+});
+
 test("/pr-auto shows, adds and takes back approval, and can start watching a PR", async (t) => {
   const pr = { number: 9, url: "https://github.com/o/r/pull/9", state: "OPEN" };
   const h = host({ 9: pr, 10: { ...pr, number: 10, state: "MERGED" } });
