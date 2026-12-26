@@ -109,6 +109,7 @@ Offline coverage (run every row on every change):
 | TypeSafe `find_code` and injection warnings through nested codemode | `npm run smoke` | the two `ok: … semantic/MCP …` lines |
 | `measure_command` trials and empty-work refusal | `npm run smoke` | `ok: controlled measurement executes nested trials and rejects empty work` |
 | `decision_log` appends a trail row and reports evidence that does not resolve | `npm run smoke` | `ok: decision_log appends a trail row and reports evidence that does not resolve` |
+| `audit_findings` saves a checklist, reporting alone is left alone, and closing one of two sends the agent back once | `npm run smoke` | `ok: an audit is saved as a checklist and the agent is sent back while findings are open` |
 | `rerun_findings` keeps a still-failing command, drops one that exits 0, through nested bash | `npm run smoke` | `ok: rerun_findings reruns finding commands through nested bash and keeps failures` |
 | Failed-fix checkpoint (diagnosis-nudge) blocks native, shell and nested mutations until an observation | `npm run smoke` | `ok: two failed fixes block native, shell and nested mutations until a real checkpoint` |
 | Plan mode: read-only denial, four plan tools offered (question, completion, fetch and scout), gone after `/plan exit` | `npm run smoke` | the three `ok: plan …` lines |
