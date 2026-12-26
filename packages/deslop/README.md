@@ -19,7 +19,16 @@ skipping dependency, generated and version-control directories and symlinks that
 lead outside the selected directory. Empty directories should be reported without
 creating files. Single-file requests still target only that file.
 
-The command treats the entire argument as one path. Spaces need no shell
+A pattern such as `/deslop **/*.md` is expanded, and a description such as
+`/deslop every page under docs` works too.
+
+**Comments in code.** Name code files, as in `/deslop src/cache.go` or `/deslop **/*.go`, and the agent
+rewrites their comments only. For a directory, add `--comments` to include its code files:
+`/deslop --comments .`. Without it, a directory means prose files only. The agent is told to delete
+comments that repeat the code, keep reasons and warnings, and leave directives, licence headers and
+the code itself alone. That is an instruction, not a guarantee, so read the diff.
+
+Apart from `--comments`, the command treats the entire argument as one target. Spaces need no shell
 quoting. The command starts a normal agent turn (or queues a follow-up if busy)
 using your current model. It does not need a TypeSafe key. It asks the agent to preserve facts, steps, caveats, links and code,
 leave clear wording alone, and review the diff. Missing files should be reported,
@@ -275,8 +284,8 @@ the diff cannot see the runner's default.
 
 ## Limits
 
-- Prose files only: `.md`, `.mdx`, `.markdown`, `.txt`, `.rst`, `.adoc`.
-  Comments in code and the agent's chat messages are left alone.
+- The automatic check reads prose files only: `.md`, `.mdx`, `.markdown`, `.txt`, `.rst`, `.adoc`.
+  The automatic check leaves comments in code and the agent's chat messages alone.
 - Edits made through `bash` (a heredoc, `sed`) are not seen.
 - For `write`, the whole new content counts as added, because the tool result
   does not carry the previous file. Existing patterns may therefore be flagged

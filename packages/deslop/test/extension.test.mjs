@@ -246,16 +246,47 @@ test("/deslop forwards one file as a meaning-preserving rewrite task", async () 
   assert.equal(requests.length, 0);
 });
 
-test("/deslop asks before expanding a pattern with no literal match", async () => {
+test("/deslop expands a pattern without asking, and takes a description", async () => {
   const pi = harness();
   await pi.deslop("**/*.md");
-  assert.equal(pi.messages.length, 1);
+  await pi.deslop("the whole of this repo please, code and text files");
+  assert.equal(pi.messages.length, 2);
+  assert.ok(pi.messages[0][0].includes(JSON.stringify("**/*.md")));
+  for (const [message] of pi.messages) {
+    assert.match(
+      message,
+      /Check for a literal path first\. If it does not exist and the input contains glob syntax, expand it and deslop every prose or code file it matches, without asking\./,
+    );
+    assert.match(
+      message,
+      /If it is a description rather than a path, deslop the files it describes\./,
+    );
+  }
+});
+
+test("/deslop on code changes only comments and keeps the ones that carry something", async () => {
+  const pi = harness();
+  await pi.deslop("**/*.go");
   const [message] = pi.messages[0];
-  assert.ok(message.includes(JSON.stringify("**/*.md")));
-  assert.match(
-    message,
-    /Check for a literal path first\. If it does not exist and the input contains glob syntax, ask whether to expand it\./,
-  );
+  assert.match(message, /change only its comments and doc comments, never code or strings\./);
+  assert.match(message, /Delete a comment that only repeats the code beside it\./);
+  assert.match(message, /Keep every reason, warning, unit and reference\./);
+  assert.match(message, /Leave licence headers, lint and compiler directives, build tags/);
+  assert.match(message, /Check that the diff of each code file touches comments only\./);
+});
+
+test("/deslop --comments adds a directory's code files, before or after the path", async () => {
+  const pi = harness();
+  for (const args of ["--comments my docs", "my docs --comments"]) await pi.deslop(args);
+  await pi.deslop("my docs");
+  const [flagFirst, flagLast, plain] = pi.messages.map(([message]) => message);
+  assert.equal(flagFirst, flagLast);
+  assert.ok(flagFirst.includes(JSON.stringify("my docs")));
+  assert.match(flagFirst, /recursively find its prose files \([^)]*\) and its code files/);
+  assert.match(plain, /change only prose files within that directory/);
+  await pi.deslop("--comments");
+  assert.equal(pi.messages.length, 3);
+  assert.equal(pi.notices.length, 1);
 });
 
 for (const path of [".", "docs", "docs/reference notes"]) {
@@ -284,7 +315,7 @@ test("/deslop with no path shows usage without starting a turn", async () => {
   await pi.deslop("  ");
   assert.equal(pi.messages.length, 0);
   assert.deepEqual(pi.notices, [
-    ["Usage: /deslop <file-or-directory> or /deslop code [base]", "info"],
+    ["Usage: /deslop [--comments] <file, directory or pattern> or /deslop code [base]", "info"],
   ]);
 });
 

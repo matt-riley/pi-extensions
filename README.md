@@ -138,8 +138,8 @@ Existing `PI_*` / `TYPESAFE_*` environment variables and `web-fetch`'s legacy ke
 | [`pi-typesafe`](./packages/typesafe/README.md) | Ask structured questions of TypeSafe's Jev model and get probabilities rather than prose. |
 | [`pi-skill-select`](./packages/skill-select/README.md) | Find a relevant local skill without loading the whole catalogue. |
 | [`pi-diagnosis-nudge`](./packages/diagnosis-nudge/README.md) | Nudge the agent to check its diagnosis; pause edits after two failed revised checks. |
-| [`pi-done-gate`](./packages/done-gate/README.md) | Remind the agent to check unverified code changes before it calls the work done. |
-| [`pi-deslop`](./packages/deslop/README.md) | Flag machine-writing patterns in prose the agent just edited, and check the rewrite with TypeSafe. |
+| [`pi-done-gate`](./packages/done-gate/README.md) | Remind the agent to check unverified code changes before it calls the work done, and to give you commands that work as written. |
+| [`pi-deslop`](./packages/deslop/README.md) | Flag machine-writing patterns in prose the agent just edited, and check the rewrite with TypeSafe. `/deslop` rewrites existing prose, and code comments when you ask. |
 | [`pi-trail`](./packages/trail/README.md) | Keep an append-only decision trail with checked evidence pointers (`decision_log`), and audit it with `/trail`. |
 | [`pi-findings`](./packages/findings/README.md) | Keep an audit's findings in a checklist that survives restarts, and send the agent back while the ones it is fixing are still open. `/findings` lists them. |
 | [`pi-until`](./packages/until/README.md) | Keep the agent working until your check passes, or until a metric reaches a target one measured change at a time (`/climb`), within a limit you set. |

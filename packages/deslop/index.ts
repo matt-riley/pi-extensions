@@ -21,6 +21,7 @@ import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import { bindSystemOne } from "../../shared/systemone-session.mjs";
 import { reviewBranch } from "./codeslop.mjs";
 import { createDeslopState, observeEdit, resetDeslopState } from "./deslop.mjs";
+import { COMMENTS_FLAG, rewriteTask } from "./task.mjs";
 
 function deslopSettings(ctx?: ExtensionContext) {
   return loadPackageSettings("deslop", { env: process.env, ctx });
@@ -33,15 +34,18 @@ export default function piDeslopExtension(pi: ExtensionAPI) {
 
   pi.registerCommand("deslop", {
     description:
-      "Rewrite existing prose plainly: /deslop <file-or-directory>. Review a branch's code and any lowered bar: /deslop code [base]",
+      "Rewrite existing prose plainly: /deslop <file, directory or pattern>, with --comments for code comments too. Review a branch's code and any lowered bar: /deslop code [base]",
     handler: async (args, ctx) => {
       if (!deslopSettings(ctx).enabled) {
         ctx.ui?.notify?.("deslop is disabled (PI_DESLOP).", "info");
         return;
       }
       const path = args.trim();
-      if (!path) {
-        ctx.ui?.notify?.("Usage: /deslop <file-or-directory> or /deslop code [base]", "info");
+      if (!path || path === COMMENTS_FLAG) {
+        ctx.ui?.notify?.(
+          "Usage: /deslop [--comments] <file, directory or pattern> or /deslop code [base]",
+          "info",
+        );
         return;
       }
       const [mode, base, ...extra] = path.split(/\s+/);
@@ -54,24 +58,7 @@ export default function piDeslopExtension(pi: ExtensionAPI) {
         ctx.ui?.notify?.(report, "info");
         return;
       }
-      pi.sendUserMessage(
-        `Inspect the path ${JSON.stringify(path)} relative to the current working directory. ` +
-          "Check for a literal path first. If it does not exist and the input contains glob syntax, " +
-          "ask whether to expand it. " +
-          "If it is a file, read it and deslop its existing prose in place. " +
-          "If it is a directory, recursively find its prose files " +
-          "(.md, .mdx, .markdown, .txt, .rst, .adoc) and deslop them in place. " +
-          "For directory input, change only prose files within that directory; do not follow " +
-          "symlinks outside it, and skip dependency, generated and version-control directories. " +
-          "Remove filler, sales language, stock contrasts, repetitive punchy sentences and " +
-          "unnecessary decoration. Preserve all facts, instructions, caveats, links, code " +
-          "and the author's meaning. Keep wording that is already clear; do not invent " +
-          "claims or swap one stock phrase for another. Read each complete file before editing, " +
-          "change only the selected files (only that file for a file input), and review the diff " +
-          "for meaning changes. If the path is missing or unreadable, report that without creating it. " +
-          "If a directory contains no prose files, report that without creating any.",
-        { deliverAs: "followUp" },
-      );
+      pi.sendUserMessage(rewriteTask(path), { deliverAs: "followUp" });
     },
   });
 

@@ -10,6 +10,9 @@
 // When the last check failed, the reminder says to fix it, and a new failure earns
 // another, up to three per prompt.
 //
+// It also reads the closing reply for commands the user cannot run as written
+// (handoff.mjs), whether or not anything was edited, and asks once for a working one.
+//
 // Quiet on purpose. The reminder is `display: false`: the model reads it as a
 // user message, the transcript does not, and it asks for the closing message to
 // carry the explanation rather than a report about the reminder.
@@ -61,6 +64,7 @@ import {
 import { resolveScopedChecks } from "./scoped.mjs";
 import { coverageInScope, locateCheck } from "./directory.mjs";
 import { claimGapLine, testClaimGap } from "./evidence.mjs";
+import { handoffReminder } from "./handoff.mjs";
 import { userBashEvidence } from "./user-bash.mjs";
 
 const CUSTOM_TYPE = "done-gate";
@@ -74,6 +78,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
   installMeasurement(pi);
   const state = createGateState();
   let lastClaim: string | undefined;
+  let handoffSaid = false;
   let generation = 0;
   const checks = new Map<string, { before: any; generation: number }>();
   const backgroundChecks = new Map<string, number>();
@@ -185,6 +190,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
     state.mergedChecks.clear();
     state.nudged = state.remoteNudged = state.claimGapNudged = false;
     state.failureNudges = 0;
+    handoffSaid = false;
     lastClaim = undefined;
     noteUncheckedEdits(false);
   });
@@ -435,9 +441,24 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
       continue: true,
     };
   };
+  // A child's reply goes to its parent, not to someone at a terminal.
+  const onHandoff = (event: any) => {
+    const done = event?.outcome === undefined || event.outcome === "completed";
+    if (!done || handoffSaid || isLoopActive() || process.env.PI_SUBAGENT_CHILD === "1") return;
+    const content = handoffReminder(lastClaim);
+    if (!content) return;
+    handoffSaid = true;
+    return {
+      entries: [
+        ...(event?.entries ?? []),
+        { type: "custom_message", customType: CUSTOM_TYPE, content, display: false },
+      ],
+      continue: true,
+    };
+  };
   pi.on("agent_before_settle", async (event, ctx) => {
     try {
-      return await onBeforeSettle(event, ctx);
+      return (await onBeforeSettle(event, ctx)) ?? onHandoff(event);
     } finally {
       publish();
     }

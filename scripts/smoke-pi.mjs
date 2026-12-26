@@ -78,7 +78,7 @@ const server = createServer(async (req, res) => {
   const isChild = JSON.stringify(user?.content).includes("SMOKE_CHILD_TASK");
   if (isChild) childRequests++;
   let tool;
-  let content = "SMOKE_PARENT_OK";
+  let content = phase === "handoff" ? "Then run `ssh <host> uptime`." : "SMOKE_PARENT_OK";
   if (isChild) {
     if (phase === "verifier") {
       content = "## Verdict\n**verified**: the fixture reply was observed.\n\nSMOKE_CHILD_OK";
@@ -1116,8 +1116,17 @@ export default function (pi) {
   );
   await mkdir(path.join(cwd, ".pi/verify"), { recursive: true });
   await writeFile(path.join(cwd, ".pi/verify/SKILL.md"), "# Verify\n");
-  phase = "edit";
+  phase = "handoff";
   let before = requests;
+  // An empty script: the model answers in text and calls nothing.
+  scripted = [];
+  const handed = JSON.stringify(await prompt("SMOKE_HANDOFF: tell me what to run."));
+  assert.match(handed, /`<host>` is not filled in/);
+  assert.equal(requests - before, 2, "a broken command should buy exactly one extra model turn");
+  console.log("ok: done-gate sends back a command the user cannot run as written, once");
+  scripted = undefined;
+  phase = "edit";
+  before = requests;
   const gated = await prompt("SMOKE_EDIT: write the fixture file, then stop.");
   assert.match(JSON.stringify(gated), /Done check: 1 file\(s\) changed/);
   assert.equal(requests - before, 3, "done-gate should buy exactly one extra model turn");
