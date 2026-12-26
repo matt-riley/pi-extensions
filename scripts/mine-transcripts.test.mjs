@@ -80,6 +80,12 @@ test("formatMessage truncates long text and labels the project", () => {
   });
   assert.match(formatted, /^2026-10-01 \[proj\] x+…$/);
   assert.ok(formatted.length < 450);
+  const worktree = {
+    agent: "claude",
+    cwd: "/work/proj/.claude/worktrees/cranky-hertz",
+    text: "hi",
+  };
+  assert.equal(formatMessage(worktree), "unknown [claude proj] hi");
 });
 
 test("parseArgs reads flags, keeps defaults, rejects unknown flags", () => {
