@@ -32,19 +32,44 @@ const GIVE_UP_MS = 72 * HOUR_MS;
 /** Polls to wait for the other checks before reporting a failure on its own. */
 const FAILURE_PATIENCE = 3;
 
-/** The `gh pr <verb>` calls a shell command really makes, with their arguments. */
-function ghPrCalls(command) {
+/** Allowance for GitHub's clock and whole-second times when matching a comment to a command. */
+const POST_SLACK_MS = 5000;
+const MAX_POSTS = 20;
+
+/** The arguments of each `gh` call a shell command really makes. */
+function ghCalls(command) {
   const calls = [];
   const visit = (text, depth) => {
     for (const segment of splitSegments(text)) {
       const { head, args } = findHead(tokenize(segment.trim()));
-      const at = args.indexOf("pr");
-      if (head === "gh" && at !== -1) calls.push({ verb: args[at + 1], args: args.slice(at + 2) });
+      if (head === "gh") calls.push(args);
       if (depth < 3) for (const inner of collectSubstitutions(segment)) visit(inner, depth + 1);
     }
   };
   visit(stripHeredocs(command).text, 0);
   return calls;
+}
+
+function ghPrCalls(command) {
+  return ghCalls(command)
+    .filter((args) => args.includes("pr"))
+    .map((args) => {
+      const at = args.indexOf("pr");
+      return { verb: args[at + 1], args: args.slice(at + 2) };
+    });
+}
+
+/** Whether a command can post a comment, reply or review. A plain read cannot. */
+export function postsToGitHub(command) {
+  return ghCalls(command).some((args) => {
+    const text = args.join(" ");
+    if (/(?:^| )(?:pr|issue) (?:comment|review)(?: |$)/.test(text)) return true;
+    if (!/(?:^| )api /.test(text)) return false;
+    const sends = args.some((arg) => /^(?:-f|-F|--(?:raw-)?field|--input|-X ?POST|POST)/.test(arg));
+    if (!sends) return false;
+    if (args.includes("graphql")) return !/query=\s*(?:\{|query\b)/.test(text);
+    return /\/(?:comments|replies|reviews)\b/.test(text);
+  });
 }
 
 /** The PR a successful command opened: `gh pr create` prints its URL on a line of its own. */
@@ -106,9 +131,32 @@ const INSIDERS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const isBot = (comment) => comment?.author?.__typename === "Bot";
 const fromOutside = (comment) =>
   !comment?.viewerDidAuthor && !isBot(comment) && !INSIDERS.has(comment?.authorAssociation);
-/** Written by a person other than the account `gh` uses. Bots are left out: two could reply for ever. */
-const fromSomeoneElse = (comment) =>
-  Boolean(comment?.id) && !comment.viewerDidAuthor && !comment.isMinimized && !isBot(comment);
+/** Published by a person. Bots are left out: two could reply for ever. */
+const fromPerson = (comment) =>
+  Boolean(comment?.id) && comment.state !== "PENDING" && !comment.isMinimized && !isBot(comment);
+
+/**
+ * What the agent posted itself, as keys to remember. It shares the user's GitHub
+ * account, so the author cannot tell them apart; `posts` holds when its commands ran.
+ */
+function ownKeys({ threads, comments, reviews }, posts) {
+  const own = (c) => {
+    const at = Date.parse(c?.createdAt);
+    return (
+      c?.viewerDidAuthor === true &&
+      posts.some(([from, to]) => at >= from - POST_SLACK_MS && at <= to + POST_SLACK_MS)
+    );
+  };
+  const keys = (kind, list) => (list ?? []).filter(own).map((c) => `${kind}:${c.id}`);
+  return [
+    ...keys(
+      "reply",
+      (threads ?? []).flatMap((t) => t.latest?.nodes ?? []),
+    ),
+    ...keys("comment", comments),
+    ...keys("review", reviews),
+  ];
+}
 
 /**
  * What a snapshot says that this watch has not reported.
@@ -116,7 +164,7 @@ const fromSomeoneElse = (comment) =>
  * part of it was written by someone who is not one of the repository's people.
  */
 export function newsFrom(snap, { seen, failurePolls = 0, merge = false }) {
-  const { pr, threads, comments } = snap;
+  const { pr, threads, comments, reviews } = snap;
   if (pr.state === "MERGED" || pr.state === "CLOSED")
     return { closed: pr.state, lines: [], keys: [], ready: false, failing: false, outside: false };
   const head = String(pr.headRefOid ?? "");
@@ -125,7 +173,10 @@ export function newsFrom(snap, { seen, failurePolls = 0, merge = false }) {
   const fresh = (key) => !seen.has(key) && keys.push(key) > 0;
 
   const open = (threads ?? []).filter((t) => !t.isResolved && !t.isOutdated);
-  const unread = open.filter((t) => fresh(`thread:${t.id ?? t.path}`));
+  const unread = open.filter(
+    // A review the user is still drafting is visible to their own account only.
+    (t) => t.comments?.nodes?.[0]?.state !== "PENDING" && fresh(`thread:${t.id ?? t.path}`),
+  );
   if (unread.length)
     lines.push(
       `${unread.length} new unresolved review thread(s) on ${listed(unread.map((t) => t.path))}`,
@@ -140,7 +191,7 @@ export function newsFrom(snap, { seen, failurePolls = 0, merge = false }) {
       !t.isResolved &&
       !unread.includes(t) &&
       t.latest?.totalCount > 1 &&
-      fromSomeoneElse(last) &&
+      fromPerson(last) &&
       fresh(`reply:${last.id}`)
     );
   });
@@ -148,12 +199,17 @@ export function newsFrom(snap, { seen, failurePolls = 0, merge = false }) {
     lines.push(
       `${replied.length} new reply(s) in review threads on ${listed(replied.map((t) => t.path))}`,
     );
-  const said = (comments ?? []).filter((c) => fromSomeoneElse(c) && fresh(`comment:${c.id}`));
+  const said = (comments ?? []).filter((c) => fromPerson(c) && fresh(`comment:${c.id}`));
   if (said.length) lines.push(`${said.length} new comment(s) in the PR conversation`);
+  const summed = (reviews ?? []).filter(
+    (r) => r.body?.trim() && r.state !== "DISMISSED" && fromPerson(r) && fresh(`review:${r.id}`),
+  );
+  if (summed.length) lines.push(`${summed.length} new review summary(s)`);
   const outside = [
     ...unread.flatMap((t) => [t.comments?.nodes?.[0], ...(t.latest?.nodes ?? [])]),
     ...replied.map((t) => t.latest.nodes[0]),
     ...said,
+    ...summed,
   ].some(fromOutside);
   if (pr.reviewDecision === "CHANGES_REQUESTED" && fresh(`changes:${head}`) && !unread.length)
     lines.push("a reviewer requested changes");
@@ -258,6 +314,7 @@ export function createPrWatcher({
       seen: [...watch.seen].slice(-MAX_SEEN),
       fix: watch.fix,
       merge: watch.merge,
+      posts: watch.posts,
     });
   const label = ({ url, fix, merge }) => {
     const approved = [fix && "auto-fix", merge && "auto-merge"].filter(Boolean).join(", ");
@@ -278,7 +335,7 @@ export function createPrWatcher({
     persist(watch, false);
     show();
   };
-  const track = (url, { seen = [], at = now(), fix = false, merge = false } = {}) => {
+  const track = (url, { seen = [], at = now(), fix = false, merge = false, posts = [] } = {}) => {
     if (watches.size >= MAX_WATCHED && !watches.has(url)) drop(watches.values().next().value);
     const watch = {
       url,
@@ -289,6 +346,7 @@ export function createPrWatcher({
       merging: false,
       fix,
       merge,
+      posts,
     };
     watches.set(url, watch);
     show();
@@ -301,6 +359,11 @@ export function createPrWatcher({
     const snap = await fetch(watch.url).catch(() => null);
     // The session, the watch or the agent may have moved on during the read.
     if (epoch !== generation || !watches.has(watch.url) || !snap?.pr || !free()) return false;
+    const own = ownKeys(snap, watch.posts).filter((key) => !watch.seen.has(key));
+    if (own.length) {
+      remember(watch, own);
+      persist(watch, true);
+    }
     const news = newsFrom(snap, watch);
     if (news.closed) {
       drop(watch);
@@ -393,12 +456,19 @@ export function createPrWatcher({
       if (!watch) return;
       const news = newsFrom(snap, { ...watch, failurePolls: FAILURE_PATIENCE });
       if (news.closed) return drop(watch);
-      // watch_pr prints neither replies nor conversation comments, so those stay news.
-      const read = news.keys.filter((key) => !/^(?:reply|comment):/.test(key));
+      // watch_pr prints no replies, conversation comments or review summaries, so those stay news.
+      const read = news.keys.filter((key) => !/^(?:reply|comment|review):/.test(key));
       const keys = news.ready ? [...read, `ready:${snap.pr.headRefOid}`] : read;
       if (keys.every((key) => watch.seen.has(key))) return;
       remember(watch, keys);
       persist(watch, true);
+    },
+    /** The agent ran a command that may have posted, so what appeared meanwhile is its own. */
+    posted(from, to) {
+      for (const watch of watches.values()) {
+        watch.posts = [...watch.posts, [from, to]].slice(-MAX_POSTS);
+        persist(watch, true);
+      }
     },
     /** The agent ran `gh pr merge`, so the merge that follows is its own doing. */
     merging(targets) {
@@ -414,13 +484,14 @@ export function createPrWatcher({
       const latest = new Map();
       for (const record of records)
         if (record?.v === 1 && PR_URL.test(record.url)) latest.set(record.url, record);
-      for (const { url, open, seen, at, fix, merge } of latest.values())
+      for (const { url, open, seen, at, fix, merge, posts } of latest.values())
         if (open === true && now() - Number(at) <= GIVE_UP_MS) {
           const watch = track(url, {
             at: Number(at),
             seen: Array.isArray(seen) ? seen : [],
             fix: approvals && fix === true,
             merge: approvals && merge === true,
+            posts: Array.isArray(posts) ? posts : [],
           });
           // Saved, so that resuming the fork later does not find the old approval.
           if (!approvals && (fix || merge)) persist(watch, true);

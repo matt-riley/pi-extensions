@@ -75,7 +75,7 @@ you do not have to report what GitHub says. The footer shows `watching PR #42`.
 | What happens on GitHub | What Pi does |
 | --- | --- |
 | A new unresolved review thread, or requested changes | Wakes the agent |
-| A reply in a thread already reported, or a comment in the PR conversation | Wakes the agent |
+| A reply in a thread already reported, a comment in the PR conversation, or a review summary | Wakes the agent |
 | A failed check, once the other checks finish (or after about three polls) | Wakes the agent |
 | A conflict with the base branch | Wakes the agent |
 | Merged | Wakes the agent once to fast-forward the local base branch if it is clean, then stops watching |
@@ -128,9 +128,11 @@ judges each command.
 - **Only PRs opened in this session's `bash` tool are watched,** not ones you or a
   background job opened, unless you name one with `/pr-auto`. No model is asked to
   decide any of this.
-- **Some comments are skipped:** replies and conversation comments by bots, or by the
-  account `gh` is signed in as (yours, so the agent's too), and the summary text of a
-  review that leaves no thread.
+- **Your own comments count.** The agent posts from your GitHub account, so its replies are
+  told apart by time: what appeared while one of its `gh` commands was posting is its own.
+  If it posts some other way, such as from a script, it may be woken once by its own words.
+- **Some comments are skipped:** replies, conversation comments and review summaries by
+  bots, and a review you are still drafting.
 
 Set `PI_PR_WATCH=off` to turn it off, or `PI_PR_WATCH_SECONDS` to change the interval
 (default 60). Subagents and `pi -p` runs never watch.

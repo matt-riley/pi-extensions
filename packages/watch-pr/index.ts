@@ -26,7 +26,14 @@ import { latestVerdict, prPatchId, verifiedLine } from "../../shared/verdict.mjs
 
 import { assess, diagnosticReader, explainFailure, fetchSnapshot } from "./pr.mjs";
 import { USAGE, describeApproval, parseApproval, typedApproval } from "./approval.mjs";
-import { createPrWatcher, mergeTargets, numberOf, openedPr, savedRecords } from "./watcher.mjs";
+import {
+  createPrWatcher,
+  mergeTargets,
+  numberOf,
+  openedPr,
+  postsToGitHub,
+  savedRecords,
+} from "./watcher.mjs";
 
 const GH_TIMEOUT_MS = 20_000;
 const POLL_MS = 20_000;
@@ -99,8 +106,18 @@ function installWatcher(pi: ExtensionAPI) {
     watcher?.stop();
     session = undefined;
   });
+  const posting = new Map<string, number>();
+  pi.on("tool_call", (event) => {
+    if (session && event?.toolName === "bash" && postsToGitHub(event.input?.command))
+      posting.set(event.toolCallId, Date.now());
+  });
   pi.on("tool_result", (event) => {
-    if (!session || !watcher || event?.toolName !== "bash" || event.isError) return;
+    if (!session || !watcher || event?.toolName !== "bash") return;
+    // A command that failed may still have posted something first.
+    const from = posting.get(event.toolCallId);
+    if (from !== undefined) watcher.posted(from, Date.now());
+    posting.delete(event.toolCallId);
+    if (event.isError) return;
     const url = openedPr(event.input?.command, messageText(event.content));
     if (url && watcher.opened(url))
       session.ui?.notify?.(
