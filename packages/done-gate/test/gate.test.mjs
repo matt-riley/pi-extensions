@@ -918,7 +918,16 @@ test("the checks people really run count, alone or in a fail-fast batch", () => 
     assert.equal(isVerifyCommand(command), true, command);
   assert.equal(checkKind("swift test"), "behavior");
   assert.equal(checkKind("zig build test"), "behavior");
-  assert.equal(checkKind("zig build check"), "static");
+  for (const command of [
+    "zig build check",
+    "zig build check --summary all",
+    "zig build check -Doptimize=ReleaseSafe",
+    "zig build -Doptimize=ReleaseSafe check",
+    "zig build check-fmt",
+  ])
+    assert.equal(checkKind(command), "static", command);
+  assert.equal(checkKind("zig build check test-e2e --summary all"), "behavior");
+  assert.equal(checkKind("zig build test check"), "behavior");
 });
 
 test("a zero exit that does not prove the check passed is still not evidence", () => {

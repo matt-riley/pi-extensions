@@ -345,6 +345,27 @@ test("a reply on a reported thread is news once, unless a bot or this account wr
   assert.deepEqual(newsFrom(single, { seen: new Set(["thread:a"]) }).lines, []);
 });
 
+test("a reply on an outdated thread is news even when the thread was never reported", async () => {
+  const outdated = (last) => snapshot({}, [talk("a", last, 2, { isOutdated: true })]);
+  assert.deepEqual(newsFrom(outdated(by("r1")), { seen: new Set() }).lines, [
+    '1 new reply(s) in review threads on "a.ts"',
+  ]);
+  // Approving forgets the thread; once outdated it is not reported again, but a reply is.
+  const r = rig();
+  r.watcher.opened(URL_7);
+  r.snap = snapshot({}, [talk("a", by("r1"))]);
+  await r.watcher.poll();
+  r.snap = outdated(by("r1"));
+  r.watcher.approve(URL_7, { fix: true });
+  await new Promise(setImmediate);
+  assert.equal(r.wakes.length, 1, "the reply it was first reported with is not news again");
+  r.snap = outdated(by("r2"));
+  await r.watcher.poll();
+  assert.match(r.wakes[1], /1 new reply\(s\)/);
+  await r.watcher.poll();
+  assert.equal(r.wakes.length, 2);
+});
+
 test("a conversation comment is news once, unless a bot or this account wrote it", () => {
   const comments = [
     by("c1"),

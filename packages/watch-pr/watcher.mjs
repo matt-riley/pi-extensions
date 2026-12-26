@@ -130,15 +130,18 @@ export function newsFrom(snap, { seen, failurePolls = 0, merge = false }) {
     lines.push(
       `${unread.length} new unresolved review thread(s) on ${listed(unread.map((t) => t.path))}`,
     );
+  // A thread reported now is reported whole, so its newest reply is not news again later.
+  for (const t of unread)
+    if (t.latest?.totalCount > 1 && t.latest.nodes?.[0]?.id) fresh(`reply:${t.latest.nodes[0].id}`);
   // An outdated thread still counts here: "this is not fixed" often lands on one.
   const replied = (threads ?? []).filter((t) => {
     const last = t.latest?.nodes?.[0];
     return (
       !t.isResolved &&
+      !unread.includes(t) &&
       t.latest?.totalCount > 1 &&
       fromSomeoneElse(last) &&
-      fresh(`reply:${last.id}`) &&
-      seen.has(`thread:${t.id ?? t.path}`)
+      fresh(`reply:${last.id}`)
     );
   });
   if (replied.length)
