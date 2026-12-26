@@ -482,7 +482,10 @@ export default function (pi) {
   const resourceCases = [
     ["/cost", 'node "<collection-root>/scripts/context-report.mjs"'],
     ["/mine --since 7", "Pass through any flags in --since 7"],
-    ["/recall installation", "earlier pi sessions learned about: installation"],
+    [
+      "/recall installation",
+      "earlier Pi, Claude Code and Codex sessions learned about: installation",
+    ],
     ["/retro", 'node "<collection-root>/scripts/memory-check.mjs"'],
     ["/triage --ci", 'node "<collection-root>/scripts/ci-triage.mjs"'],
     ["/skill:implementation-review", "# Implementation review"],
