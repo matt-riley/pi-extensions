@@ -107,6 +107,11 @@ export function createGateState() {
     // Recent checks, oldest first, for reading a "tests passed" claim against.
     runs: [],
     claimGapNudged: false,
+    // Failed checks: how many so far, the last command, and how many the reminders have seen.
+    failures: 0,
+    failedCommand: null,
+    failuresNudged: 0,
+    failureNudges: 0,
   };
 }
 
@@ -260,8 +265,11 @@ export function observeToolResult(
   }
   if (toolName === "bash" && isVerifyCommand(input?.command)) {
     let status = "unknown";
-    if (isError === true) status = "failed";
-    else if (isError === false && sameRevision(before, after)) status = "passed";
+    if (isError === true) {
+      status = "failed";
+      state.failures += 1;
+      state.failedCommand = input.command;
+    } else if (isError === false && sameRevision(before, after)) status = "passed";
     if (!sameContent(state.verificationRevision, after)) state.runs.length = 0;
     recordRun(state, { command: input.command, status, log: logText(content) });
     if (status === "passed") clearForPass(state, after, { command: input.command, coverage });
@@ -347,11 +355,20 @@ export function invalidateEvidence(state, revision) {
     state.remoteVerificationRevision = null;
 }
 
-/** True when the run should be nudged now: completed, dirty, not yet nudged. */
+const MAX_FAILURE_NUDGES = 3;
+
+/**
+ * True when the run should be nudged now: completed, dirty, not yet nudged. A check that
+ * failed since the last nudge earns another, up to a limit. Stopping again without a new
+ * run does not: that is how the agent says it needs the user.
+ */
 export function shouldNudge(state, outcome) {
-  if (state.nudged || state.dirty.size === 0) {
-    return false;
-  }
+  if (state.dirty.size === 0) return false;
+  const failedAgain =
+    state.verificationStatus === "failed" &&
+    state.failures > state.failuresNudged &&
+    state.failureNudges < MAX_FAILURE_NUDGES;
+  if (state.nudged && !failedAgain) return false;
   return outcome === undefined || outcome === "completed";
 }
 
@@ -466,6 +483,13 @@ function checkSentence(commands, staticOnly = false, gap = null) {
   return `Before reporting done, run ${named} as separate commands, and exercise the changed behavior,`;
 }
 
+const OR_EXPLAIN = "or say plainly why verification does not apply.";
+const FIX_FAILURE = [
+  "Do not stop here: fix the failure and run it again.",
+  "Stop only if you need the user to decide or do something, and say in one line what that is.",
+  "If it failed before your change too, show that and offer the fix.",
+];
+
 const list = (items) =>
   items.length > MAX_LISTED
     ? `${items.slice(0, MAX_LISTED).join(", ")} and ${items.length - MAX_LISTED} more`
@@ -490,10 +514,17 @@ export function buildNudge(
 ) {
   state.nudged = true;
   const files = [...state.dirty];
+  const failed = state.verificationStatus === "failed" && state.failedCommand;
+  if (failed) {
+    state.failuresNudged = state.failures;
+    state.failureNudges += 1;
+  }
   const gap = state.verificationSeen ? state.testGap : null;
   const staticOnly = state.verificationSeen && !gap;
   let doneLine;
-  if (gap) {
+  if (failed) {
+    doneLine = `Done check: \`${failed}\` failed the last time it ran, with ${files.length} changed file(s) still unverified (${list(files)}).`;
+  } else if (gap) {
     const reasons = {
       unknown: `the gate could not tell which test files \`${gap.command}\` ran`,
       scope: "it ran in a directory that does not hold the changed files",
@@ -508,8 +539,7 @@ export function buildNudge(
   const lines = [
     doneLine,
     ...(recipe ? [`First read \`${recipe}\` and choose its applicable check.`] : []),
-    checkSentence(commands, staticOnly, gap),
-    "or say plainly why verification does not apply.",
+    ...(failed ? FIX_FAILURE : [checkSentence(commands, staticOnly, gap), OR_EXPLAIN]),
     "Then close with your explanation of the work plus one line to name the check that reached the changed code and what it showed,",
     "not a report about this reminder.",
     `Verification status: ${state.verificationStatus}.`,
