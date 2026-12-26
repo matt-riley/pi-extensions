@@ -553,3 +553,37 @@ test("publishes unchecked edits for emphasis: an edit opens a span, a covering c
   await h.reset();
   assert.equal(uncheckedEditsAt(), false, "a new prompt starts a new run");
 });
+
+test("a check after cd clears edits under that directory, and no others", async (t) => {
+  const h = harness(t);
+  const other = mkdtempSync(join(tmpdir(), "done-gate-other-"));
+  t.after(() => rmSync(other, { recursive: true, force: true }));
+  mkdirSync(join(h.cwd, "sub"));
+  writeFileSync(join(h.cwd, "sub", "b.js"), "export default 1;\n");
+  h.write("export default 2;\n");
+  await h.edit();
+  await h.check({ command: `cd ${other} && npm run check` });
+  assert.match((await h.settle()).entries[0].content, /changed after the last verification run/);
+  await h.reset();
+  await h.edit();
+  await h.check({ command: "cd sub && npm run check" });
+  assert.match(
+    (await h.settle()).entries[0].content,
+    /`npm run check` passed, but it ran in a directory that does not hold the changed files/,
+  );
+  await h.reset();
+  await h.edit("sub/b.js");
+  await h.check({ command: `export CI=1; cd ${h.cwd} && npm run check` });
+  assert.equal(await h.settle(), undefined);
+  await h.edit("sub/b.js");
+  await h.check({ command: "cd sub && npm run check", failed: true });
+  assert.notEqual(await h.settle(), undefined, "a failure is not a pass");
+});
+
+test("a background check after cd counts once it has finished", async (t) => {
+  const h = harness(t);
+  h.write("export default 2;\n");
+  await h.edit();
+  await h.readJob(await h.background(`cd ${h.cwd} && node --test --test-isolation=none`));
+  assert.equal(await h.settle(), undefined);
+});
