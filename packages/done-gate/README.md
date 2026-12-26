@@ -42,6 +42,15 @@ Documentation-only changes do not.
   edits, and edits followed by a successful check of the final revision do not arm it.
   Failed, unknown, skipped/masked or stale checks leave code unverified.
 
+## When the last check failed
+
+A failed check gets a firmer reminder: fix the failure and run it again, and stop only when you
+have to decide or do something. Reporting the failure is not enough.
+
+Each new failure earns another reminder, up to three per prompt. If the agent stops again without
+running the check, the gate takes that as "blocked on you" and stays quiet. It covers checks run
+here on edited files. A run that changed nothing, or a CI failure, does not trigger it.
+
 ## Which commands
 
 The reminder names the commands that cover the files still dirty at settle.

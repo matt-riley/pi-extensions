@@ -170,6 +170,16 @@
           "type": "boolean",
           "default": true
         },
+        "repoFiles": {
+          "description": "Files a folder needs before `gh repo create --source` may publish it (an empty list turns this off).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            ".github/renovate.json"
+          ]
+        },
         "timeoutMs": {
           "description": "Guardrail judge timeout in milliseconds.",
           "type": "number",

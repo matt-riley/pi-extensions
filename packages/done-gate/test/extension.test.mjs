@@ -212,8 +212,10 @@ test("fail-fast repo checks piped to tail count only after successful completion
     const result = await h.settle();
     if (fail) {
       const content = result.entries.at(-1).content;
-      assert.match(content, /Done check: 1 file\(s\) changed/);
-      assert.match(content, /failed/);
+      assert.match(
+        content,
+        /failed the last time it ran, with 1 changed file\(s\) still unverified/,
+      );
     } else assert.equal(result, undefined);
   }
 });
@@ -585,5 +587,56 @@ test("a background check after cd counts once it has finished", async (t) => {
   h.write("export default 2;\n");
   await h.edit();
   await h.readJob(await h.background(`cd ${h.cwd} && node --test --test-isolation=none`));
+  assert.equal(await h.settle(), undefined);
+});
+
+test("a check that failed last sends the agent back to fix it, again after each new failure", async (t) => {
+  const h = harness(t);
+  h.write("export default 2;\n");
+  await h.edit();
+  await h.check({ failed: true });
+  const first = await h.settle();
+  assert.equal(first.continue, true);
+  const text = first.entries[0].content;
+  assert.match(text, /`rtk node --test a\.test\.js` failed the last time it ran/);
+  assert.match(text, /Do not stop here: fix the failure and run it again\./);
+  assert.match(text, /Stop only if you need the user to decide or do something/);
+  assert.doesNotMatch(text, /say plainly why verification does not apply/);
+  // Stopping without another run is the agent saying it is blocked.
+  assert.equal(await h.settle(), undefined);
+
+  await h.check({ failed: true });
+  assert.match((await h.settle()).entries[0].content, /failed the last time it ran/);
+  await h.check();
+  assert.equal(await h.settle(), undefined);
+});
+
+test("a failure after the ordinary reminder is still sent back", async (t) => {
+  const h = harness(t);
+  h.write("export default 2;\n");
+  await h.edit();
+  assert.match((await h.settle()).entries[0].content, /changed after the last verification run/);
+  await h.check({ failed: true });
+  assert.match((await h.settle()).entries[0].content, /failed the last time it ran/);
+});
+
+test("a check that keeps failing is sent back three times, then left to the user", async (t) => {
+  const h = harness(t);
+  h.write("export default 2;\n");
+  await h.edit();
+  for (let i = 0; i < 3; i++) {
+    await h.check({ failed: true });
+    assert.equal((await h.settle()).continue, true, `failure ${i + 1}`);
+  }
+  await h.check({ failed: true });
+  assert.equal(await h.settle(), undefined);
+});
+
+test("a failed check is not sent back once the edit is reverted", async (t) => {
+  const h = harness(t);
+  h.write("export default 2;\n");
+  await h.edit();
+  await h.check({ failed: true });
+  h.write("export default 1;\n");
   assert.equal(await h.settle(), undefined);
 });

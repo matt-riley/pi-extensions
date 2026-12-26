@@ -7,6 +7,9 @@
 // TypeScript or Lua commands that cover the dirty files, or `.pi/verify` when
 // that file is executable, or points to a verification guide. It also lists `[DEBUG-` tags left in the working-tree diff.
 //
+// When the last check failed, the reminder says to fix it, and a new failure earns
+// another, up to three per prompt.
+//
 // Quiet on purpose. The reminder is `display: false`: the model reads it as a
 // user message, the transcript does not, and it asks for the closing message to
 // carry the explanation rather than a report about the reminder.
@@ -181,6 +184,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
     followUp = true;
     state.mergedChecks.clear();
     state.nudged = state.remoteNudged = state.claimGapNudged = false;
+    state.failureNudges = 0;
     lastClaim = undefined;
     noteUncheckedEdits(false);
   });
