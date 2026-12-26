@@ -31,6 +31,7 @@ import {
   memoKeyFor,
   rememberTriage,
   shouldTriage,
+  timeoutAdvice,
   triageText,
 } from "./triage.mjs";
 
@@ -95,7 +96,13 @@ export default function piDiagnosisNudgeExtension(pi: ExtensionAPI) {
     }
 
     let original: string | undefined;
-    if (isError && triageEnabled(process.env, ctx) && !isTriageEcho(state, event)) {
+    const echo = isError && isTriageEcho(state, event);
+    const timeout = isError && !echo ? timeoutAdvice(messageText(event?.content, "\n")) : null;
+    if (timeout) {
+      parts.unshift(timeout);
+      original = messageText(event.content, "\n");
+    }
+    if (isError && !echo && triageEnabled(process.env, ctx)) {
       const output = messageText(event?.content);
       const key = memoKeyFor({ toolName: event?.toolName, output });
       if (shouldTriage(state, key)) {
@@ -105,7 +112,8 @@ export default function piDiagnosisNudgeExtension(pi: ExtensionAPI) {
           cwd: ctx?.cwd ?? process.cwd(),
           output,
         });
-        const line = triageText(judged);
+        // The time limit is already explained; only a leaked secret is left to report.
+        const line = triageText(timeout ? { ...judged, failureClass: null } : judged);
         if (line) {
           // The class goes first: it decides whether the next action is a
           // retry at all, which the diagnosis nudge assumes.

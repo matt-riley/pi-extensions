@@ -12,6 +12,7 @@ import {
   readTriage,
   rememberTriage,
   shouldTriage,
+  timeoutAdvice,
   triageText,
 } from "../triage.mjs";
 
@@ -280,4 +281,57 @@ test("memoKeyFor keys on what the question actually sees", () => {
     memoKeyFor({ toolName: "bash", output: "a" }),
     memoKeyFor({ toolName: "bash", output: "b" }),
   );
+});
+
+test("a call stopped at its time limit is not to be rerun unchanged", () => {
+  for (const [output, seconds] of [
+    ["Script timed out: Execution timed out after 240000 ms\nTool calls made before", 240],
+    ["partial output\n\nCommand timed out after 120 seconds", 120],
+    ["Error: Command timed out after 90 seconds", 90],
+  ]) {
+    const advice = timeoutAdvice(output);
+    assert.match(advice, new RegExp(`stopped after ${seconds}s, so do not rerun it unchanged\\.`));
+    assert.match(advice, /First check what the interrupted work already did\./);
+    assert.match(advice, /background job \(`terminal_start`\), set a longer timeout/);
+  }
+});
+
+test("output that only mentions a timeout is judged as before", () => {
+  for (const output of [
+    "TypeSafe request timed out after 5000ms",
+    "  assert: 'Command timed out after 5 seconds' was expected",
+    "fetch failed: ETIMEDOUT",
+    "",
+    undefined,
+  ])
+    assert.equal(timeoutAdvice(output), null, String(output));
+});
+
+test("the extension gives the timeout advice without a TypeSafe key", async (t) => {
+  const key = process.env.TYPESAFE_API_KEY;
+  delete process.env.TYPESAFE_API_KEY;
+  t.after(() => {
+    if (key !== undefined) process.env.TYPESAFE_API_KEY = key;
+  });
+  const { default: extension } = await import("../index.ts");
+  const handlers = {};
+  extension({
+    on: (name, fn) => (handlers[name] ??= []).push(fn),
+    registerTool: () => {},
+    registerCommand: () => {},
+    appendEntry: () => {},
+  });
+  const event = {
+    toolName: "codemode",
+    toolCallId: "t1",
+    input: {},
+    isError: true,
+    content: [{ type: "text", text: "Script timed out: Execution timed out after 240000 ms" }],
+  };
+  const results = [];
+  for (const handler of handlers.tool_result)
+    results.push(await handler(event, { cwd: process.cwd(), ui: {} }));
+  const text = JSON.stringify(results);
+  assert.match(text, /do not rerun it unchanged/);
+  assert.doesNotMatch(text, /retry the same command once/);
 });

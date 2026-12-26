@@ -4,11 +4,14 @@
 //   watch_pr — one read of a PR's checks on its head commit, merge state and
 //              unresolved review threads, with a verdict; optionally polls
 //              while the only thing outstanding is a pending check
+//   /pr-auto — the user's approval, per PR, for the agent to fix and push, and
+//              separately to merge when ready, without asking (approval.mjs)
 //
 // It also watches PRs opened in the session and wakes the agent when one needs it
 // (watcher.mjs). PI_PR_WATCH=off turns that off.
 //
-// Read-only: it never pushes, rebases, resolves a thread or merges. A last
+// Read-only: the tool and the watcher never push, rebase, resolve a thread or merge;
+// an approval only changes what the notice tells the agent. A last
 // `verified:` line compares the session's newest verifier verdict with the
 // PR's patch id; it sits outside the five verdicts, so `ready` stays GitHub's.
 
@@ -22,7 +25,8 @@ import { ciEvidence } from "../../shared/ci-evidence.mjs";
 import { latestVerdict, prPatchId, verifiedLine } from "../../shared/verdict.mjs";
 
 import { assess, diagnosticReader, explainFailure, fetchSnapshot } from "./pr.mjs";
-import { createPrWatcher, mergeTargets, openedPr, savedRecords } from "./watcher.mjs";
+import { USAGE, describeApproval, parseApproval, typedApproval } from "./approval.mjs";
+import { createPrWatcher, mergeTargets, numberOf, openedPr, savedRecords } from "./watcher.mjs";
 
 const GH_TIMEOUT_MS = 20_000;
 const POLL_MS = 20_000;
@@ -80,14 +84,16 @@ function installWatcher(pi: ExtensionAPI) {
     ? buildWatcher(initial.seconds ?? WATCH_SECONDS)
     : null;
 
-  pi.on("session_start", (_event, ctx) => {
+  pi.on("session_start", (event, ctx) => {
     watcher?.stop();
     const watchSettings = loadPackageSettings("watchPr", { env: process.env, ctx });
     watcher = watchSettings.enabled ? buildWatcher(watchSettings.seconds ?? WATCH_SECONDS) : null;
     // A one-shot `pi -p` run ends when it settles; there is nobody to wake.
     session = ctx?.hasUI ? ctx : undefined;
     if (!session || !watcher) return;
-    watcher.restore(savedRecords(ctx.sessionManager?.getBranch?.() ?? [], WATCH_ENTRY));
+    watcher.restore(savedRecords(ctx.sessionManager?.getBranch?.() ?? [], WATCH_ENTRY), {
+      approvals: event?.reason !== "fork",
+    });
   });
   pi.on("session_shutdown", () => {
     watcher?.stop();
@@ -96,8 +102,65 @@ function installWatcher(pi: ExtensionAPI) {
   pi.on("tool_result", (event) => {
     if (!session || !watcher || event?.toolName !== "bash" || event.isError) return;
     const url = openedPr(event.input?.command, messageText(event.content));
-    if (url) watcher.opened(url);
+    if (url && watcher.opened(url))
+      session.ui?.notify?.(
+        `Watching PR #${numberOf(url)}. The agent asks before it pushes. /pr-auto fix lets it fix, push, reply and resolve on its own; /pr-auto merge lets it merge when ready.`,
+        "info",
+      );
     watcher.merging(mergeTargets(event.input?.command));
+  });
+
+  type Approval = { target: string | null; fix: boolean; merge: boolean };
+  /** The watched PRs a target names: all of them when it names none. */
+  const matching = (target: string | null) =>
+    (watcher?.watched() ?? []).filter(
+      ({ url }) => !target || target === url || target === numberOf(url),
+    );
+  const approve = (url: string, approval: Approval, ctx: ExtensionContext) => {
+    const now = watcher?.approve(url, approval);
+    if (now) ctx.ui?.notify?.(describeApproval(numberOf(url), now), "info");
+  };
+
+  // Only what the user typed: text sent by an extension or an API client is not a yes.
+  pi.on("input", (event, ctx) => {
+    if (event?.source !== "interactive" || event.images?.length) return;
+    const approval = typedApproval(event.text);
+    const found = approval ? matching(approval.target) : [];
+    if (!approval || found.length !== 1) return;
+    approve(found[0].url, approval, ctx);
+    return { action: "handled" };
+  });
+
+  pi.registerCommand?.("pr-auto", {
+    description:
+      "Let the agent act on a PR without asking: /pr-auto [PR] fix (fix, push, reply, resolve), merge (when ready), off",
+    handler: async (args, ctx) => {
+      const say = (text: string, level: "info" | "warning" = "info") =>
+        ctx.ui?.notify?.(text, level);
+      const parsed = parseApproval(args);
+      if (parsed.error !== undefined) return say(parsed.error, "warning");
+      if (!watcher || !session) return say("PR watching is off in this session.", "warning");
+      const found = matching(parsed.target);
+      if (parsed.off) for (const { url } of found) watcher.revoke(url);
+      if (parsed.off || parsed.show) {
+        const lines = matching(parsed.target).map((w) => describeApproval(numberOf(w.url), w));
+        return say(lines.join("\n") || "No PR is being watched.");
+      }
+      if (found.length > 1)
+        return say(
+          `Which PR? ${found.map(({ url }) => `#${numberOf(url)}`).join(", ")} are watched. ${USAGE}`,
+          "warning",
+        );
+      if (found.length) return approve(found[0].url, parsed, ctx);
+      // Not one the agent opened here: look it up, or take the current branch's PR.
+      const snap = await fetchSnapshot(
+        ghReader(pi, ctx.cwd ?? process.cwd()),
+        parsed.target ?? undefined,
+      );
+      if ("error" in snap) return say(String(snap.error), "warning");
+      if (snap.pr.state !== "OPEN") return say(`PR #${snap.pr.number} is not open.`, "warning");
+      approve(snap.pr.url, parsed, ctx);
+    },
   });
   return watcher;
 }

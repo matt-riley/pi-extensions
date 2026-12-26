@@ -7,16 +7,18 @@
 // test files cannot be worked out the answer is "unknown", never a guess.
 
 import { dirname, posix } from "node:path";
-import { verificationCommands } from "../../shared/check-command.mjs";
+import { CMD_START, RUNNER, verificationCommands } from "../../shared/check-command.mjs";
 import { tokenize } from "../../shared/shell-parse.mjs";
 import { checkKind } from "./gate.mjs";
 
-const PREFIX = String.raw`^(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:rtk\s+)?(?:(?:npx|bunx|pnpm\s+exec|uv\s+run|python3?\s+-m)\s+)?`;
+const PREFIX = CMD_START + RUNNER;
 const TEST_COMMANDS = [
   String.raw`node\s+--test\b`,
   String.raw`(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b`,
   String.raw`go\s+test\b`,
   String.raw`cargo\s+test\b`,
+  String.raw`swift\s+test\b`,
+  String.raw`zig\s+(?:test|build)\b`,
   String.raw`make\s+test\b`,
   String.raw`deno\s+test\b`,
   String.raw`dotnet\s+test\b`,

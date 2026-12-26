@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import piWatchPrExtension from "../index.ts";
-import { createPrWatcher, mergeTargets, newsFrom, openedPr, wakeMessage } from "../watcher.mjs";
+import {
+  createPrWatcher,
+  mergeMessage,
+  mergeTargets,
+  newsFrom,
+  openedPr,
+  savedRecords,
+  wakeMessage,
+} from "../watcher.mjs";
 
 const URL_7 = "https://github.com/o/r/pull/7";
 const pass = { name: "ci", status: "COMPLETED", conclusion: "SUCCESS" };
@@ -300,4 +308,192 @@ test("news on a quiet PR brings back fast polling", async () => {
   r.time += 60_000;
   await r.watcher.poll();
   assert.equal(r.fetches, 2);
+});
+
+const by = (id, over = {}) => ({
+  id,
+  viewerDidAuthor: false,
+  isMinimized: false,
+  authorAssociation: "MEMBER",
+  author: { __typename: "User" },
+  ...over,
+});
+/** A thread from a colleague whose newest comment is `last`, the nth one. */
+const talk = (id, last, totalCount = 2, over = {}) =>
+  thread(id, {
+    comments: { nodes: [by(`${id}-1`)] },
+    latest: { totalCount, nodes: [last] },
+    ...over,
+  });
+const ASK = /ask before committing, pushing, replying, resolving threads or merging/;
+const ALLOWED =
+  /The user approved this for this PR: commit, push to its branch, then reply to and resolve the threads you dealt with, without asking\./;
+
+test("a reply on a reported thread is news once, unless a bot or this account wrote it", () => {
+  const news = (last, over, seen = ["thread:a"]) =>
+    newsFrom(snapshot({}, [talk("a", last, 2, over)]), { seen: new Set(seen) }).lines;
+  const line = ['1 new reply(s) in review threads on "a.ts"'];
+  assert.deepEqual(news(by("r1")), line);
+  assert.deepEqual(news(by("r1"), { isOutdated: true }), line);
+  assert.deepEqual(news(by("r1"), {}, ["thread:a", "reply:r1"]), []);
+  assert.deepEqual(news(by("r1"), { isResolved: true }), []);
+  assert.deepEqual(news(by("r1", { viewerDidAuthor: true })), []);
+  assert.deepEqual(news(by("r1", { author: { __typename: "Bot" } })), []);
+  // A new thread is one item, not a thread and a reply; its first comment is not a reply.
+  assert.deepEqual(news(by("r1"), {}, []), ['1 new unresolved review thread(s) on "a.ts"']);
+  const single = snapshot({}, [talk("a", by("a-1"), 1)]);
+  assert.deepEqual(newsFrom(single, { seen: new Set(["thread:a"]) }).lines, []);
+});
+
+test("a reply on an outdated thread is news even when the thread was never reported", async () => {
+  const outdated = (last) => snapshot({}, [talk("a", last, 2, { isOutdated: true })]);
+  assert.deepEqual(newsFrom(outdated(by("r1")), { seen: new Set() }).lines, [
+    '1 new reply(s) in review threads on "a.ts"',
+  ]);
+  // Approving forgets the thread; once outdated it is not reported again, but a reply is.
+  const r = rig();
+  r.watcher.opened(URL_7);
+  r.snap = snapshot({}, [talk("a", by("r1"))]);
+  await r.watcher.poll();
+  r.snap = outdated(by("r1"));
+  r.watcher.approve(URL_7, { fix: true });
+  await new Promise(setImmediate);
+  assert.equal(r.wakes.length, 1, "the reply it was first reported with is not news again");
+  r.snap = outdated(by("r2"));
+  await r.watcher.poll();
+  assert.match(r.wakes[1], /1 new reply\(s\)/);
+  await r.watcher.poll();
+  assert.equal(r.wakes.length, 2);
+});
+
+test("a conversation comment is news once, unless a bot or this account wrote it", () => {
+  const comments = [
+    by("c1"),
+    by("c2"),
+    by("c3", { viewerDidAuthor: true }),
+    by("c4", { author: { __typename: "Bot" } }),
+    by("c5", { isMinimized: true }),
+  ];
+  const news = newsFrom({ ...snapshot(), comments }, { seen: new Set(["comment:c1"]) });
+  assert.deepEqual(news.lines, ["1 new comment(s) in the PR conversation"]);
+  assert.deepEqual(news.keys, ["comment:c2"]);
+});
+
+test("reading the PR with watch_pr does not hide the replies and comments it leaves out", async () => {
+  const r = rig();
+  r.watcher.opened(URL_7);
+  r.snap = snapshot({}, [talk("a", by("a-1"), 1)]);
+  r.watcher.saw(r.snap);
+  r.snap = { ...snapshot({}, [talk("a", by("r1"))]), comments: [by("c1")] };
+  r.watcher.saw(r.snap);
+  await r.watcher.poll();
+  assert.match(r.wakes[0], /1 new reply\(s\)/);
+  assert.match(r.wakes[0], /1 new comment\(s\) in the PR conversation/);
+});
+
+test("an approval to fix is told to the agent, still holds back merging, and can be revoked", async () => {
+  const r = rig();
+  r.snap = snapshot({}, [talk("a", by("a-1"), 1)]);
+  r.watcher.opened(URL_7);
+  await r.watcher.poll();
+  assert.match(r.wakes[0], ASK);
+  assert.doesNotMatch(r.wakes[0], ALLOWED);
+  r.watcher.approve(URL_7, { fix: true });
+  await new Promise(setImmediate);
+  assert.equal(r.status, "watching PR #7 (auto-fix)");
+  assert.equal(r.wakes.length, 2, "what is still open is reported again with the approval");
+  assert.match(r.wakes[1], ALLOWED);
+  assert.match(r.wakes[1], /Do not force-push or merge\./);
+  assert.doesNotMatch(r.wakes[1], ASK);
+  r.snap = snapshot();
+  await r.watcher.poll();
+  assert.equal(r.wakes.length, 2, "ready alone does not wake the agent to merge");
+  r.watcher.revoke(URL_7);
+  r.snap = snapshot({}, [talk("b", by("b-1"), 1)]);
+  await r.watcher.poll();
+  assert.match(r.wakes[2], ASK);
+  assert.equal(r.status, "watching PR #7");
+});
+
+test("an approval does not cover what a stranger wrote", async () => {
+  const stranger = { authorAssociation: "NONE" };
+  const bot = { authorAssociation: "NONE", author: { __typename: "Bot" } };
+  for (const [snap, pattern] of [
+    [snapshot({}, [thread("a", { comments: { nodes: [by("x", stranger)] } })]), ASK],
+    [snapshot({}, [talk("a", by("x", stranger))]), ASK],
+    [{ ...snapshot(), comments: [by("x", stranger)] }, ASK],
+    [snapshot({}, [thread("a")]), ASK], // The author is unknown.
+    [snapshot({}, [thread("a", { comments: { nodes: [by("x", bot)] } })]), ALLOWED],
+    [snapshot({ statusCheckRollup: [fail] }), ALLOWED],
+  ]) {
+    const r = rig();
+    r.watcher.opened(URL_7);
+    r.snap = snap;
+    r.watcher.approve(URL_7, { fix: true });
+    await new Promise(setImmediate);
+    assert.equal(r.wakes.length, 1);
+    assert.match(r.wakes[0], pattern);
+  }
+});
+
+test("a merge needs its own approval and a PR with nothing outstanding", async () => {
+  const wakesFor = async (pr, approval) => {
+    const r = rig();
+    r.watcher.opened(URL_7);
+    r.snap = snapshot({ baseRefName: "main", ...pr });
+    if (approval) r.watcher.approve(URL_7, approval);
+    await new Promise(setImmediate);
+    await r.watcher.poll();
+    await r.watcher.poll();
+    return r.wakes;
+  };
+  const [text, ...again] = await wakesFor({}, { merge: true });
+  assert.equal(text, mergeMessage(URL_7, "abcdef1234567890", "main"));
+  assert.match(text, /gh pr merge \S+\/pull\/7 --match-head-commit abcdef1234567890/);
+  assert.match(text, /if someone asked to hold it or a concern is unanswered, do not merge/);
+  assert.deepEqual(again, [], "one attempt for each head");
+  assert.deepEqual(await wakesFor({}, null), []);
+  assert.deepEqual(await wakesFor({}, { fix: true }), []);
+  for (const pr of [
+    { isDraft: true },
+    { reviewDecision: "REVIEW_REQUIRED" },
+    { statusCheckRollup: [] },
+    { statusCheckRollup: [pass, wait] },
+    { mergeStateStatus: "BLOCKED" },
+  ])
+    assert.deepEqual(await wakesFor(pr, { merge: true }), [], JSON.stringify(pr));
+  const [behind] = await wakesFor({ mergeStateStatus: "BEHIND" }, { merge: true });
+  assert.match(behind, /it is behind its base branch, which holds up the merge/);
+  assert.match(behind, ASK);
+  assert.deepEqual(await wakesFor({ mergeStateStatus: "BEHIND" }, { fix: true }), []);
+});
+
+test("a merge that was not the agent's own asks for a safe update of the base branch", async () => {
+  const r = rig();
+  r.watcher.opened(URL_7);
+  r.snap = snapshot({ state: "MERGED", baseRefName: "main" });
+  await r.watcher.poll();
+  assert.match(r.wakes[0], /bring the local "main" branch up to date/);
+  assert.match(r.wakes[0], /If it is not clean or cannot fast-forward, leave it and say so\./);
+});
+
+test("an approval survives a restart, but a fork starts without it", () => {
+  const first = rig();
+  first.watcher.opened(URL_7);
+  first.watcher.approve(URL_7, { fix: true, merge: true });
+  const entries = first.saved.map((data) => ({ type: "custom", customType: "pr-watch", data }));
+  const records = savedRecords(entries, "pr-watch");
+  const again = rig();
+  again.watcher.restore(records);
+  assert.deepEqual(again.watcher.watched(), [{ url: URL_7, fix: true, merge: true }]);
+  const fork = rig();
+  fork.watcher.restore(records, { approvals: false });
+  const off = [{ url: URL_7, fix: false, merge: false }];
+  assert.deepEqual(fork.watcher.watched(), off);
+  const resumed = rig();
+  resumed.watcher.restore([...records, ...fork.saved]);
+  assert.deepEqual(resumed.watcher.watched(), off);
+  const older = rig();
+  older.watcher.restore([{ v: 1, url: URL_7, open: true, at: 0, seen: [] }]);
+  assert.deepEqual(older.watcher.watched(), off, "a record from before approvals existed");
 });

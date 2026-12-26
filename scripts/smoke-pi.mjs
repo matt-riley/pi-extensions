@@ -683,7 +683,13 @@ export default function (pi) {
     "ok: watch_pr rejects incomplete or mixed-head evidence and finds later-page threads",
   );
   // A PR opened by the agent is watched: no prompt is sent for either wake below.
-  const thread = { id: "T1", isResolved: false, isOutdated: false, path: "src/a.ts" };
+  const thread = {
+    id: "T1",
+    isResolved: false,
+    isOutdated: false,
+    path: "src/a.ts",
+    comments: { nodes: [{ body: "fix this", authorAssociation: "OWNER" }] },
+  };
   const wokenBy = async (pattern, action) => {
     const start = events.length;
     await action();
@@ -707,6 +713,9 @@ export default function (pi) {
   });
   assert.match(JSON.stringify(woken), /1 new unresolved review thread\(s\) on .*src\/a\.ts/);
   assert.match(JSON.stringify(woken), /"customType":"pr-watch"/);
+  assert.match(JSON.stringify(woken), /ask before committing, pushing/);
+  const approved = await wokenBy(/PR watch: .*needs attention/, () => prompt("/pr-auto fix"));
+  assert.match(JSON.stringify(approved), /The user approved this for this PR: commit, push/);
   await wokenBy(/PR watch: .*was merged as bbbbbbbb/, () =>
     writeFile(
       watchFixture,
@@ -717,6 +726,7 @@ export default function (pi) {
     ),
   );
   console.log("ok: a PR the agent opened wakes it for a review thread and for the merge");
+  console.log("ok: /pr-auto fix reports the open thread again with the user's approval");
   phase = "jobs";
   scripted = [
     codeTool(

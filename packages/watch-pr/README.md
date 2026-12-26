@@ -75,16 +75,48 @@ you do not have to report what GitHub says. The footer shows `watching PR #42`.
 | What happens on GitHub | What Pi does |
 | --- | --- |
 | A new unresolved review thread, or requested changes | Wakes the agent |
+| A reply in a thread already reported, or a comment in the PR conversation | Wakes the agent |
 | A failed check, once the other checks finish (or after about three polls) | Wakes the agent |
 | A conflict with the base branch | Wakes the agent |
-| Merged or closed | Wakes the agent once, then stops watching |
-| Checks pass and nothing is unresolved | Tells you; the agent is not woken |
+| Merged | Wakes the agent once to fast-forward the local base branch if it is clean, then stops watching |
+| Closed | Wakes the agent once, then stops watching |
+| Checks pass and nothing is unresolved | Tells you; the agent is woken only if you approved merging |
 
 The agent is told to check each item against the code, fix what is real in the
 working tree, run the checks, and **ask before committing, pushing, replying,
 resolving threads or merging**, unless you already authorised that for the PR.
 The notice names files and checks but never quotes a comment, because other people
 write those and nobody typed this prompt.
+
+### Approving a PR once
+
+`/pr-auto` saves your answer for one PR, so the agent stops asking each time. There
+are two approvals, and both are off until you give them:
+
+| Command | What the agent may then do without asking |
+| --- | --- |
+| `/pr-auto fix` | Fix what the notices report, commit, push, reply and resolve threads |
+| `/pr-auto merge` | Merge the exact commit that is ready, once nothing is outstanding |
+| `/pr-auto fix merge` | Both |
+| `/pr-auto off` | Nothing: it asks again |
+
+With more than one PR watched, name it: `/pr-auto 42 fix`. That also starts watching a
+PR you opened yourself. `/pr-auto` alone shows what is approved, and so does the
+footer: `watching PR #42 (auto-fix)`. Typing just "turn on auto-fix" or "merge when CI
+is green" does the same when it can only mean one PR.
+
+- **Only you can approve.** The words are matched in code and must be typed by you;
+  no tool or model can grant it. It is saved with the session and survives a restart.
+  A forked session starts without it.
+- **It does not cover strangers.** If any item was written by someone who is not an
+  owner, member or collaborator of the repository, the agent asks first. Installed review bots are covered.
+- **It never covers** force-pushing, or anything beyond the PR's purpose or touching
+  secrets, permissions or CI configuration.
+- **Merging needs full evidence:** `watch_pr` must say `ready`, so at least one check has
+  to exist. If the PR falls behind its base, the agent is told, because that blocks the merge.
+
+These limits are instructions in the notice, not a sandbox: the guardrail still
+judges each command.
 
 - **Each thing is reported once,** including across restarts: the watch and what it
   has reported are saved as `pr-watch` session entries. Anything the agent just read
@@ -94,8 +126,11 @@ write those and nobody typed this prompt.
 - **It costs two `gh` reads a minute** per PR for two hours after the last news, then
   every ten minutes. After three quiet days it stops. At most five PRs are watched.
 - **Only PRs opened in this session's `bash` tool are watched,** not ones you or a
-  background job opened. A new reply on a thread already reported, and a plain
-  conversation comment, are not noticed. No model is asked to decide any of this.
+  background job opened, unless you name one with `/pr-auto`. No model is asked to
+  decide any of this.
+- **Some comments are skipped:** replies and conversation comments by bots, or by the
+  account `gh` is signed in as (yours, so the agent's too), and the summary text of a
+  review that leaves no thread.
 
 Set `PI_PR_WATCH=off` to turn it off, or `PI_PR_WATCH_SECONDS` to change the interval
 (default 60). Subagents and `pi -p` runs never watch.
@@ -103,7 +138,7 @@ Set `PI_PR_WATCH=off` to turn it off, or `PI_PR_WATCH_SECONDS` to change the int
 ## Tests
 
 `watcher.test.mjs` drives the watch with a fake clock and GitHub: what counts as news,
-once-only reporting, a busy agent, restarts and the shell commands that start it.
+once-only reporting, approvals, a busy agent, restarts and the shell commands that start it.
 `node --test packages/watch-pr/test/*.test.mjs`: check classification, each
 verdict, thread filtering, paginated snapshot assembly, head consistency and
 cross-repository targeting against a fake `gh`. `verified.test.mjs` checks that a

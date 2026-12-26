@@ -57,6 +57,11 @@ policies still apply independently.
   the failing test passed.
 - A failed `typesafe_ask` call never nudges about itself.
 
+When Pi itself stopped the call at its time limit (`Script timed out`, `Command timed
+out after 120 seconds`), the advice comes from code, with or without a key: do not rerun
+it unchanged, check what it already did, then use a background job, a longer timeout
+or smaller pieces.
+
 When a TypeSafe key is reachable, the failure is also classified as one of
 `transient`, `environment`, `code_bug`, `permission`, `user_error` or
 `no_failure`, and the output is checked for a credential. The class decides
