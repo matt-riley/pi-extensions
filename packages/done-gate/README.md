@@ -56,7 +56,23 @@ A script that starts with `set` can use both, because the shell then keeps the e
 separated by `;`. A pipe needs `pipefail` and may only go to `grep` or to `tail` with a positive limit;
 more than one step needs `-e`. Every step has to be a recognised check or a read-only `git`
 step (`status`, `rev-parse HEAD`, `branch --show-current`, `diff --check`, `diff --stat`, or
-`git diff HEAD | git hash-object --stdin`), and those alone are not verification. This also applies to background jobs: the gate
+`git diff HEAD | git hash-object --stdin`), and those alone are not verification.
+
+**`export` and `cd` first.** Leading `export NAME=value` steps are ignored. One leading `cd` is
+followed, and the pass counts for the edited files under that directory:
+
+| Command | What a pass covers |
+| --- | --- |
+| `cd /path/to/this/repo && npm run check` | Everything, as without the `cd` |
+| `cd packages/a && npm run check` | Edits under `packages/a` |
+| `cd packages/a && npm test` | What those tests import or name, as for any test run |
+| `cd ../other && npm test` | Nothing: another repository, as is a nested one or a submodule |
+
+A directory that does not exist, or that needs the shell to work out (`cd "$DIR"`, `cd -`), does not
+count. `~` and `$HOME` are fine.
+A session started in a folder that is not itself a git repository has no revision to tie a pass
+to, so no check there counts, with or without `cd`.
+ This also applies to background jobs: the gate
 needs a completed, untouched job read on the same revision, not a launch receipt.
 
 **Repository guidance wins.** Read `.pi/verify/SKILL.md` when it is a readable regular file. If `.pi/verify` itself is an executable regular file, the reminder suggests running it. An unusable entry, including an empty directory, falls back to scoped checks.
@@ -320,7 +336,7 @@ unread.
   Recognized standalone checks support an outer `rtk` prefix and environment
   assignments. Except for the forms above, compound shells/pipelines and listing/dry-run
   flags are conservatively not accepted: run the check as its own bash call,
-  rather than `cd x && npm test`, `false && npm test` or `npm test || true`.
+  rather than `false && npm test` or `npm test || true`.
   A started check is `attempted`; only explicit host success and equal known
   before/after revision fingerprints make it `passed`. Failures are `failed`;
   unknown identity or changes during/after checking are `unknown`. Fingerprints

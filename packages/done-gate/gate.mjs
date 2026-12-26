@@ -311,7 +311,7 @@ function clearForPass(state, revision, { command, coverage } = {}) {
   const staticOnly = checkKind(command) === "static";
   for (const path of state.edited) {
     const reached = staticOnly
-      ? staticIsEnough([path])
+      ? staticIsEnough([path]) && (coverage?.covered?.has(path) ?? true)
       : coverage === undefined || coverage === "yes" || coverage?.covered?.has(path);
     if (reached) state.covered.add(path);
     if (state.covered.has(path)) state.dirty.delete(path);
@@ -494,10 +494,11 @@ export function buildNudge(
   const staticOnly = state.verificationSeen && !gap;
   let doneLine;
   if (gap) {
-    const why =
-      gap.why === "unknown"
-        ? `the gate could not tell which test files \`${gap.command}\` ran`
-        : "no test file it ran imports or names the changed files";
+    const reasons = {
+      unknown: `the gate could not tell which test files \`${gap.command}\` ran`,
+      scope: "it ran in a directory that does not hold the changed files",
+    };
+    const why = reasons[gap.why] ?? "no test file it ran imports or names the changed files";
     doneLine = `Done check: ${files.length} file(s) changed (${list(files)}). \`${gap.command}\` passed, but ${why}, so it does not show the changed code ran.`;
   } else if (staticOnly) {
     doneLine = `Done check: ${files.length} file(s) changed and only compile or lint checks ran after the last edit (${list(files)}). That shows the code builds, not that the changed path ran.`;

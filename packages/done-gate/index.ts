@@ -25,7 +25,6 @@
 // a completed run (not an abort or error), and only for non-doc edits.
 
 import { readFile, stat } from "node:fs/promises";
-import { isVerifyCommand } from "../../shared/check-command.mjs";
 import { join } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -57,7 +56,7 @@ import {
   shouldNudge,
 } from "./gate.mjs";
 import { resolveScopedChecks } from "./scoped.mjs";
-import { coverageForRun, isTestCommand } from "./coverage.mjs";
+import { coverageInScope, locateCheck } from "./directory.mjs";
 import { claimGapLine, testClaimGap } from "./evidence.mjs";
 import { userBashEvidence } from "./user-bash.mjs";
 
@@ -119,11 +118,15 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
 
   // Whether a passing unit-test run reached what was edited. Anything that is not a
   // test run is left unjudged (undefined), which the gate counts as before.
-  const reach = async (command: string, output: string, cwd: string) => {
-    if (!isTestCommand(command)) return undefined;
+  const reach = async (
+    { command, scope }: { command: string; scope: string },
+    output: string,
+    cwd: string,
+  ) => {
     try {
-      return await coverageForRun({
+      return await coverageInScope({
         command,
+        scope,
         log: output,
         edited: [...state.edited],
         cwd,
@@ -216,22 +219,24 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
   // Never intercepts, never counts: it only remembers what the tree looked like
   // when a check began, so the saved result can be tied to a revision.
   pi.on("user_bash", async (event, ctx) => {
-    if (event?.excludeFromContext || !isVerifyCommand(event?.command)) return undefined;
-    const before = await snapshot(event.cwd ?? ctx?.cwd ?? process.cwd());
+    const cwd = event?.cwd ?? ctx?.cwd ?? process.cwd();
+    if (event?.excludeFromContext || !locateCheck(event?.command, cwd)) return undefined;
+    const before = await snapshot(cwd);
     userRuns.push({ command: event.command, at: Date.now(), before });
     if (userRuns.length > MAX_USER_RUNS) userRuns.shift();
     return undefined;
   });
 
   pi.on("tool_call", async (event, ctx) => {
+    const shell = ["bash", "terminal_start"].includes(event.toolName);
+    const found = shell ? locateCheck(event.input?.command, ctx.cwd ?? process.cwd()) : null;
     if (
       event.toolName !== "watch_pr" &&
-      (!["bash", "terminal_start"].includes(event.toolName) ||
-        !(isVerifyCommand(event.input?.command) || isRemoteVerifyCommand(event.input?.command)))
+      !(found || (shell && isRemoteVerifyCommand(event.input?.command)))
     )
       return;
     const epoch = generation;
-    observeToolStart(state, event);
+    observeToolStart(state, found ? { ...event, input: { command: found.command } } : event);
     const before =
       event.toolName === "terminal_start" ? null : await snapshot(ctx.cwd ?? process.cwd());
     if (epoch === generation) checks.set(event.toolCallId, { before, generation: epoch });
@@ -254,13 +259,12 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
       if (!completed || epoch !== generation) return;
       followUp = false;
       backgroundChecks.delete(id); // Reading an old result again cannot re-verify a later edit.
-      const coverage = await reach(
-        completed.input.command,
-        completed.content[0].text,
-        ctx.cwd ?? process.cwd(),
-      );
+      const cwd = ctx.cwd ?? process.cwd();
+      const found = locateCheck(completed.input.command, cwd);
+      if (!found) return;
+      const coverage = await reach(found, completed.content[0].text, cwd);
       if (epoch !== generation) return;
-      observeToolResult(state, { ...completed, coverage });
+      observeToolResult(state, { ...completed, input: { command: found.command }, coverage });
       return;
     }
     if (["edit", "write"].includes(event.toolName) && !event.isError) startEdits();
@@ -268,12 +272,15 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
     checks.delete(event.toolCallId);
     const after = check ? await snapshot(ctx.cwd ?? process.cwd()) : null;
     if (check && check.generation !== generation) return;
+    const cwd = ctx.cwd ?? process.cwd();
+    const found =
+      check && event?.toolName === "bash" ? locateCheck(event.input?.command, cwd) : null;
     const coverage =
-      check && event?.toolName === "bash" && event?.isError === false
-        ? await reach(event.input?.command, messageText(event.content), ctx.cwd ?? process.cwd())
+      found && event?.isError === false
+        ? await reach(found, messageText(event.content), cwd)
         : undefined;
     if (check && check.generation !== generation) return;
-    if (check && isVerifyCommand(event.input?.command)) followUp = false;
+    if (found) followUp = false;
     observeToolResult(state, {
       coverage,
       before: check?.before,
@@ -281,7 +288,7 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
       content: event.content,
       details: event.details,
       toolName: event?.toolName,
-      input: event?.input,
+      input: found ? { command: found.command } : event?.input,
       isError: event?.isError,
       cwd: ctx?.cwd,
     });
@@ -300,14 +307,17 @@ export default function piDoneGateExtension(pi: ExtensionAPI) {
     if (isLoopActive()) return;
     if (!state.verificationSeen && state.dirty.size > 0 && userRuns.length > 0) {
       const branch: Array<{ message?: unknown }> = ctx?.sessionManager?.getBranch?.() ?? [];
+      const cwd = ctx.cwd ?? process.cwd();
       const hit = userBashEvidence({
+        isCheck: (command: string) => locateCheck(command, cwd) !== null,
         messages: branch.map((entry) => entry?.message),
         started: userRuns,
-        current: await snapshot(ctx.cwd ?? process.cwd()),
+        current: await snapshot(cwd),
       });
-      if (hit) {
-        const coverage = await reach(hit.command, hit.output, ctx.cwd ?? process.cwd());
-        observeUserCheck(state, hit.revision, { ...hit, coverage });
+      const found = hit && locateCheck(hit.command, cwd);
+      if (hit && found) {
+        const coverage = await reach(found, hit.output, cwd);
+        observeUserCheck(state, hit.revision, { ...hit, command: found.command, coverage });
       }
     }
     if (state.verificationSeen || state.remoteVerificationRevision) {

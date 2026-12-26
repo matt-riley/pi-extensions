@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { revisionSnapshot } from "../../shared/revision.mjs";
-import { isVerifyCommand } from "../../shared/check-command.mjs";
+import { isVerifyCommand, splitDirectory } from "../../shared/check-command.mjs";
 
 const MAX_OUTPUT = 64_000;
 const MAX_JOBS = 20;
@@ -111,7 +111,9 @@ export class Jobs extends EventEmitter {
     // Reserve before awaiting: parallel starts must share the same limits.
     this.#jobs.set(job.id, job);
     try {
-      if (isVerifyCommand(command)) job.before = await this.#snapshot(job.cwd);
+      // The reader decides whether a check after `cd` counts; it needs the snapshot either way.
+      if (isVerifyCommand(splitDirectory(command).command))
+        job.before = await this.#snapshot(job.cwd);
       signal?.throwIfAborted();
       if (this.#closed) throw new Error("This job session is closed.");
       let finish;

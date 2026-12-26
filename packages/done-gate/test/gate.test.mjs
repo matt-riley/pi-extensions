@@ -969,3 +969,23 @@ test("a zero exit that does not prove the check passed is still not evidence", (
   ])
     assert.equal(isVerifyCommand(command), false, command);
 });
+
+test("exports before a check do not hide its result", () => {
+  for (const command of [
+    "export CARGO_NET_OFFLINE=true GOPROXY=off; cargo test --locked --test cli",
+    'export PATH="$HOME/bin:$PATH" && npm test',
+    "export A='x y'\nset -o pipefail; npm run check | tail -20",
+    "set -eo pipefail; export A=1; npm run check; npm run smoke",
+  ])
+    assert.equal(isVerifyCommand(command), true, command);
+  for (const command of [
+    "export A=1",
+    "export A=$(rm x); npm test",
+    "export A=1 & npm test",
+    "export A=1 | npm test",
+    "export A=1; npm test || true",
+    "export A=1; npm test; git diff --stat",
+    "export A=1; npm run check | tail -5",
+  ])
+    assert.equal(isVerifyCommand(command), false, command);
+});

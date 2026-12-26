@@ -88,11 +88,56 @@ function strictChecks(text, [prefix, flags, pipefail]) {
   return checks;
 }
 
+const WORD = String.raw`(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>()"'\\]+)`;
+const NEXT = String.raw`[ \t]*(?:&&|;|\n)\s*`;
+const SET = /^set -[^\n;&|]*[;\n]\s*/;
+const EXPORT = new RegExp(String.raw`^export(?:[ \t]+[A-Za-z_]\w*=${WORD}*)+${NEXT}`);
+const CD = new RegExp(String.raw`^cd[ \t]+(${WORD})${NEXT}`);
+// Anything the shell would still expand cannot be resolved here, apart from a leading home.
+const EXPANDS = /[$*?[\]{}`]/;
+
+/** Take the setup off the front of a script: `export`s, and at most one `cd`. */
+function splitSetup(command) {
+  const text = typeof command === "string" ? command.trim() : "";
+  // Checked before anything is removed: `export X=$(...)` runs a command of its own.
+  if (hasCommandSubstitution(text)) return { directory: null, command: text };
+  let rest = text;
+  let strict = "";
+  let directory = null;
+  for (;;) {
+    const set = strict ? null : SET.exec(rest);
+    const cd = directory === null ? CD.exec(rest) : null;
+    const step = set ?? cd ?? EXPORT.exec(rest);
+    if (!step) break;
+    if (set) strict = set[0];
+    if (cd && !set) {
+      const [quote] = cd[1];
+      const raw = tokenize(cd[1])[0] ?? "";
+      const path = quote === "'" ? raw : raw.replace(/^\$(?:HOME\b|\{HOME\})/, "~");
+      if (!path || path.startsWith("-") || EXPANDS.test(path)) break;
+      // Quoted, `~` is a literal name.
+      directory =
+        path.startsWith("~") && raw.startsWith("~") && /["']/.test(quote) ? `./${path}` : path;
+    }
+    rest = rest.slice(step[0].length);
+  }
+  return { directory, command: strict + rest };
+}
+
+/**
+ * Split a leading `cd` from the script it applies to. Only a caller that knows the
+ * directory can say whether a check there counts, so `verificationCommands` refuses one.
+ */
+export function splitDirectory(command) {
+  const { directory, command: rest } = splitSetup(command);
+  return directory === null ? { directory, command } : { directory, command: rest };
+}
+
 /** Checks whose success follows from a zero exit status, or none if any part is unsafe. */
 export function verificationCommands(command) {
   if (typeof command !== "string") return [];
-  const text = command.trim();
-  if (hasCommandSubstitution(text)) return [];
+  const { directory, command: text } = splitSetup(command);
+  if (directory !== null || hasCommandSubstitution(text)) return [];
   const strict = STRICT.exec(text);
   if (strict) return strictChecks(text, strict);
   const shell = text.replace(REDIRECTS, "");

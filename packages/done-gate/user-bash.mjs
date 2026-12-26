@@ -18,14 +18,15 @@ const sameRevision = (before, after) =>
   );
 
 /**
- * @param {{ messages: unknown[], started: Array<{ command: string, at: number, before: object | null }>, current: object | null }} input
+ * @param {{ messages: unknown[], started: Array<{ command: string, at: number, before: object | null }>, current: object | null, isCheck?: (command: string) => boolean }} input
  *   `messages` are the session's messages; `started` are the `user_bash` starts seen
- *   this process; `current` is the revision snapshot now.
+ *   this process; `current` is the revision snapshot now;
+ *   `isCheck` says which commands count, when the directory matters.
  * @returns {{ revision: object, command: string, output: string } | null}
  */
-export function userBashEvidence({ messages, started, current }) {
+export function userBashEvidence({ messages, started, current, isCheck = isVerifyCommand }) {
   const runs = (messages ?? []).filter(
-    (message) => message?.role === "bashExecution" && isVerifyCommand(message.command),
+    (message) => message?.role === "bashExecution" && isCheck(message.command),
   );
   const run = runs.at(-1);
   if (!run) return null;
