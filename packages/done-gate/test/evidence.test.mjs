@@ -287,3 +287,25 @@ test("runner summary lines for a failure still count as failures", () => {
       log,
     );
 });
+
+test("a total split over several suites is the sum of one runner's counts", () => {
+  const cargo = [33, 0, 25].map((n) => `test result: ok. ${n} passed; 0 failed;`).join("\n");
+  const gap = (claim, log) => testClaimGap({ claim, runs: [run({ log })], edited: true });
+  assert.equal(gap("All 58 tests passed.", cargo), null);
+  assert.equal(gap("All 33 tests passed.", cargo), null);
+  assert.match(gap("All 57 tests passed.", cargo), /does not show 57/);
+  // Two suites of the same size count twice; one runner's two summary lines do not.
+  assert.equal(gap("All 10 tests pass.", "=== 5 passed in 1s ===\n=== 5 passed in 1s ==="), null);
+  assert.match(gap("All 10 tests pass.", "# tests 5\n# pass 5\n# fail 0"), /does not show 10/);
+});
+
+test("Swift and Zig summaries back a total", () => {
+  for (const log of [
+    "Executed 12 tests, with 0 failures (0 unexpected) in 0.1 seconds",
+    "✔ Test run with 12 tests in 3 suites passed after 0.1 seconds.",
+    "Build Summary: 5/5 steps succeeded; 12/12 tests passed",
+  ]) {
+    assert.equal(testClaimGap({ claim: "12 tests pass.", runs: [run({ log })] }), null, log);
+    assert.match(testClaimGap({ claim: "5 tests pass.", runs: [run({ log })] }), /not show 5/, log);
+  }
+});

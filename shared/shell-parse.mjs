@@ -53,6 +53,17 @@ export function splitSegments(input) {
   return parts;
 }
 
+/** The same segments, each with the operator that follows it ("" after the last). */
+export function splitWithOperators(input) {
+  let at = 0;
+  return splitSegments(input).map((text) => {
+    at += text.length;
+    const operator = CHAIN_OPS.find((op) => input.startsWith(op, at)) ?? "";
+    at += operator.length;
+    return { text, operator };
+  });
+}
+
 // Shell-like tokenizer: whitespace-split outside quotes, strip surrounding
 // quotes, resolve backslash escapes.
 export function tokenize(segment) {

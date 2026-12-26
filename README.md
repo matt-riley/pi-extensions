@@ -147,7 +147,7 @@ Existing `PI_*` / `TYPESAFE_*` environment variables and `web-fetch`'s legacy ke
 | [`pi-prompt-coach`](./packages/prompt-coach/README.md) | Rewrite a rough request with a hosted model, then check that it still asks for the same thing. |
 | [`pi-subagents`](./packages/subagents/README.md) | Delegate separate tasks to child agents, with live progress and controls; writers can run in parallel, each in its own worktree. Off until `/subagents on`, which is remembered. |
 | [`pi-review`](./packages/review/README.md) | Review a diff, find affected callers, and open interactive answers, design comparisons or findings in a terminal-browser pane. Checks each edit run for untested shared code and shortcuts before it finishes. |
-| [`pi-watch-pr`](./packages/watch-pr/README.md) | Check a pull request's CI, merge state and unresolved reviews in one report. Watches the PRs the agent opens and wakes it for review threads, failed CI or a merge. |
+| [`pi-watch-pr`](./packages/watch-pr/README.md) | Check a pull request's CI, merge state and unresolved reviews in one report. Watches the PRs the agent opens and wakes it for review threads, comments, failed CI or a merge. `/pr-auto` lets it fix and push, or merge, one PR without asking. |
 | [`pi-jobs`](./packages/jobs/README.md) | Run background commands, follow their logs, and take over an interactive terminal. |
 | [`pi-workbench`](./packages/workbench/README.md) | Find commands and files, browse changes, and recover a saved prompt draft. |
 | [`pi-footer`](./packages/footer/README.md) | See your project, branch and work state; inspect usage and costs on demand. Optional model-visible cost/context meter, off by default (`PI_FOOTER_METER=1`). |

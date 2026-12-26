@@ -54,8 +54,8 @@ these paths:
   and pagination arguments; this does not exercise GitHub or live CLI pagination.
 - **PR watching:** after a scripted `gh pr create`, a new review thread and then a
   merge each start a run that no prompt asked for. The one-second poll and the
-  answers are fixtures; restart, back-off and give-up are covered by
-  `packages/watch-pr/test/watcher.test.mjs`.
+  answers are fixtures; restart, back-off, give-up and per-PR approval are covered by
+  `packages/watch-pr/test/`; no test pushes or merges a real PR.
 - **Change check:** a scripted write with a `@ts-ignore` is sent back before the run
   settles. What a real model does with the finding is not tested.
 - **Plan mode:** its four tools appear on entry and disappear on exit. A real

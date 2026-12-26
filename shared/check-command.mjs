@@ -1,9 +1,17 @@
-import { hasCommandSubstitution, splitSegments, tokenize } from "./shell-parse.mjs";
+import {
+  hasCommandSubstitution,
+  splitSegments,
+  splitWithOperators,
+  tokenize,
+} from "./shell-parse.mjs";
 
 export const CMD_START = String.raw`^(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:rtk\s+)?`;
-export const RUNNER = String.raw`(?:(?:npx|bunx|pnpm\s+exec|pnpm\s+dlx|uv\s+run|python3?\s+-m)\s+)?`;
+// Listed options only. In `uv run --with pytest app.py` pytest is a package, not the command,
+// and `--directory` would check another tree.
+const UV_RUN = String.raw`uv\s+run(?:\s+(?:--(?:with|python|group|extra)(?:=|\s+)|-p\s+)[^\s-]\S*|\s+--(?:no-project|no-sync|no-dev|frozen|locked|isolated|offline|quiet|all-extras|all-groups))*`;
+export const RUNNER = String.raw`(?:(?:npx|bunx|pnpm\s+exec|pnpm\s+dlx|${UV_RUN}|python3?\s+-m)\s+)?`;
 const VERIFY_COMMANDS = [
-  String.raw`(?:bash\s+|sh\s+|node\s+)?(?:\.\/)?\.pi\/verify\b`,
+  String.raw`(?:${UV_RUN}\s+)?(?:(?:bash|sh|node|python3?)\s+)?(?:\.\/)?\.pi\/verify\b`,
   String.raw`(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|check|lint|typecheck|verify)\b`,
   // A smoke script is a check, but `smoke:publish` and the like are not named here.
   String.raw`(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?smoke(?![:\w-])`,
@@ -19,6 +27,9 @@ const VERIFY_COMMANDS = [
   String.raw`${RUNNER}playwright\s+test\b`,
   String.raw`go\s+(?:test|vet)\b`,
   String.raw`cargo\s+(?:test|check|clippy)\b`,
+  String.raw`swift\s+test\b(?!\s+list\b|.*\s--skip-build\b)`,
+  // Step names are the project's own; test and check are the usual ones.
+  String.raw`zig\s+(?!.*\s(?:-l|--test-no-exec)(?:\s|$))(?:test\b|build\s+(?:[\w.-]\S*\s+)*(?:test|check)(?:-[\w-]+)?(?=\s|$))`,
   String.raw`make\s+(?:test|check|lint|verify)\b`,
   String.raw`${RUNNER}(?:pytest|vitest|jest|tsc|mypy|ruff|oxlint|eslint|golangci-lint)\b`,
   // Without --check, stylua rewrites the file. That is not a verification run.
@@ -26,10 +37,11 @@ const VERIFY_COMMANDS = [
   String.raw`${RUNNER}selene\b`,
 ].map((body) => new RegExp(CMD_START + body));
 
-// A failed script must stop the batch (-e), even behind tail (pipefail).
-// Only whole-repo gates: don't turn lint or a scoped test into a full run.
-const REPO_GATE =
-  /^(?:npm|pnpm|yarn|bun) run (?:check|verify|smoke)(?: 2>&1)?(?: *\| *tail +(?:-n +|-)[1-9]\d*)?$/;
+// Reading the tree between checks changes neither it nor what a zero exit means.
+const PROBE =
+  /^git (?:status(?: (?:-sb|-s|--short|--porcelain(?:=v[12])?))?|rev-parse(?: --short)? HEAD|branch --show-current|diff --(?:check|stat)(?: HEAD)?)$/;
+// The tree's fingerprint, taken beside the checks in a batch.
+const FINGERPRINT = /^git diff HEAD *\| *git hash-object --stdin$/;
 
 /** True when a bash command runs the repo's checks (tests, typecheck, lint, .pi/verify). */
 export function isVerifyCommand(command) {
@@ -39,36 +51,62 @@ export function isVerifyCommand(command) {
 const SKIP =
   /^(?:#|(?:--help|--version|--dry-run|--collect-only|--listTests|--list|--if-present|-h)\b)/;
 
-/** Checks whose success follows from a zero exit status, or none if any part is unsafe. */
-export function verificationCommands(command) {
-  if (typeof command !== "string") return [];
-  const text = command.trim();
-  const prefix = "set -eo pipefail;";
-  if (text.startsWith(prefix)) {
-    const batch = text.slice(prefix.length).replace(/;$/, "");
-    const parts = batch.split(";").map((part) => part.trim());
-    const checks = parts.filter(
-      (part) =>
-        part !== "git rev-parse HEAD" && !/^git diff HEAD *\| *git hash-object --stdin$/.test(part),
-    );
-    return checks.length && checks.every((part) => REPO_GATE.test(part)) ? [text] : [];
+function isCheck(command) {
+  return (
+    !tokenize(command).some((token) => SKIP.test(token)) &&
+    VERIFY_COMMANDS.some((pattern) => pattern.test(command))
+  );
+}
+
+// What a check may be piped into: these keep some of its log. `tail -0` and `grep -q` do not.
+const FILTER = /^(?:tail +(?:-n +|-)[1-9]\d*$|grep(?= )(?!.* (?:-\w*q|--quiet|--silent)))/;
+const STRICT = /^set (-[eu]*o|-[eu]+) *(pipefail)?[ \t]*[;\n]/;
+
+/**
+ * The checks in a script that starts by setting `-e` or `pipefail`, or none.
+ * Without `-e` only the last statement decides the exit status, and without
+ * `pipefail` a pipe hides it.
+ */
+function strictChecks(text, [prefix, flags, pipefail]) {
+  if (flags.endsWith("o") !== Boolean(pipefail)) return [];
+  const statements = [[]];
+  const script = text.slice(prefix.length).replace(REDIRECTS, "").trim().replace(/;$/, "");
+  for (const { text: part, operator } of splitWithOperators(script)) {
+    statements.at(-1).push(part.trim());
+    if (operator === ";" || operator === "\n") statements.push([]);
+    else if (operator && operator !== "|") return [];
   }
-  if (hasCommandSubstitution(text)) return [];
-  const shell = text.replace(REDIRECTS, "");
-  const parts = splitSegments(shell);
-  // Reconstruct to reject every unquoted separator except &&.
-  if (parts.join("&&") !== shell) return [];
-  const checks = parts.map((part) => part.trim());
-  for (const check of checks) {
-    if (tokenize(check).some((token) => SKIP.test(token))) return [];
-    if (!VERIFY_COMMANDS.some((pattern) => pattern.test(check))) return [];
+  if (statements.length > 1 && !flags.includes("e")) return [];
+  const checks = [];
+  for (const [command, ...filters] of statements) {
+    if (PROBE.test(command) && !filters.length) continue;
+    if (FINGERPRINT.test([command, ...filters].join(" | "))) continue;
+    if (!isCheck(command)) return [];
+    if (filters.length && !(pipefail && filters.every((filter) => FILTER.test(filter)))) return [];
+    checks.push(command);
   }
   return checks;
 }
 
+/** Checks whose success follows from a zero exit status, or none if any part is unsafe. */
+export function verificationCommands(command) {
+  if (typeof command !== "string") return [];
+  const text = command.trim();
+  if (hasCommandSubstitution(text)) return [];
+  const strict = STRICT.exec(text);
+  if (strict) return strictChecks(text, strict);
+  const shell = text.replace(REDIRECTS, "");
+  const parts = splitSegments(shell);
+  // Reconstruct to reject every unquoted separator except &&.
+  if (parts.join("&&") !== shell) return [];
+  const checks = parts.map((part) => part.trim()).filter((part) => !PROBE.test(part));
+  return checks.every(isCheck) ? checks : [];
+}
+
 // Redirecting output does not change the exit status, so `npm run check 2>&1` is still one
 // command. Only plain, unquoted redirects are taken out; a pipe or a chain still is not one.
-const REDIRECTS = /[ \t](?:\d*>&\d+|&>>?[ \t]*[^\s|;&<>'"]+|\d*>>?[ \t]*[^\s|;&<>'"]+)(?=\s|$)/g;
+const REDIRECTS =
+  /[ \t](?:\d*>&\d+|&>>?[ \t]*[^\s|;&<>'"]+|\d*>>?[ \t]*[^\s|;&<>'"]+)(?=[\s|;]|$)/g;
 
 export function standalone(command) {
   return (

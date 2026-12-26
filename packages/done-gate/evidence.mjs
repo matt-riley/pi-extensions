@@ -59,18 +59,26 @@ const NO_TESTS = [
 // Any section of the log with tests passing means tests ran: a runner can end on an empty
 // section (cargo's Doc-tests) after a full one.
 const TEST_COUNTS = [
-  /^(?:#|ℹ)\s*(?:pass|tests) (\d+)\b/gm,
+  /^(?:#|ℹ)\s*pass (\d+)\b/gm,
+  /^(?:#|ℹ)\s*tests (\d+)\b/gm,
   /^Ran (\d+) tests?\b/gm,
   /^\s*Tests[: ]+.*?\b(\d+) passed\b/gim, // Jest, Vitest (not suites or files)
   /^test result: ok\. (\d+) passed\b/gm, // cargo
   /^[= \t]*(?:\d+ \w+, )*(\d+) (?:passed|passing)\b/gm, // pytest, mocha
+  /^\s*Executed (\d+) tests?, with 0 failures\b/gm, // XCTest
+  /\bTest run with (\d+) tests?\b.* passed\b/gm, // Swift Testing
+  /\b(\d+)\/\1 tests passed\b/gm, // zig build
 ];
 
+/** Every count a runner printed, and each runner's total across its suites. */
 function testCounts(log) {
   const counts = new Set();
   const text = ungroupCounts(log);
   for (const pattern of TEST_COUNTS) {
-    for (const match of text.matchAll(pattern)) counts.add(match[1]);
+    const found = [...text.matchAll(pattern)].map((match) => Number(match[1]));
+    for (const count of found) counts.add(String(count));
+    // cargo prints a line per test binary, so "58 tests passed" may be 33 + 0 + 25.
+    if (found.length > 1) counts.add(String(found.reduce((sum, count) => sum + count, 0)));
   }
   return counts;
 }

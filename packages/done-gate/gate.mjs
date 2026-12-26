@@ -35,6 +35,7 @@ const STATIC_COMMANDS = [
   String.raw`go\s+vet\b`,
   String.raw`deno\s+(?:check|lint)\b`,
   String.raw`cargo\s+(?:check|clippy)\b`,
+  String.raw`zig\s+build\s+check\s*$`,
   String.raw`${RUNNER}(?:tsc|mypy|ruff|oxlint|eslint|golangci-lint)\b`,
 ].map((body) => new RegExp(CMD_START + body));
 

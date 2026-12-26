@@ -45,19 +45,18 @@ Documentation-only changes do not.
 ## Which commands
 
 The reminder names the commands that cover the files still dirty at settle.
-A successful run of one of those commands, as its own bash call, after the
-last edit is a verification run, so the gate does not fire again. Run them
-separately: `go test ./pkg/foo && golangci-lint run ./pkg/foo` is still one
-compound shell, and those do not count.
+A successful run of one of those commands after the last edit is a verification
+run, so the gate does not fire again. Checks joined with `&&` count, and so do
+read-only `git` steps among them: `git diff --check && cargo test`.
 Redirecting a check's output (`npm run check 2>&1`, `> log 2>&1`) does not make it compound. A pipe
 (`| tail`) or a chain (`; echo done`, `|| true`) usually does, because it can hide the check's exit status.
 
-One exception is a fail-fast batch like
-`set -eo pipefail; npm run check 2>&1 | tail -25; npm run smoke`.
-The batch can also record `git rev-parse HEAD` and `git diff HEAD | git hash-object --stdin`;
-those probes alone are not verification.
-Only `run check`, `run verify` and `run smoke` scripts with optional stderr merging
-and positive tail limits qualify. This also applies to background jobs: the gate
+A script that starts with `set` can use both, because the shell then keeps the exit status:
+`set -eo pipefail; npm run check 2>&1 | tail -25; npm run smoke`, one command to a line or
+separated by `;`. A pipe needs `pipefail` and may only go to `grep` or to `tail` with a positive limit;
+more than one step needs `-e`. Every step has to be a recognised check or a read-only `git`
+step (`status`, `rev-parse HEAD`, `branch --show-current`, `diff --check`, `diff --stat`, or
+`git diff HEAD | git hash-object --stdin`), and those alone are not verification. This also applies to background jobs: the gate
 needs a completed, untouched job read on the same revision, not a launch receipt.
 
 **Repository guidance wins.** Read `.pi/verify/SKILL.md` when it is a readable regular file. If `.pi/verify` itself is an executable regular file, the reminder suggests running it. An unusable entry, including an empty directory, falls back to scoped checks.
@@ -99,7 +98,7 @@ A passing build says the code compiles. It does not say the changed code ran. So
 the checks it recognises into two kinds:
 
 - **Compile or lint:** `tsc`, `eslint`, `oxlint`, `ruff`, `mypy`, `golangci-lint`, `go vet`,
-  `cargo check`, `cargo clippy`, `deno check`, `deno lint`, and `npm run lint` or `typecheck`.
+  `cargo check`, `cargo clippy`, `deno check`, `deno lint`, `zig build check`, and `npm run lint` or `typecheck`.
 - **Everything else it recognises:** tests, `.pi/verify`, `npm run check`, `npm run smoke`,
   `./scripts/test.sh` (and other `scripts/test|check|verify|smoke` scripts), `make test`, `deno
   test` and the rest. `stylua --check` and `selene` are in this group because they are the only checks the gate
@@ -171,7 +170,8 @@ adds one line to the reminder, or sends one if nothing else would:
   log shows tests passing. A runner that ends on an empty section after a full one, such as cargo's
   empty Doc-tests, is fine.
 - The message states the run's total (`all 12 tests pass`, `12/12`, `12 tests passed`) and the log
-  never shows that number. A count of what the work added or touched (`I added 3 tests`, `updated 2
+  never shows that number, nor do one runner's counts add up to it (cargo prints 33 and 25 for 58
+  tests). A count of what the work added or touched (`I added 3 tests`, `updated 2
   test files`) is not compared.
 
 A sentence that hedges ("all tests pass except the timing ones", "I did not run the tests") is left
@@ -312,12 +312,13 @@ unread.
   command exit status alone.
 - **Verification** is a `bash` call that runs, in command position: `.pi/verify`,
   `npm|pnpm|yarn|bun [run] test|check|lint|typecheck|verify`, `node --test`,
-  `go test|vet`, `cargo test|check|clippy`, `make test|check|lint|verify`, or
+  `go test|vet`, `cargo test|check|clippy`, `make test|check|lint|verify`,
+  `swift test`, `zig test`, a `zig build` step named `test` or `check` (or `test-…`), or
   `pytest`, `vitest`, `jest`, `tsc`, `mypy`, `ruff`, `oxlint`, `eslint`,
   `golangci-lint`, `stylua --check` or `selene` (optionally via `npx`, `bunx`,
-  `uv run`, `python -m`, …).
+  `uv run` with common options, `python -m`, …).
   Recognized standalone checks support an outer `rtk` prefix and environment
-  assignments. Except for the fail-fast batches above, compound shells/pipelines and listing/dry-run
+  assignments. Except for the forms above, compound shells/pipelines and listing/dry-run
   flags are conservatively not accepted: run the check as its own bash call,
   rather than `cd x && npm test`, `false && npm test` or `npm test || true`.
   A started check is `attempted`; only explicit host success and equal known

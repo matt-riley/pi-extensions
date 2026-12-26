@@ -250,6 +250,20 @@ test("fetchSnapshot collects later-page threads instead of silently declaring re
   );
 });
 
+test("fetchSnapshot passes on the conversation comments without judging them", async () => {
+  const page = threadPage([]);
+  page.data.repository.pullRequest.comments = { nodes: [{ id: "c1", viewerDidAuthor: false }] };
+  const { exec, calls } = fakeGh({ pages: [page] });
+  const snap = await fetchSnapshot(exec);
+  assert.deepEqual(
+    snap.comments.map((c) => c.id),
+    ["c1"],
+  );
+  assert.equal(assess(snap).verdict, "ready");
+  const query = calls.find((args) => args[0] === "api").find((arg) => arg.startsWith("query="));
+  assert.match(query, /latest: comments\(last:1\) \{ totalCount/);
+});
+
 test("review queries follow the PR URL rather than the current workspace repository", async () => {
   const { exec, calls } = fakeGh({
     pullRequest: pr({ url: "https://git.example.test/other/project/pull/7" }),

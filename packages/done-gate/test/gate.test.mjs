@@ -894,3 +894,69 @@ test("observeExternalEdits marks non-doc files dirty and invalidates prior verif
   assert.equal(state.dirty.has("README.md"), false);
   assert.equal(shouldNudge(state, "completed"), true);
 });
+
+test("the checks people really run count, alone or in a fail-fast batch", () => {
+  for (const command of [
+    "set -eo pipefail; git rev-parse HEAD; npm run check 2>&1|tail -22; npm run smoke 2>&1|tail -9",
+    "set -eo pipefail; zig build check test-e2e 2>&1 | grep -E 'Build Summary|error:' | tail -5",
+    "swift test",
+    "zig build test",
+    "zig build check test-e2e --summary all",
+    "zig build check",
+    "uv run --no-project --with demucs python .pi/verify",
+    "uv run .pi/verify",
+    "python .pi/verify",
+    "git rev-parse HEAD && git status --porcelain && cargo test --locked",
+    "git diff --check && cargo test",
+    "set -o pipefail; npm run check 2>&1 | tail -12",
+    "set -eo pipefail\ngit status --short\ncargo test --locked 2>&1 | tail -20\n.pi/verify",
+    "set -e; swift test; npm run lint",
+    "set -euo pipefail; zig build test",
+    "CARGO_NET_OFFLINE=true cargo test --locked",
+    "set -eo pipefail; npm run check 2>&1 |tail -30; npm run verify",
+  ])
+    assert.equal(isVerifyCommand(command), true, command);
+  assert.equal(checkKind("swift test"), "behavior");
+  assert.equal(checkKind("zig build test"), "behavior");
+  assert.equal(checkKind("zig build check"), "static");
+});
+
+test("a zero exit that does not prove the check passed is still not evidence", () => {
+  for (const command of [
+    "npm run check 2>&1 | tail -12",
+    "set -e; npm test | tail -5",
+    "set -o pipefail; npm test; npm run lint",
+    "set -eo pipefail; npm test | grep -q ok",
+    "set -e; npm test | grep ok",
+    "set -eo pipefail; npm test | tail -5 | cat",
+    "set -eo pipefail; npm test && true",
+    "set -eo pipefail; npm test || true",
+    "set -eo; npm test",
+    "set -e; set +e; npm test; npm run lint",
+    "set -eo pipefail; if false; then\nnpm test\nfi",
+    "zig build",
+    "zig build run",
+    "zig build install test-fixtures-x --help",
+    "uv run --with pytest app.py",
+    "uv run --directory /x pytest",
+    "git status",
+    "git diff HEAD | git hash-object --stdin",
+    "git reset --hard && npm test",
+    "git status --porcelain",
+    "swift build",
+    "set -e; npm test &",
+    "set -e; # npm test\nnpm test $(x)",
+    "! npm test",
+    "set -e; ! npm test",
+    "set -e # x; npm test",
+    "swift test list",
+    "swift test --list-tests",
+    "swift test --skip-build",
+    "zig build test -h",
+    "zig build -l test",
+    "zig build test --list-steps",
+    "git diff --check HEAD && npm test --help",
+    "set -eo pipefail; git diff --stat | tail -1",
+  ])
+    assert.equal(isVerifyCommand(command), false, command);
+});

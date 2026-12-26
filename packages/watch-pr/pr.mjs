@@ -17,9 +17,11 @@ const THREADS_QUERY = `query($o:String!,$r:String!,$n:Int!,$endCursor:String) {
   repository(owner:$o,name:$r) {
     pullRequest(number:$n) {
       headRefOid
+      comments(last:50) { nodes { id isMinimized viewerDidAuthor authorAssociation author { __typename } } }
       reviewThreads(first:100,after:$endCursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { id isResolved isOutdated path comments(first:1) { nodes { body } } }
+        nodes { id isResolved isOutdated path comments(first:1) { nodes { body viewerDidAuthor authorAssociation author { __typename } } }
+          latest: comments(last:1) { totalCount nodes { id isMinimized viewerDidAuthor authorAssociation author { __typename } } } }
       }
     }
   }
@@ -223,5 +225,7 @@ export async function fetchSnapshot(exec, ref) {
   }
   if (pages.at(-1).data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage)
     return unavailable("pagination incomplete");
-  return { pr, threads };
+  // For the watcher only: a conversation comment does not change the verdict.
+  const comments = pages.at(-1).data.repository.pullRequest.comments?.nodes ?? [];
+  return { pr, threads, comments };
 }

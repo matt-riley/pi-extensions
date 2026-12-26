@@ -41,6 +41,29 @@ const ADVICE = {
   user_error: "invocation — fix the arguments or the directory, then retry",
 };
 
+// The host's own timeout lines, each alone on its line. A log that only mentions one is not a match.
+const HOST_TIMEOUTS = [
+  [/^(?:Script error: ?)?Script timed out: Execution timed out after (\d+) ms\.?$/m, 1000],
+  [/^(?:Error: )?Command timed out after (\d+(?:\.\d+)?) seconds\.?$/m, 1],
+];
+
+/**
+ * What to do when the host stopped the call at its time limit, or null. This is
+ * known, not judged: the same call under the same limit is stopped again.
+ */
+export function timeoutAdvice(output) {
+  for (const [pattern, perSecond] of HOST_TIMEOUTS) {
+    const limit = pattern.exec(String(output ?? ""))?.[1];
+    if (limit)
+      return (
+        `Failure triage: time limit — stopped after ${Number(limit) / perSecond}s, so do not rerun it unchanged. ` +
+        "First check what the interrupted work already did. Then run it as a background job " +
+        "(`terminal_start`), set a longer timeout, or split it up."
+      );
+  }
+  return null;
+}
+
 export const LEAK_WARNING =
   "Secret in the output: do not repeat the value in a reply, a file, or another command — refer to it by name, and tell the user it appeared.";
 
