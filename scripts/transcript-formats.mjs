@@ -209,7 +209,7 @@ export function transcriptReader(agent) {
 // neither, and parsing them all makes a large history slow.
 const RELEVANT = {
   pi: ['"session"', '"user"'],
-  claude: ['"type":"user"', '"queued_command"'],
+  claude: ['"user"', '"queued_command"'],
   codex: ['"session_meta"', '"turn_context"', '"UserMessage"', '"user_message"'],
 };
 

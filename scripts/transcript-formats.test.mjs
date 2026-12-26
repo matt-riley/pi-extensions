@@ -49,6 +49,12 @@ test("Claude: keeps what the user typed, with its place and project", () => {
   ]);
 });
 
+test("Claude: reads a record written with spaces after its colons", () => {
+  const spaced = JSON.stringify(JSON.parse(claude("spaced out")), null, 1).replace(/\n\s*/g, " ");
+  assert.match(spaced, /"type": "user"/);
+  assert.deepEqual(texts([spaced], "claude"), ["spaced out"]);
+});
+
 test("Claude: drops tool results, injected text and other agents", () => {
   const lines = [
     claude([{ type: "tool_result", tool_use_id: "t", content: "output" }]),
