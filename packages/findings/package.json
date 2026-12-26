@@ -1,0 +1,7 @@
+{
+  "name": "pi-findings",
+  "version": "0.1.0",
+  "description": "Keep audit findings in a checklist file, and send the agent back while findings it was working through are still open.",
+  "license": "MIT",
+  "type": "module"
+}

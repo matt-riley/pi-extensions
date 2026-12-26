@@ -59,6 +59,7 @@ const EXPECTED = new Map([
   ["architecture_check", { annotations: LOCAL_READ, deferred: true }],
   ["affected_tests", { annotations: LOCAL_READ, deferred: true }],
   ["decision_log", { annotations: LOCAL_DESTRUCTIVE, deferred: true }],
+  ["audit_findings", { annotations: LOCAL_DESTRUCTIVE, deferred: true }],
   ["review_panel", { annotations: LOCAL_READ, deferred: true }],
   ["swarm_report", { annotations: LOCAL_READ, deferred: true }],
   ["rerun_findings", { annotations: LOCAL_DESTRUCTIVE, deferred: true }],

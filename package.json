@@ -67,6 +67,7 @@
       "./packages/agents/index.ts",
       "./packages/quality/index.ts",
       "./packages/trail/index.ts",
+      "./packages/findings/index.ts",
       "./packages/checkpoint/index.ts",
       "./packages/budget/index.ts",
       "./packages/safe-compact/index.ts"

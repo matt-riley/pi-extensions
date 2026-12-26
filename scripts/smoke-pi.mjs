@@ -25,6 +25,7 @@ let stderr = "";
 let sequence = 0;
 let phase = "blocked";
 let scripted;
+let lastMessages = [];
 let agentsApproval = null;
 let requests = 0;
 let childRequests = 0;
@@ -71,6 +72,7 @@ const server = createServer(async (req, res) => {
     .filter((name) => typeof name === "string");
   const messages = body.messages ?? [];
   if (phase === "resources") resourceRequests.push(messages);
+  lastMessages = messages;
   const last = messages.at(-1);
   const user = messages.findLast((message) => message.role === "user");
   const isChild = JSON.stringify(user?.content).includes("SMOKE_CHILD_TASK");
@@ -867,6 +869,27 @@ export default function (pi) {
     /^ts\tphase\tdecision\twhy\tevidence\tresult\n.*\tverify\tkeep the fixture\t/,
   );
   console.log("ok: decision_log appends a trail row and reports evidence that does not resolve");
+
+  const findingsTool = (params) =>
+    codeTool(`text(await tools.audit_findings(${JSON.stringify(params)}));`);
+  scripted = [findingsTool({ add: ["cache never expires", "dead export"] })];
+  let asked = requests;
+  const audited = await prompt("SMOKE_AUDIT: run an audit of the fixture.");
+  assert.match(JSON.stringify(audited), /- \[ \] 2\. dead export/);
+  assert.equal(requests - asked, 2, "reporting findings must not buy an extra turn");
+  assert.match(JSON.stringify(lastMessages), /save each finding with the `audit_findings` tool/);
+  scripted = [findingsTool({ update: [{ id: 1, status: "fixed", note: "smoke" }] })];
+  asked = requests;
+  const worked = await prompt("SMOKE_AUDIT_FIX: fix them.");
+  assert.match(JSON.stringify(worked), /1 of 2 audit findings open:/);
+  assert.equal(requests - asked, 3, "an open finding should buy exactly one extra turn");
+  assert.match(
+    await readFile(path.join(cwd, ".pi/runs/findings.md"), "utf8"),
+    /- \[x\] 1\. cache never expires — fixed: smoke\n- \[ \] 2\. dead export\n/,
+  );
+  console.log(
+    "ok: an audit is saved as a checklist and the agent is sent back while findings are open",
+  );
 
   const rerunText = `\`\`\`json\n${JSON.stringify({
     findings: [

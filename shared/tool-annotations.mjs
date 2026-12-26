@@ -53,6 +53,7 @@ export const OWNED_TOOL_NAMES = new Set([
   "architecture_check",
   "affected_tests",
   "decision_log",
+  "audit_findings",
   "review_panel",
   "swarm_report",
   "rerun_findings",
