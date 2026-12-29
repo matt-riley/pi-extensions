@@ -21,6 +21,7 @@ import {
 import { LOCAL_DESTRUCTIVE } from "../../shared/tool-annotations.mjs";
 import { appendDecision, checkEvidence, describeResult } from "../../shared/trail.mjs";
 import { createWorktrees, runGit } from "../../shared/worktree.mjs";
+import { handleEvalCommand } from "./research-eval.mjs";
 
 import { loadGoals, loadPrinciples } from "./core-files.mjs";
 import { evaluateJobEvidence, measureGoalOnce } from "./measure-goals.mjs";
@@ -538,6 +539,19 @@ export function installEmpiricalResearch(pi, deps = {}) {
   const handler = async (args, ctx) => {
     const cwd = ctx.cwd ?? process.cwd();
     const ask = String(args ?? "").trim();
+    if (!ask) {
+      ctx.ui?.notify?.(
+        "Usage: /empirical-research <ask> | stop | --eval [build|grade <file>|--live --confirm]",
+        "error",
+      );
+      return;
+    }
+    if (ask === "--eval" || ask.startsWith("--eval ")) {
+      await handleEvalCommand(ask.slice(6).trim(), cwd, ctx, {
+        runIsolatedSession: deps.runIsolatedSession,
+      });
+      return;
+    }
 
     if (ask === "stop") {
       if (!active) {
@@ -705,7 +719,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
 
   pi.registerCommand("empirical-research", {
     description:
-      "Test an ask against .pi/principles.md and .pi/goals.json with a falsifying experiment: /empirical-research <ask> | stop",
+      "Test an ask against .pi/principles.md and .pi/goals.json, or run eval: /empirical-research <ask> | stop | --eval [build|grade <file>|--live --confirm]",
     handler,
   });
 }

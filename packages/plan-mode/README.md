@@ -188,8 +188,11 @@ so plan mode needs no in-memory plan retention.
   source of truth.
 - `/plan start` still exists as a no-prompt way to enter plan mode, but
   `/plan <prompt>` is the intended entry point.
-- There is no export command, fresh-session handoff, settings file, or tool
-  pre-selection menu.
+- There is no export command, fresh-session handoff, or tool pre-selection menu.
+- **Settings (`pi-extensions.json`):** set `"planMode": { "includePrinciplesAndGoals": true }`
+  (default `false`) in user or trusted project `pi-extensions.json` to inject validated
+  `.pi/principles.md` and `.pi/goals.json` into `/plan` prompts. Invalid settings or
+  missing/malformed files are surfaced as notices.
 - The bash guard is a **fail-closed read-only allowlist**: plan-mode bash is
   limited to inspection commands (see `shared/bash-policy.mjs`). Test runners
   (`npm test`, `go test`), script interpreters (`node`, `python3 -c`),

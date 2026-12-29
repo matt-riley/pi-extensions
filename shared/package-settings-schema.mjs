@@ -39,6 +39,34 @@ export const SETTINGS_SCHEMA = {
         description:
           "Optional shell command run in a new throwaway worktree before /empirical-research experiments (for example, to link or install dependencies).",
       },
+      evalMaxRuns: {
+        type: "integer",
+        min: 2,
+        max: 8,
+        default: 8,
+        description: "Maximum isolated model runs for /empirical-research --eval --live.",
+      },
+      evalTimeoutSeconds: {
+        type: "integer",
+        min: 10,
+        max: 90,
+        default: 90,
+        description: "Per-run timeout in seconds for /empirical-research --eval --live.",
+      },
+      evalMaxTurns: {
+        type: "integer",
+        min: 1,
+        max: 6,
+        default: 6,
+        description: "Maximum turns per isolated run for /empirical-research --eval --live.",
+      },
+      evalMaxCostUsd: {
+        type: "number",
+        exclusiveMin: 0,
+        max: 2,
+        default: 2,
+        description: "Maximum reported USD cost ceiling for /empirical-research --eval --live.",
+      },
     },
   },
   budget: {
@@ -223,6 +251,18 @@ export const SETTINGS_SCHEMA = {
         default: 4000,
         env: "PI_GUARDRAIL_TIMEOUT_MS",
         description: "Guardrail judge timeout in milliseconds.",
+      },
+    },
+  },
+  planMode: {
+    description: "Optional project context for /plan mode.",
+    properties: {
+      includePrinciplesAndGoals: {
+        type: "boolean",
+        booleanStyle: "opt-in",
+        default: false,
+        description:
+          "Include trusted project .pi/principles.md and .pi/goals.json in /plan prompts (off by default).",
       },
     },
   },

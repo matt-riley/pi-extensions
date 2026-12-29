@@ -24,6 +24,8 @@
 // survives compaction and is the implementation handoff, so plan mode never
 // needs in-memory retention. A footer status and a widget show the state.
 
+import { loadGoals, loadPrinciples } from "../../shared/core-files.mjs";
+import { isProjectTrusted, loadPackageSettings } from "../../shared/package-settings.mjs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -421,11 +423,51 @@ export default function planMode(pi: ExtensionAPI) {
   // Pi 1.2+: add a prompt section instead of returning `systemPrompt`, which
   // would replace the whole prompt (and every other extension's sections).
   // Applies to custom-message runs too: plan mode restricts every run.
-  pi.on("before_agent_start", (event) => {
+  pi.on("before_agent_start", (event, ctx) => {
     if (state.enabled) activatePlanTools();
     // Outside plan mode the agent still gets a short note that it can ask.
     const [name, text] = promptSection(state.enabled, PLAN_MODE_PROMPT);
     event.systemPromptOptions.sections[name] = text;
+    if (!state.enabled || !isProjectTrusted(ctx)) return;
+    const cwd = ctx?.cwd ?? process.cwd();
+    let settings;
+    try {
+      settings = loadPackageSettings("planMode", { cwd, ctx });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      ctx?.ui?.notify?.(`plan-mode: invalid settings: ${msg}`, "error");
+      return;
+    }
+    if (!settings.includePrinciplesAndGoals) return;
+    const pRes = loadPrinciples(cwd, ctx);
+    const gRes = loadGoals(cwd, ctx);
+    const fileErrors = [...(pRes.ok ? [] : pRes.errors), ...(gRes.ok ? [] : gRes.errors)];
+    if (fileErrors.length > 0) {
+      ctx?.ui?.notify?.(
+        `plan-mode: cannot load principles/goals (planMode.includePrinciplesAndGoals is enabled): ${fileErrors.join("; ")}`,
+        "warning",
+      );
+    }
+    const lines: string[] = [];
+    if (pRes.ok && pRes.principles.length > 0) {
+      lines.push("Project design principles (.pi/principles.md):");
+      for (const p of pRes.principles) {
+        const tag = p.hardInvariant ? " [hard invariant]" : "";
+        lines.push(`- ${p.id}${tag}: ${p.text}`);
+      }
+    }
+    if (gRes.ok && gRes.goals.length > 0) {
+      lines.push("Project measurable goals (.pi/goals.json):");
+      for (const g of gRes.goals) {
+        const op = g.measure.direction === "lower" ? "<=" : ">=";
+        lines.push(
+          `- ${g.id} (priority ${g.priority}, ${g.subsystem}): ${g.goal} [bar ${op} ${g.measure.bar} ${g.measure.unit}]`,
+        );
+      }
+    }
+    if (lines.length > 0) {
+      event.systemPromptOptions.sections.plan_principles_and_goals = lines.join("\n");
+    }
   });
 
   // --- Tool-call blocking ----------------------------------------------------

@@ -180,3 +180,22 @@ Configure options under the `agents` key in user or trusted project `pi-extensio
   `.pi/principles.md` (trusted projects only) to flag principles a lint, test, or CI
   check could enforce instead of prose.
 
+### Blinded eval (`/empirical-research --eval`) and opt-in `/plan` setting
+
+- `/empirical-research --eval build [--source <file>]`: reads user-supplied cases from
+  `.pi/eval-cases-source.json` (or `--source <file>`) and freezes them to
+  `.pi/runs/eval-cases.json` with a SHA-256 hash. Refuses to overwrite already-frozen
+  cases (no reruns to improve the result).
+- `/empirical-research --eval grade <transcripts.json>`: verifies the frozen hash,
+  rejects missing/duplicate/invalid runs, refuses regrading the same frozen set with new
+  transcripts, reports agreement per case, and flags principles that were never used or
+  never changed an answer. There is no automatic autonomy switch.
+- `/empirical-research --eval --live --confirm`: opt-in only, requires explicit
+  `--confirm`, records that an attempt started before the first run, replays each case
+  twice in empty isolated temp directories (`--no-context-files --no-approve --no-tools`),
+  fails closed on timeouts, non-zero exits, unknown cost, or unparseable output, and
+  enforces the caps in `pi-extensions.json` (`agents.evalMaxRuns`,
+  `agents.evalTimeoutSeconds`, `agents.evalMaxTurns`, `agents.evalMaxCostUsd`).
+- **Opt-in `/plan` integration:** set `"planMode": { "includePrinciplesAndGoals": true }`
+  in trusted project `.pi/pi-extensions.json` (default `false`) to include validated
+  `.pi/principles.md` and `.pi/goals.json` in `/plan` prompts.
