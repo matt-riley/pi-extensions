@@ -466,6 +466,7 @@ export default function (pi) {
     "skill:lint-rules",
     "skill:swarm",
     "skill:test-driven-development",
+    "skill:ui-review",
   ]);
   for (const name of [
     "review",

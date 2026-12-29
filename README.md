@@ -83,6 +83,8 @@ Seven bundled skills support the prompt templates:
 | `swarm` | `/swarm`, `/simplify` | Fan a check out to parallel children; a missing or malformed result is a gap, never a pass. Needs subagents on. |
 | `lint-rules` | `/garden`, `/quality` | Turn recurring smells into native lint rules with pass/fail fixtures. |
 
+One more bundled skill, `ui-review`, has no prompt of its own. It reviews web screens for the habits that make an interface look AI-generated, deleting before adjusting, and lets the site's own design tokens and decisions win. It is about visual screens; `interface-design` is about module boundaries and public APIs.
+
 `/skill-search <task>` finds a local skill and prepares a prompt for you to
 review. `/workflow <task>` guides the agent through investigation, implementation,
 verification and review; it does not grant permission to push, publish or deploy.
