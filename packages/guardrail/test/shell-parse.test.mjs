@@ -147,6 +147,57 @@ test("findHead skips env assignments and leading flags", () => {
   assert.deepEqual(findHead(tokenize("rm -rf x")), { head: "rm", args: ["-rf", "x"] });
 });
 
+test("redirectTargets: non-BMP characters before a substitution do not hide a later redirect", () => {
+  // Regression: blankSpans split the text by code point but indexed it by
+  // UTF-16 offset, so each astral character shifted the blanked span right.
+  assert.deepEqual(redirectTargets("😀😀😀 $(aaaa) >f"), [{ op: ">", target: "f" }]);
+  assert.deepEqual(redirectTargets("abc $(aaaa) >f"), [{ op: ">", target: "f" }]);
+});
+
+test("collectSubstitutions: quotes inside $( ) do not end the substitution early", () => {
+  // Regression: the inner scan ignored quotes, so a ) inside quotes closed it.
+  assert.deepEqual(collectSubstitutions('echo $(echo ")" ; rm x)'), ['echo ")" ; rm x']);
+  assert.deepEqual(collectSubstitutions("echo $(echo ')' ; rm x)"), ["echo ')' ; rm x"]);
+  assert.deepEqual(collectSubstitutions('echo $(echo "(" ; rm x)'), ['echo "(" ; rm x']);
+});
+
+test("collectSubstitutions: an escaped backtick does not end a backtick substitution", () => {
+  // Regression: indexOf stopped at the escaped backtick, and the rest of the
+  // line, including a later substitution, was swallowed as its body.
+  const input = "echo `echo \\`a\\`` ; echo $(b)";
+  assert.deepEqual(collectSubstitutions(input), ["echo \\`a\\`", "b"]);
+});
+
+test("stripHeredocs: a here-string or a quoted << does not open a heredoc", () => {
+  // Regression: <<< and a << inside quotes were read as heredoc openers, so
+  // the following lines vanished from the shell text.
+  assert.deepEqual(stripHeredocs("cat <<< foo\nrm -rf x > y\necho done"), {
+    text: "cat <<< foo\nrm -rf x > y\necho done",
+    bodies: [],
+  });
+  assert.deepEqual(stripHeredocs("echo \"<<'EOF'\"\nrm -rf x > y\nEOF\necho done"), {
+    text: "echo \"<<'EOF'\"\nrm -rf x > y\nEOF\necho done",
+    bodies: [],
+  });
+  assert.deepEqual(stripHeredocs("echo '<<EOF'\nrm -rf x\nEOF"), {
+    text: "echo '<<EOF'\nrm -rf x\nEOF",
+    bodies: [],
+  });
+});
+
+test("stripHeredocs: two heredocs on one line, and a backslash-quoted delimiter", () => {
+  assert.deepEqual(stripHeredocs("cat <<A <<B\naaa\nA\nbbb\nB\necho done"), {
+    text: "cat <<A <<B\necho done",
+    bodies: [
+      { marker: "A", quoted: false, body: "aaa" },
+      { marker: "B", quoted: false, body: "bbb" },
+    ],
+  });
+  assert.deepEqual(stripHeredocs("cat <<\\EOF\n'x'\nEOF\necho done"), {
+    text: "cat <<\\EOF\necho done",
+    bodies: [{ marker: "EOF", quoted: true, body: "'x'" }],
+  });
+});
 // ---------------------------------------------------------------------------
 // Properties (fast-check). Every run uses a fixed seed, so CI is deterministic;
 // a failure prints the seed and path, and replaying them reproduces it:
@@ -207,9 +258,7 @@ test("property: splitting into segments and rejoining keeps the word tokens", as
   // Plain words and single-quoted words survive tokenize unchanged.
   const safePiece = fc.oneof(
     word.map((w) => ({ kind: "word", text: w })),
-    quotedBody
-      .filter((b) => !b.includes("'"))
-      .map((body) => ({ kind: "quoted", text: "'" + body + "'" })),
+    quotedBody.map((body) => ({ kind: "quoted", text: "'" + body + "'" })),
     chainOp.map((op) => ({ kind: "op", text: " " + op + " " })),
   );
   await fc.assert(
@@ -328,6 +377,127 @@ test("property: heredoc bodies are data and never stay in the shell text", async
         assert.equal(result.text, [open, ...after].join("\n"));
       },
     ),
+    RUNS,
+  );
+});
+
+test("property: non-BMP characters before a substitution do not hide a later redirect", async () => {
+  const astral = fc.constantFrom("😀", "🚀", "𝄞", "𠮷");
+  await fc.assert(
+    fc.property(
+      fc.array(astral, { minLength: 1, maxLength: 4 }),
+      word,
+      fc.boolean(),
+      // A bare - is a descriptor target (>&-), reported as null by design.
+      word.filter((t) => t !== "-"),
+      (chars, inner, backtick, target) => {
+        const sub = backtick ? BT + inner + BT : "$(" + inner + ")";
+        const input = chars.join("") + " " + sub + " >" + target;
+        assert.deepEqual(redirectTargets(input), [{ op: ">", target }]);
+      },
+    ),
+    RUNS,
+  );
+});
+
+test("property: a quoted parenthesis inside $( ) does not end the substitution", async () => {
+  await fc.assert(
+    fc.property(
+      word,
+      fc.constantFrom("'", '"'),
+      fc.constantFrom(")", "(", ") ;", "(x)"),
+      word,
+      fc.constantFrom(" ; ", " && ", " | "),
+      word,
+      (w, q, quoted, tail, op, last) => {
+        const inner = "echo " + q + quoted + q + " " + tail;
+        const input = w + " $(" + inner + ")" + op + last;
+        assert.deepEqual(collectSubstitutions(input), [inner]);
+      },
+    ),
+    RUNS,
+  );
+});
+
+test("property: an escaped backtick does not end a backtick substitution", async () => {
+  await fc.assert(
+    fc.property(word, word, word, fc.constantFrom(" ; ", " && ", " | "), (w, a, body, op) => {
+      const inner = "echo \\" + BT + a + "\\" + BT;
+      const input = w + " " + BT + inner + BT + op + "echo $(" + body + ")";
+      assert.deepEqual(collectSubstitutions(input), [inner, body]);
+    }),
+    RUNS,
+  );
+});
+
+test("property: here-strings and quoted << text leave the following lines as shell", async () => {
+  const marker = fc.constantFrom("EOF", "END", "foo");
+  await fc.assert(
+    fc.property(
+      word,
+      marker,
+      fc.constantFrom("<<<", "quoted-double", "quoted-single"),
+      fc.array(word, { minLength: 1, maxLength: 3 }),
+      (cmd, m, form, after) => {
+        let open = cmd + " '<<" + m + "'";
+        if (form === "<<<") open = cmd + " <<< " + m;
+        if (form === "quoted-double") open = cmd + " \"<<'" + m + "'\"";
+        const lines = [open, ...after, m, "echo done"];
+        const result = stripHeredocs(lines.join("\n"));
+        assert.equal(result.text, lines.join("\n"));
+        assert.deepEqual(result.bodies, []);
+      },
+    ),
+    RUNS,
+  );
+});
+
+test("property: several heredocs on one line each take their own body", async () => {
+  const markers = fc.uniqueArray(fc.constantFrom("A", "B", "C", "EOF"), {
+    minLength: 2,
+    maxLength: 3,
+  });
+  await fc.assert(
+    fc.property(word, markers, fc.array(word, { maxLength: 2 }), (cmd, ms, after) => {
+      const open = cmd + ms.map((m) => " <<" + m).join("");
+      const lines = [open];
+      const bodies = ms.map((m, k) => [m + "_" + k, "x" + k]);
+      for (let k = 0; k < ms.length; k++) lines.push(...bodies[k], ms[k]);
+      lines.push(...after);
+      const result = stripHeredocs(lines.join("\n"));
+      assert.equal(result.text, [open, ...after].join("\n"));
+      assert.deepEqual(
+        result.bodies,
+        ms.map((m, k) => ({ marker: m, quoted: false, body: bodies[k].join("\n") })),
+      );
+    }),
+    RUNS,
+  );
+});
+
+test("property: a backslash-quoted heredoc delimiter opens a quoted heredoc", async () => {
+  const marker = fc.constantFrom("EOF", "END", "X_1");
+  await fc.assert(
+    fc.property(word, marker, fc.array(word, { maxLength: 3 }), (cmd, m, after) => {
+      const open = cmd + " <<\\" + m;
+      const body = ["'$(rm x)'", "a > b"];
+      const result = stripHeredocs([open, ...body, m, ...after].join("\n"));
+      assert.equal(result.text, [open, ...after].join("\n"));
+      assert.deepEqual(result.bodies, [{ marker: m, quoted: true, body: body.join("\n") }]);
+    }),
+    RUNS,
+  );
+});
+
+test("property: in an unquoted heredoc body, quotes are literal and substitutions are still seen", async () => {
+  await fc.assert(
+    fc.property(word, fc.constantFrom("'", '"'), fc.boolean(), (body, q, backtick) => {
+      const sub = backtick ? BT + body + BT : "$(" + body + ")";
+      const text = "x " + q + sub + q + " y";
+      assert.deepEqual(collectSubstitutions(text, { quotesLiteral: true }), [body]);
+      // Without the option, the same quotes suppress it, as in shell text.
+      assert.deepEqual(collectSubstitutions(text), q === "'" ? [] : [body]);
+    }),
     RUNS,
   );
 });

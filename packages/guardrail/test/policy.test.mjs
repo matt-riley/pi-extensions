@@ -679,3 +679,15 @@ test("a script run by path is inspected like one run by an interpreter", () => {
   assert.equal(verdict("./cleanup.sh", { scriptTexts: { "./cleanup.sh": "rm -rf ~" } }), "block");
   assert.equal(verdict("bash -e cleanup.sh", { scriptTexts: { "cleanup.sh": "ls" } }), "allow");
 });
+
+test("guardrail: lines hidden by a here-string or a quoted << are still judged", () => {
+  assert.equal(verdict("cat <<< foo\nrm -rf ~"), "block");
+  assert.equal(verdict("echo \"<<'EOF'\"\nrm -rf ~\nEOF"), "block");
+});
+
+test("guardrail: quotes in an unquoted heredoc body are literal, so substitutions inside them count", () => {
+  assert.equal(verdict("cat <<EOF\n$(rm -rf ~)\nEOF"), "block");
+  assert.equal(verdict("cat <<EOF\n'$(rm -rf ~)'\nEOF"), "block");
+  // A quoted heredoc expands nothing, quotes or not.
+  assert.equal(verdict("cat <<'EOF'\n'$(rm -rf ~)'\nEOF"), "allow");
+});

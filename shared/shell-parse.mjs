@@ -197,7 +197,8 @@ export function redirectTargets(segment) {
 
 function blankSpans(text, spans) {
   if (!spans.length) return text;
-  const chars = [...text];
+  // Index by UTF-16 unit, the same offsets the span scanners report.
+  const chars = text.split("");
   for (const [start, end] of spans) {
     for (let i = start; i < end && i < chars.length; i++) chars[i] = " ";
   }
@@ -228,34 +229,105 @@ export function stripHeredocs(input) {
   const bodies = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const match = /<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/.exec(line);
     kept.push(line);
-    if (!match) continue;
-    const [, dash, quote, marker] = match;
-    const body = [];
-    i++;
-    for (; i < lines.length; i++) {
-      const candidate = dash ? lines[i].replace(/^\t+/, "") : lines[i];
-      if (candidate.trim() === marker) break;
-      body.push(lines[i]);
+    for (const { dash, quoted, marker } of heredocOpeners(line)) {
+      const body = [];
+      i++;
+      for (; i < lines.length; i++) {
+        const candidate = dash ? lines[i].replace(/^\t+/, "") : lines[i];
+        if (candidate.trim() === marker) break;
+        body.push(lines[i]);
+      }
+      bodies.push({ marker, quoted, body: body.join("\n") });
     }
-    bodies.push({ marker, quoted: quote !== "", body: body.join("\n") });
   }
   return { text: kept.join("\n"), bodies };
+}
+
+// Heredoc openers on one line, outside quotes. <<< is a here-string, not a
+// heredoc. A delimiter quoted with ', " or a backslash makes the body quoted.
+function heredocOpeners(line) {
+  const openers = [];
+  let quote = null;
+  let i = 0;
+  const n = line.length;
+  while (i < n) {
+    const ch = line[i];
+    if (quote) {
+      if (quote === '"' && ch === "\\") {
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      i++;
+      continue;
+    }
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "<" && line[i + 1] === "<") {
+      if (line[i + 2] === "<" || line[i - 1] === "<") {
+        i += line[i + 2] === "<" ? 3 : 1;
+        continue;
+      }
+      let j = i + 2;
+      const dash = line[j] === "-";
+      if (dash) j++;
+      while (line[j] === " " || line[j] === "\t") j++;
+      let quoted = false;
+      let marker = "";
+      const q = line[j];
+      if (q === "'" || q === '"') {
+        const close = line.indexOf(q, j + 1);
+        if (close < 0) {
+          i += 2;
+          continue;
+        }
+        quoted = true;
+        marker = line.slice(j + 1, close);
+        j = close + 1;
+      } else {
+        if (q === "\\") {
+          quoted = true;
+          j++;
+        }
+        const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(line.slice(j));
+        if (!m) {
+          i += 2;
+          continue;
+        }
+        marker = m[0];
+        j += marker.length;
+      }
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(marker)) openers.push({ dash, quoted, marker });
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  return openers;
 }
 
 // The bodies of $() and backtick substitutions, quote-aware, outermost only.
 // The guardrail evaluates these as commands of their own: `echo $(rm -rf ~)`
 // is a delete with an audience, and a parser that stops at the first word
 // would see only `echo`.
-export function collectSubstitutions(segment) {
-  return substitutionSpans(segment).map(
+// quotesLiteral is for unquoted heredoc bodies, where quote characters are
+// data: '$(rm -rf ~)' still runs the substitution there.
+export function collectSubstitutions(segment, options) {
+  return substitutionSpans(segment, options).map(
     ([start, end, inner]) => inner ?? segment.slice(start, end),
   );
 }
 
 /** [start, end, inner] for every $() and backtick body, quote-aware. */
-function substitutionSpans(segment) {
+function substitutionSpans(segment, { quotesLiteral = false } = {}) {
   const out = [];
   const n = segment.length;
   let quote = null;
@@ -263,7 +335,7 @@ function substitutionSpans(segment) {
   while (i < n) {
     const ch = segment[i];
     // A backslash is literal inside single quotes, so it must not swallow the
-    // closing quote: in 'a\\' the quote ends the string.
+    // closing quote: in 'a\' the quote ends the string.
     if (ch === "\\" && quote !== "'") {
       i += 2;
       continue;
@@ -273,12 +345,12 @@ function substitutionSpans(segment) {
       i++;
       continue;
     }
-    if (quote === null && ch === "'") {
+    if (quote === null && ch === "'" && !quotesLiteral) {
       quote = "'";
       i++;
       continue;
     }
-    if (ch === '"') {
+    if (ch === '"' && !quotesLiteral) {
       // Toggle: entering and leaving are both handled here (an apostrophe
       // inside double quotes, as in "don't", must not start a string).
       quote = quote === '"' ? null : '"';
@@ -287,44 +359,86 @@ function substitutionSpans(segment) {
     }
 
     if (ch === "`") {
-      const end = segment.indexOf("`", i + 1);
-      if (end < 0) {
-        out.push([i, n, segment.slice(i + 1)]);
-        break;
-      }
-      out.push([i, end + 1, segment.slice(i + 1, end)]);
-      i = end + 1;
+      const end = endOfBacktick(segment, i);
+      out.push([i, end ?? n, segment.slice(i + 1, end === null ? n : end - 1)]);
+      if (end === null) break;
+      i = end;
       continue;
     }
     if (ch === "$" && segment[i + 1] === "(") {
-      let depth = 1;
-      let j = i + 2;
-      while (j < n && depth > 0) {
-        const c = segment[j];
-        if (c === "\\") {
-          j += 2;
-          continue;
-        }
-        if (c === "(") {
-          depth++;
-          j++;
-          continue;
-        }
-        if (c === ")") {
-          depth--;
-          if (depth === 0) break;
-          j++;
-          continue;
-        }
-        j++;
-      }
-      out.push([i, j + 1, segment.slice(i + 2, j)]);
-      i = j + 1;
+      const end = endOfDollarParen(segment, i);
+      out.push([i, end ?? n, segment.slice(i + 2, end === null ? n : end - 1)]);
+      i = end ?? n;
       continue;
     }
     i++;
   }
   return out;
+}
+
+// Index just past the backtick that closes the one at open, or null when
+// there is none. A backslash escapes the next character, including a backtick.
+function endOfBacktick(segment, open) {
+  let j = open + 1;
+  while (j < segment.length) {
+    if (segment[j] === "\\") {
+      j += 2;
+      continue;
+    }
+    if (segment[j] === "`") return j + 1;
+    j++;
+  }
+  return null;
+}
+
+// Index just past the ) that closes the $( at start, or null when there is
+// none. Quotes count: a parenthesis inside quotes is literal, except that a
+// nested substitution inside double quotes is still syntax. Parentheses in
+// nested substitutions and backticks are skipped with them.
+function endOfDollarParen(segment, start) {
+  const n = segment.length;
+  let depth = 1;
+  let quote = null;
+  let j = start + 2;
+  while (j < n) {
+    const c = segment[j];
+    if (c === "\\" && quote !== "'") {
+      j += 2;
+      continue;
+    }
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      j++;
+      continue;
+    }
+    if (c === "`" && quote !== "'") {
+      j = endOfBacktick(segment, j) ?? n;
+      continue;
+    }
+    if (c === "$" && segment[j + 1] === "(" && quote !== "'") {
+      const end = endOfDollarParen(segment, j);
+      if (end === null) return null;
+      j = end;
+      continue;
+    }
+    if (quote === '"') {
+      if (c === '"') quote = null;
+      j++;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      j++;
+      continue;
+    }
+    if (c === "(") depth++;
+    if (c === ")") {
+      depth--;
+      if (depth === 0) return j + 1;
+    }
+    j++;
+  }
+  return null;
 }
 
 // Commands that run the rest of their arguments as a command: the flags that

@@ -565,7 +565,9 @@ export function evaluateBashCommand(command, options = {}) {
   // unquoted heredoc body expands the same way before it is written.
   const substitutions = [
     ...collectSubstitutions(text),
-    ...bodies.filter((b) => !b.quoted).flatMap((b) => collectSubstitutions(b.body)),
+    ...bodies
+      .filter((b) => !b.quoted)
+      .flatMap((b) => collectSubstitutions(b.body, { quotesLiteral: true })),
     // eval and find -exec payloads are commands the head does not name.
     ...nested,
   ];
