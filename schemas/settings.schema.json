@@ -35,12 +35,13 @@
           "maximum": 600000,
           "default": 60000
         },
-        "maxWorktrees": {
-          "description": "Maximum concurrent throwaway worktrees for /empirical-research.",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 5,
-          "default": 1
+        "worktreeSetup": {
+          "description": "Optional shell command run in a new throwaway worktree before /empirical-research experiments (for example, to link or install dependencies).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "evalMaxRuns": {
           "description": "Maximum isolated model runs for /empirical-research --eval --live.",

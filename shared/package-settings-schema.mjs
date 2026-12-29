@@ -32,12 +32,12 @@ export const SETTINGS_SCHEMA = {
         default: 60000,
         description: "Timeout in milliseconds for goal measurement and gate commands.",
       },
-      maxWorktrees: {
-        type: "integer",
-        min: 1,
-        max: 5,
-        default: 1,
-        description: "Maximum concurrent throwaway worktrees for /empirical-research.",
+      worktreeSetup: {
+        type: "string",
+        nullable: true,
+        default: null,
+        description:
+          "Optional shell command run in a new throwaway worktree before /empirical-research experiments (for example, to link or install dependencies).",
       },
       evalMaxRuns: {
         type: "integer",

@@ -217,4 +217,56 @@ describe("Slice 2 end-to-end through registered commands, tool, and subagent con
     assert.ok(h.notes[0].text.includes("Enforceable"));
     assert.equal(readFileSync(path.join(h.cwd, ".pi", "principles.md"), "utf8"), before);
   });
+  it("preserves special replacement tokens ($&, $', $`, $1) and matches only explicit ids/subsystems", () => {
+    const context = {
+      ask: "Improve latency",
+      principles: [
+        { id: "P1", hardInvariant: true, text: "Never break $& or $' or $` or $1 tokens." },
+        { id: "P2", hardInvariant: false, text: "Keep modules focused and clean." },
+        { id: "P3", hardInvariant: false, text: "Router stays deterministic." },
+      ],
+      goals: [
+        {
+          id: "G1",
+          subsystem: "router",
+          goal: "Fast routing",
+          priority: 1,
+          measure: { command: "echo 1", direction: "lower", bar: 10, unit: "ms" },
+        },
+        {
+          id: "G2",
+          subsystem: "parser",
+          goal: "Fast parsing",
+          priority: 2,
+          measure: { command: "echo 1", direction: "lower", bar: 20, unit: "ms" },
+        },
+      ],
+    };
+
+    // Replacement tokens must not corrupt the brief.
+    const brief =
+      "**Task**\nCheck this.\n\n**Context**\nExisting context line.\n\n**Output**\nReport.";
+    const injected = injectResearchContext(brief, context);
+    assert.ok(injected.includes("Never break $& or $' or $` or $1 tokens."));
+    assert.ok(injected.includes("Existing context line."));
+    assert.ok(injected.includes("**Output**"));
+
+    // Loose 5-letter word ("modules") without id or subsystem falls back to all principles and goals.
+    const looseBrief = "**Task**\nRefactor modules cleanly.\n\n**Context**\nNone.";
+    const looseInjected = injectResearchContext(looseBrief, context);
+    assert.ok(looseInjected.includes("- P1 [hard invariant]:"));
+    assert.ok(looseInjected.includes("- P2:"));
+    assert.ok(looseInjected.includes("- P3:"));
+    assert.ok(looseInjected.includes("- G1 (priority 1, router):"));
+    assert.ok(looseInjected.includes("- G2 (priority 2, parser):"));
+
+    // Explicit subsystem match ("router") selects router goal + matching principle + hard invariants, excluding P2 & G2.
+    const subBrief = "**Task**\nTune router dispatch.\n\n**Context**\nNone.";
+    const subInjected = injectResearchContext(subBrief, context);
+    assert.ok(subInjected.includes("- P1 [hard invariant]:"));
+    assert.ok(subInjected.includes("- P3:"));
+    assert.equal(subInjected.includes("- P2:"), false);
+    assert.ok(subInjected.includes("- G1 (priority 1, router):"));
+    assert.equal(subInjected.includes("- G2 (priority 2, parser):"), false);
+  });
 });

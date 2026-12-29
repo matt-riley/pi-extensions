@@ -162,7 +162,7 @@ Configure options under the `agents` key in user or trusted project `pi-extensio
 - `agents.allowExperiments` (boolean, default `true`): allow `/empirical-research` to run throwaway experiments.
 - `agents.sampleRuns` (integer `2..20`, default `3`): uncached measurement samples per goal comparison.
 - `agents.commandTimeoutMs` (integer `1000..600000`, default `60000`): timeout for measurement and gate commands.
-- `agents.maxWorktrees` (integer `1..5`, default `1`): maximum concurrent throwaway worktrees.
+- `agents.worktreeSetup` (string or `null`, default `null`): optional shell command run inside a newly created throwaway worktree before an experiment (for example, linking or installing dependencies); fails closed if it exits non-zero.
 
 ### Drafting proposals, subagent context, trail recording, and principles audit
 
@@ -180,18 +180,22 @@ Configure options under the `agents` key in user or trusted project `pi-extensio
   `.pi/principles.md` (trusted projects only) to flag principles a lint, test, or CI
   check could enforce instead of prose.
 
-### Blinded eval (`/empirical-research eval`) and opt-in `/plan` setting
+### Blinded eval (`/empirical-research --eval`) and opt-in `/plan` setting
 
-- `/empirical-research eval build`: mines past decisions from `.pi/runs/decisions.tsv`
-  (and optional `.pi/runs/corrections.jsonl`) and freezes them to
+- `/empirical-research --eval build [--source <file>]`: reads user-supplied cases from
+  `.pi/eval-cases-source.json` (or `--source <file>`) and freezes them to
   `.pi/runs/eval-cases.json` with a SHA-256 hash. Refuses to overwrite already-frozen
   cases (no reruns to improve the result).
-- `/empirical-research eval grade <transcripts.json>`: grades blinded replay transcripts
-  (without vs with principles and goals), reports agreement per case against past
-  decisions, and flags principles that were never used or never changed an answer so
-  zero-lift rules can be removed. There is no automatic autonomy switch.
-- `/empirical-research eval --live`: opt-in only, requires explicit `--confirm` each
-  time, and enforces strict caps (at most 8 runs, 90 seconds, 6 turns, and $2 ceiling).
+- `/empirical-research --eval grade <transcripts.json>`: verifies the frozen hash,
+  rejects missing/duplicate/invalid runs, refuses regrading the same frozen set with new
+  transcripts, reports agreement per case, and flags principles that were never used or
+  never changed an answer. There is no automatic autonomy switch.
+- `/empirical-research --eval --live --confirm`: opt-in only, requires explicit
+  `--confirm`, records that an attempt started before the first run, replays each case
+  twice in empty isolated temp directories (`--no-context-files --no-approve --no-tools`),
+  fails closed on timeouts, non-zero exits, unknown cost, or unparseable output, and
+  enforces the caps in `pi-extensions.json` (`agents.evalMaxRuns`,
+  `agents.evalTimeoutSeconds`, `agents.evalMaxTurns`, `agents.evalMaxCostUsd`).
 - **Opt-in `/plan` integration:** set `"planMode": { "includePrinciplesAndGoals": true }`
   in trusted project `.pi/pi-extensions.json` (default `false`) to include validated
   `.pi/principles.md` and `.pi/goals.json` in `/plan` prompts.
