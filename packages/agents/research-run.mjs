@@ -508,7 +508,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
         const check = await checkEvidence(evidence, run.cwd, (gitArgs) =>
           typeof pi.exec === "function"
             ? pi.exec("git", ["-C", run.cwd, ...gitArgs], { timeout: 10_000 })
-            : execGit(["-C", run.cwd, ...gitArgs], { cwd: run.cwd, timeoutMs: 10_000 }),
+            : runGit(["-C", run.cwd, ...gitArgs], { cwd: run.cwd }),
         );
         const file = appendDecision(
           run.cwd,

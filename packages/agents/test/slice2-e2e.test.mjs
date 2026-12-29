@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -268,5 +269,94 @@ describe("Slice 2 end-to-end through registered commands, tool, and subagent con
     assert.equal(subInjected.includes("- P2:"), false);
     assert.ok(subInjected.includes("- G1 (priority 1, router):"));
     assert.equal(subInjected.includes("- G2 (priority 2, parser):"), false);
+  });
+  it("records verdict to trail via runGit fallback when trail is loaded and pi.exec is absent", async (t) => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "agents-trail-fallback-"));
+    t.after(() => rmSync(repo, { recursive: true, force: true }));
+    const git = (...args) =>
+      execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git("init", "-b", "main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.com");
+    mkdirSync(path.join(repo, ".pi"), { recursive: true });
+    writeFileSync(
+      path.join(repo, ".pi", "principles.md"),
+      "- **P1** [hard invariant]: Zero runtime dependencies.\n",
+    );
+    writeFileSync(
+      path.join(repo, ".pi", "goals.json"),
+      JSON.stringify({
+        version: 1,
+        goals: [
+          {
+            id: "G1",
+            subsystem: "check",
+            goal: "Checks stay fast",
+            priority: 1,
+            measure: { command: "echo ok", direction: "lower", bar: 60, unit: "s" },
+            verification: "echo ok",
+          },
+        ],
+      }),
+    );
+    writeFileSync(
+      path.join(repo, ".pi", "pi-extensions.json"),
+      JSON.stringify({ agents: { allowExperiments: false } }),
+    );
+    git("add", ".");
+    git("-c", "commit.gpgsign=false", "commit", "-m", "init");
+    const headSha = git("rev-parse", "--short", "HEAD").trim();
+
+    const commands = new Map();
+    const tools = new Map();
+    const notes = [];
+    // Deliberately omit pi.exec so trail evidence verification exercises the runGit fallback.
+    agents({
+      registerCommand: (name, def) => commands.set(name, def),
+      registerTool: (def) => tools.set(def.name, def),
+      getAllTools: () => [{ name: "decision_log" }],
+      getActiveTools: () => ["read"],
+      setActiveTools: () => {},
+      on: () => {},
+      sendUserMessage: () => {},
+    });
+    const ctx = {
+      cwd: repo,
+      isProjectTrusted: () => true,
+      ui: { notify: (text, level) => notes.push({ text, level }) },
+    };
+
+    // Valid commit SHA -> runGit returns { code: 0 }, checkEvidence passes.
+    await commands.get("empirical-research").handler("Verify valid commit fallback", ctx);
+    const okRes = await tools.get("empirical_research_record").execute(
+      "call-trail-ok",
+      {
+        principleChecks: [{ id: "P1", status: "supports" }],
+        goalChecks: [{ id: "G1", status: "supports" }],
+        experiment: { ran: false, evidence: headSha },
+      },
+      undefined,
+      undefined,
+      ctx,
+    );
+    assert.match(okRes.content[0].text, /Trail:/);
+    assert.equal(okRes.content[0].text.includes("is not a commit"), false);
+    const tsv = readFileSync(path.join(repo, ".pi", "runs", "decisions.tsv"), "utf8");
+    assert.ok(tsv.includes("Verify valid commit fallback"));
+
+    // Missing commit SHA -> runGit returns non-zero { code }, checkEvidence flags it.
+    await commands.get("empirical-research").handler("Verify missing commit fallback", ctx);
+    const badRes = await tools.get("empirical_research_record").execute(
+      "call-trail-bad",
+      {
+        principleChecks: [{ id: "P1", status: "supports" }],
+        goalChecks: [{ id: "G1", status: "supports" }],
+        experiment: { ran: false, evidence: "deadbeef1234" },
+      },
+      undefined,
+      undefined,
+      ctx,
+    );
+    assert.match(badRes.content[0].text, /deadbeef1234 is not a commit in this repository/);
   });
 });
