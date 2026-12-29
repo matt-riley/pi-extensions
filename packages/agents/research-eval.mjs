@@ -2,19 +2,22 @@
 // and strict transcript grader for /empirical-research --eval.
 //
 // Follows the eval playbook:
-// - Cases come from decisions Matt made (explicit .pi/eval-cases-source.json,
-//   merged/rejected proposals, or user-confirmed decisions — never unconfirmed
-//   extension self-verdicts).
+// - Cases come from a user-supplied, documented case file (.pi/eval-cases-source.json
+//   or --source <file>), never from unconfirmed extension self-verdicts.
 // - Freeze cases first with a SHA-256 hash; never overwrite frozen cases.
-// - Blinded replay runs each case twice in isolated sessions (without vs with
-//   files), never showing expectedVerdict, under settings-configured caps.
+// - Blinded replay records that a live attempt started before the first run,
+//   replays each case twice in empty isolated temporary directories with
+//   --no-context-files, --no-approve, --provider, --model, and --no-tools,
+//   never showing expectedVerdict, under settings-configured caps, and fails
+//   closed on timeouts, non-zero exits, unknown cost, or unparseable verdicts.
 // - Strict grading verifies frozen hash, rejects missing/duplicate/invalid runs,
 //   refuses regrading the same frozen set with new transcripts, and reports
 //   zero-lift principles. No automatic autonomy switch.
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import { loadGoals, loadPrinciples } from "../../shared/core-files.mjs";
@@ -29,20 +32,20 @@ import { isProjectTrusted, loadPackageSettings } from "../../shared/package-sett
 import { ensureRunsDir } from "../../shared/runs.mjs";
 
 const VALID_VERDICTS = new Set(["proceed", "dont-proceed", "cant-tell"]);
-const ALLOWED_TSV_PHASES = new Set([
-  "user-decision",
-  "proposal-merged",
-  "proposal-rejected",
-  "correction",
-  "empirical-research-confirmed",
-]);
 
 function sha256(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-function parseSourceFile(file) {
-  if (!existsSync(file)) return { ok: true, cases: [] };
+function parseSourceFile(file, { explicit = false } = {}) {
+  if (!existsSync(file)) {
+    return {
+      ok: false,
+      error: explicit
+        ? `Source file not found: ${file}`
+        : `Case source file not found at ${file}. Create .pi/eval-cases-source.json or pass --source <file>.`,
+    };
+  }
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(file, "utf8"));
@@ -75,35 +78,6 @@ function parseSourceFile(file) {
   return { ok: true, cases };
 }
 
-function parseConfirmedDecisionsTsv(file, startIndex) {
-  if (!existsSync(file)) return [];
-  const lines = readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean);
-  const cases = [];
-  for (let i = 1; i < lines.length; i += 1) {
-    const cols = lines[i].split("\t");
-    if (cols.length < 6) continue;
-    const [, rawPhase, decision, why, , rawResult] = cols;
-    const phase = rawPhase.trim();
-    const expectedVerdict = rawResult.trim();
-    if (!VALID_VERDICTS.has(expectedVerdict)) continue;
-
-    // Exclude the extension's own empirical-research rows unless explicitly confirmed by the user.
-    const isConfirmedSelf = phase === "empirical-research" && /\[confirmed\]/i.test(why);
-    if (!ALLOWED_TSV_PHASES.has(phase) && !isConfirmedSelf) continue;
-
-    const ask = decision.replace(/^(proceed|dont-proceed|cant-tell):\s*/i, "").trim();
-    if (!ask) continue;
-    cases.push({
-      id: `C${startIndex + cases.length + 1}`,
-      ask,
-      expectedVerdict,
-      source: `.pi/runs/decisions.tsv:${i + 1}`,
-      why: why.trim(),
-    });
-  }
-  return cases;
-}
-
 function buildAndFreezeCases(cwd, sourceOverride) {
   const outPath = path.join(cwd, ".pi", "runs", "eval-cases.json");
   if (existsSync(outPath)) {
@@ -113,22 +87,18 @@ function buildAndFreezeCases(cwd, sourceOverride) {
         "Eval cases are already frozen at .pi/runs/eval-cases.json. Do not overwrite frozen cases to rerun for a better score.",
     };
   }
-  const sourceFile = sourceOverride
+  const explicit = sourceOverride !== undefined;
+  const sourceFile = explicit
     ? path.resolve(cwd, sourceOverride)
     : path.join(cwd, ".pi", "eval-cases-source.json");
-  const fromSource = parseSourceFile(sourceFile);
+  const fromSource = parseSourceFile(sourceFile, { explicit });
   if (!fromSource.ok) return fromSource;
 
-  const fromTsv = parseConfirmedDecisionsTsv(
-    path.join(cwd, ".pi", "runs", "decisions.tsv"),
-    fromSource.cases.length,
-  );
-  const cases = [...fromSource.cases, ...fromTsv];
+  const { cases } = fromSource;
   if (cases.length === 0) {
     return {
       ok: false,
-      error:
-        "No user-confirmed decisions found in .pi/eval-cases-source.json or .pi/runs/decisions.tsv (unconfirmed empirical-research rows are excluded to avoid circularity).",
+      error: `No cases found in ${sourceFile}.`,
     };
   }
   ensureRunsDir(cwd);
@@ -175,9 +145,12 @@ function verifyFrozenFile(casesPath) {
 function parseReplayOutput(text) {
   const raw = String(text ?? "");
   const verdictMatch = /\bverdict\s*:\s*(proceed|dont-proceed|cant-tell)\b/i.exec(raw);
-  const verdict = verdictMatch ? verdictMatch[1].toLowerCase() : "cant-tell";
+  if (!verdictMatch) {
+    return { ok: false, error: "Replay output did not contain a valid Verdict line." };
+  }
+  const verdict = verdictMatch[1].toLowerCase();
   const cited = [...new Set(raw.match(/\bP[1-9]\d*\b/g) ?? [])];
-  return { verdict, citedPrinciples: cited };
+  return { ok: true, verdict, citedPrinciples: cited };
 }
 
 function buildReplayPrompt({ ask, includeFiles, principles, goals }) {
@@ -208,13 +181,36 @@ function buildReplayPrompt({ ask, includeFiles, principles, goals }) {
   return lines.join("\n");
 }
 
-async function defaultIsolatedSession({ cwd, prompt, maxTurns, timeoutMs }) {
-  const cfg = await defaultModel();
-  const agentDir = await privateAgentDir(cfg, "pi-research-eval-");
+/**
+ * Run one isolated pi session in an empty temporary directory with no context
+ * files, no approvals, explicit provider/model, and no tools so neither
+ * variant can read project .pi/ files or frozen expected verdicts.
+ * Optional overrides allow unit tests to verify isolation without running Pi.
+ */
+export async function defaultIsolatedSession({ prompt, maxTurns, timeoutMs }, overrides = {}) {
+  const loadModel = overrides.defaultModel ?? defaultModel;
+  const makeAgentDir = overrides.privateAgentDir ?? privateAgentDir;
+  const execPi = overrides.runPi ?? runPi;
+
+  const cfg = await loadModel();
+  const agentDir = await makeAgentDir(cfg, "pi-research-eval-");
+  const emptyCwd = await mkdtemp(path.join(os.tmpdir(), "pi-research-eval-cwd-"));
   try {
-    const run = await runPi({
-      args: [...ISOLATION_FLAGS, prompt],
-      cwd,
+    const run = await execPi({
+      args: [
+        ...ISOLATION_FLAGS,
+        "--no-context-files",
+        "--no-approve",
+        "--provider",
+        cfg.provider,
+        "--model",
+        cfg.model,
+        "--thinking",
+        "off",
+        "--no-tools",
+        prompt,
+      ],
+      cwd: emptyCwd,
       agentDir,
       maxTurns,
       timeoutMs,
@@ -222,12 +218,25 @@ async function defaultIsolatedSession({ cwd, prompt, maxTurns, timeoutMs }) {
     const summary = summarize(run.events);
     return {
       text: summary.text,
-      costUsd: summary.cost ?? 0,
+      costUsd: summary.cost,
       turns: run.turns,
       reason: run.reason,
+      exitCode: run.exitCode,
+      stderr: run.stderr,
     };
   } finally {
+    await rm(emptyCwd, { recursive: true, force: true }).catch(() => {});
     await rm(agentDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function readJsonMap(filePath) {
+  if (!existsSync(filePath)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
   }
 }
 
@@ -241,6 +250,16 @@ async function runBlindedReplay({ cwd, frozen, principles, goals, settings, runI
     };
   }
 
+  const attemptsPath = path.join(cwd, ".pi", "runs", "eval-attempts.json");
+  const attempts = readJsonMap(attemptsPath);
+  if (attempts[frozen.casesHash]) {
+    return {
+      ok: false,
+      error:
+        "A live eval attempt for this frozen case set already started. Refusing to rerun to improve the score.",
+    };
+  }
+
   const totalRuns = frozen.cases.length * 2;
   if (totalRuns > settings.evalMaxRuns) {
     return {
@@ -248,6 +267,25 @@ async function runBlindedReplay({ cwd, frozen, principles, goals, settings, runI
       error: `Frozen cases require ${totalRuns} runs (2 per case), exceeding agents.evalMaxRuns (${settings.evalMaxRuns}).`,
     };
   }
+
+  // Record that a live attempt started BEFORE the first run so a failed attempt cannot be silently rerun.
+  ensureRunsDir(cwd);
+  attempts[frozen.casesHash] = {
+    startedAt: new Date().toISOString(),
+    status: "started",
+  };
+  writeFileSync(attemptsPath, `${JSON.stringify(attempts, null, 2)}\n`, "utf8");
+
+  const markFailed = (error) => {
+    attempts[frozen.casesHash] = {
+      ...attempts[frozen.casesHash],
+      finishedAt: new Date().toISOString(),
+      status: "failed",
+      error,
+    };
+    writeFileSync(attemptsPath, `${JSON.stringify(attempts, null, 2)}\n`, "utf8");
+    return { ok: false, error };
+  };
 
   const execSession = runIsolatedSession ?? defaultIsolatedSession;
   const timeoutMs = settings.evalTimeoutSeconds * 1000;
@@ -257,10 +295,9 @@ async function runBlindedReplay({ cwd, frozen, principles, goals, settings, runI
   for (const c of frozen.cases) {
     for (const variant of ["without-files", "with-files"]) {
       if (totalCostUsd > settings.evalMaxCostUsd) {
-        return {
-          ok: false,
-          error: `Reported cost ($${totalCostUsd.toFixed(4)}) exceeded agents.evalMaxCostUsd ($${settings.evalMaxCostUsd}).`,
-        };
+        return markFailed(
+          `Reported cost ($${totalCostUsd.toFixed(4)}) exceeded agents.evalMaxCostUsd ($${settings.evalMaxCostUsd}).`,
+        );
       }
       const prompt = buildReplayPrompt({
         ask: c.ask,
@@ -269,21 +306,46 @@ async function runBlindedReplay({ cwd, frozen, principles, goals, settings, runI
         goals,
       });
       const blindedLabel = `run-${sha256([frozen.casesHash, c.id, variant]).slice(0, 12)}`;
-      const res = await execSession({
-        cwd,
-        prompt,
-        maxTurns: settings.evalMaxTurns,
-        timeoutMs,
-      });
-      totalCostUsd +=
-        typeof res.costUsd === "number" && Number.isFinite(res.costUsd) ? res.costUsd : 0;
+      let res;
+      try {
+        res = await execSession({
+          prompt,
+          maxTurns: settings.evalMaxTurns,
+          timeoutMs,
+        });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        return markFailed(`Isolated replay failed for ${c.id} (${variant}): ${msg}`);
+      }
+
+      if (!res || typeof res !== "object") {
+        return markFailed(`Isolated replay returned no result for ${c.id} (${variant}).`);
+      }
+      if (res.reason && res.reason !== "exited") {
+        return markFailed(
+          `Isolated replay did not exit cleanly for ${c.id} (${variant}): ${res.reason}`,
+        );
+      }
+      if (typeof res.exitCode === "number" && res.exitCode !== 0) {
+        return markFailed(
+          `Isolated replay exited with code ${res.exitCode} for ${c.id} (${variant}).`,
+        );
+      }
+      if (typeof res.costUsd !== "number" || !Number.isFinite(res.costUsd) || res.costUsd < 0) {
+        return markFailed(
+          `Isolated replay for ${c.id} (${variant}) returned unknown reported cost; refusing to treat unknown cost as $0.`,
+        );
+      }
+      totalCostUsd += res.costUsd;
       if (totalCostUsd > settings.evalMaxCostUsd) {
-        return {
-          ok: false,
-          error: `Reported cost ($${totalCostUsd.toFixed(4)}) exceeded agents.evalMaxCostUsd ($${settings.evalMaxCostUsd}).`,
-        };
+        return markFailed(
+          `Reported cost ($${totalCostUsd.toFixed(4)}) exceeded agents.evalMaxCostUsd ($${settings.evalMaxCostUsd}).`,
+        );
       }
       const parsed = parseReplayOutput(res.text);
+      if (!parsed.ok) {
+        return markFailed(`Unparseable replay output for ${c.id} (${variant}): ${parsed.error}`);
+      }
       blindedRuns.push({
         blindedLabel,
         caseId: c.id,
@@ -303,6 +365,12 @@ async function runBlindedReplay({ cwd, frozen, principles, goals, settings, runI
     blindedRuns,
   };
   writeFileSync(transcriptsPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+  attempts[frozen.casesHash] = {
+    ...attempts[frozen.casesHash],
+    finishedAt: new Date().toISOString(),
+    status: "completed",
+  };
+  writeFileSync(attemptsPath, `${JSON.stringify(attempts, null, 2)}\n`, "utf8");
   return { ok: true, transcriptsPath, payload };
 }
 
@@ -320,14 +388,7 @@ function gradeBlindedTranscripts({ cwd, frozen, transcripts, principles = [] }) 
   // Prevent regrading the same frozen set with new transcripts to improve the score.
   const ledgerPath = path.join(cwd, ".pi", "runs", "eval-graded.json");
   const transcriptsHash = sha256(transcripts.blindedRuns);
-  let ledger = {};
-  if (existsSync(ledgerPath)) {
-    try {
-      ledger = JSON.parse(readFileSync(ledgerPath, "utf8")) ?? {};
-    } catch {
-      ledger = {};
-    }
-  }
+  const ledger = readJsonMap(ledgerPath);
   if (ledger[frozen.casesHash] && ledger[frozen.casesHash] !== transcriptsHash) {
     return {
       ok: false,
@@ -516,7 +577,18 @@ export async function handleEvalCommand(subArgs, cwd, ctx, deps = {}) {
   const action = tokens[0] ?? "build";
   if (action === "build") {
     const srcIdx = tokens.indexOf("--source");
-    const sourceOverride = srcIdx >= 0 ? tokens[srcIdx + 1] : undefined;
+    let sourceOverride;
+    if (srcIdx >= 0) {
+      const val = tokens[srcIdx + 1];
+      if (!val || val.startsWith("--")) {
+        ctx.ui?.notify?.(
+          "empirical-research --eval build: --source requires a file path.",
+          "error",
+        );
+        return;
+      }
+      sourceOverride = val;
+    }
     const built = buildAndFreezeCases(cwd, sourceOverride);
     if (!built.ok) {
       ctx.ui?.notify?.(`empirical-research --eval: ${built.error}`, "error");

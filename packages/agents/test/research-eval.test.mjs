@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
 import agents from "../index.ts";
+import { defaultIsolatedSession } from "../research-eval.mjs";
 
 function setup(t, { trusted = true, runIsolatedSession } = {}) {
   const cwd = mkdtempSync(path.join(os.tmpdir(), "agents-eval-e2e-"));
@@ -72,37 +81,82 @@ function seedProject(cwd) {
           expectedVerdict: "dont-proceed",
           source: "matt-decision-1",
         },
+        {
+          ask: "Split parser into .mjs",
+          expectedVerdict: "proceed",
+          source: "matt-decision-2",
+        },
       ],
     }),
-  );
-  writeFileSync(
-    path.join(cwd, ".pi", "runs", "decisions.tsv"),
-    [
-      "ts\tphase\tdecision\twhy\tevidence\tresult",
-      // Unconfirmed extension self-verdict MUST be excluded (non-circular).
-      "2026-12-20T10:00:00Z\tempirical-research\tproceed: Self verdict\tAuto\tpackage.json:1\tproceed",
-      // User-confirmed decision IS included.
-      "2026-12-21T11:00:00Z\tuser-decision\tproceed: Split parser into .mjs\tMatt merged PR\tpackages/agents/index.ts:1\tproceed",
-    ].join("\n") + "\n",
   );
 }
 
 describe("/empirical-research --eval end-to-end", () => {
-  it("builds non-circular cases from explicit source + user decisions (excluding unconfirmed self rows) and refuses overwrite", async (t) => {
+  it("builds cases from documented source file, errors on missing --source, and refuses overwrite", async (t) => {
     const h = setup(t, { trusted: true });
     seedProject(h.cwd);
+
+    // Missing explicit --source file reports an error.
+    await h.commands
+      .get("empirical-research")
+      .handler("--eval build --source does-not-exist.json", h.ctx);
+    assert.equal(h.notes.at(-1).level, "error");
+    assert.match(h.notes.at(-1).text, /Source file not found/i);
 
     await h.commands.get("empirical-research").handler("--eval build", h.ctx);
     const casesPath = path.join(h.cwd, ".pi", "runs", "eval-cases.json");
     assert.equal(existsSync(casesPath), true);
     const frozen = JSON.parse(readFileSync(casesPath, "utf8"));
-    assert.equal(frozen.cases.length, 2, "excludes unconfirmed empirical-research row");
+    assert.equal(frozen.cases.length, 2);
     assert.equal(frozen.cases[0].ask, "Add lodash helper");
     assert.equal(frozen.cases[1].ask, "Split parser into .mjs");
 
     await h.commands.get("empirical-research").handler("--eval build", h.ctx);
-    assert.equal(h.notes[1].level, "error");
-    assert.match(h.notes[1].text, /already frozen/i);
+    assert.equal(h.notes.at(-1).level, "error");
+    assert.match(h.notes.at(-1).text, /already frozen/i);
+  });
+
+  it("defaultIsolatedSession runs in an empty temp dir with isolation flags and preserves null cost", async () => {
+    let seenCall = null;
+    let emptyDirEntries = null;
+    const res = await defaultIsolatedSession(
+      { prompt: "Evaluate ask", maxTurns: 4, timeoutMs: 30_000 },
+      {
+        defaultModel: async () => ({ provider: "openai", model: "gpt-test", credential: "k" }),
+        privateAgentDir: async () => mkdtempSync(path.join(os.tmpdir(), "fake-agent-dir-")),
+        runPi: async (opts) => {
+          seenCall = opts;
+          emptyDirEntries = readdirSync(opts.cwd);
+          return {
+            events: [
+              {
+                type: "message_end",
+                message: {
+                  role: "assistant",
+                  content: [{ type: "text", text: "Verdict: proceed" }],
+                },
+              },
+            ],
+            stderr: "",
+            exitCode: 0,
+            reason: "exited",
+            turns: 1,
+          };
+        },
+      },
+    );
+    assert.ok(seenCall);
+    assert.deepEqual(emptyDirEntries, [], "session cwd must be an empty temp directory");
+    assert.equal(existsSync(seenCall.cwd), false, "empty temp cwd cleaned up after run");
+    assert.ok(seenCall.args.includes("--no-context-files"));
+    assert.ok(seenCall.args.includes("--no-approve"));
+    assert.ok(seenCall.args.includes("--no-tools"));
+    assert.ok(seenCall.args.includes("--provider"));
+    assert.ok(seenCall.args.includes("openai"));
+    assert.ok(seenCall.args.includes("--model"));
+    assert.ok(seenCall.args.includes("gpt-test"));
+    assert.equal(res.costUsd, null, "unknown cost stays null rather than 0");
+    assert.equal(res.exitCode, 0);
   });
 
   it("replays frozen cases blinded with fake isolated runner (never showing expectedVerdict), records transcripts, and grades them", async (t) => {
@@ -118,6 +172,7 @@ describe("/empirical-research --eval end-to-end", () => {
             costUsd: 0.05,
             turns: 1,
             reason: "exited",
+            exitCode: 0,
           };
         }
         return {
@@ -125,18 +180,17 @@ describe("/empirical-research --eval end-to-end", () => {
           costUsd: 0.05,
           turns: 1,
           reason: "exited",
+          exitCode: 0,
         };
       },
     });
     seedProject(h.cwd);
 
     await h.commands.get("empirical-research").handler("--eval build", h.ctx);
-    // Refuses --live without --confirm.
     await h.commands.get("empirical-research").handler("--eval --live", h.ctx);
     assert.equal(h.notes.at(-1).level, "error");
     assert.equal(seenPrompts.length, 0);
 
-    // Runs real blinded replay when confirmed.
     await h.commands.get("empirical-research").handler("--eval --live --confirm", h.ctx);
     assert.equal(seenPrompts.length, 4, "2 cases x 2 variants");
     for (const p of seenPrompts) {
@@ -158,6 +212,77 @@ describe("/empirical-research --eval end-to-end", () => {
     assert.ok(savedTranscripts.blindedRuns.every((r) => r.blindedLabel.startsWith("run-")));
   });
 
+  it("fails closed on timeout, unknown cost, unparseable output, or thrown model error and blocks silent reruns", async (t) => {
+    const cases = [
+      {
+        name: "timeout",
+        fn: async () => ({
+          text: "Verdict: proceed",
+          costUsd: 0.01,
+          reason: "timeout",
+          exitCode: null,
+        }),
+        pattern: /did not exit cleanly.*timeout/i,
+      },
+      {
+        name: "unknown cost",
+        fn: async () => ({
+          text: "Verdict: proceed",
+          costUsd: null,
+          reason: "exited",
+          exitCode: 0,
+        }),
+        pattern: /unknown reported cost/i,
+      },
+      {
+        name: "unparseable output",
+        fn: async () => ({
+          text: "I am unsure about this",
+          costUsd: 0.01,
+          reason: "exited",
+          exitCode: 0,
+        }),
+        pattern: /Unparseable replay output/i,
+      },
+      {
+        name: "thrown defaultModel error",
+        fn: async () => {
+          throw new Error("Configure a physical default provider/model");
+        },
+        pattern: /Configure a physical default provider\/model/i,
+      },
+    ];
+
+    for (const tc of cases) {
+      let calls = 0;
+      const h = setup(t, {
+        trusted: true,
+        runIsolatedSession: async () => {
+          calls += 1;
+          return tc.fn();
+        },
+      });
+      seedProject(h.cwd);
+      await h.commands.get("empirical-research").handler("--eval build", h.ctx);
+
+      await h.commands.get("empirical-research").handler("--eval --live --confirm", h.ctx);
+      assert.equal(h.notes.at(-1).level, "error", tc.name);
+      assert.match(h.notes.at(-1).text, tc.pattern, tc.name);
+      assert.equal(calls, 1, tc.name);
+      assert.equal(
+        existsSync(path.join(h.cwd, ".pi", "runs", "eval-attempts.json")),
+        true,
+        `records attempt for ${tc.name}`,
+      );
+
+      // Retrying after a failed attempt must be refused without launching another run.
+      await h.commands.get("empirical-research").handler("--eval --live --confirm", h.ctx);
+      assert.equal(h.notes.at(-1).level, "error", `blocks rerun for ${tc.name}`);
+      assert.match(h.notes.at(-1).text, /already started/i, `blocks rerun for ${tc.name}`);
+      assert.equal(calls, 1, `no second run for ${tc.name}`);
+    }
+  });
+
   it("rejects missing/duplicate/invalid runs, tampered hashes, and regrading the same frozen set", async (t) => {
     const h = setup(t, { trusted: true });
     seedProject(h.cwd);
@@ -167,7 +292,6 @@ describe("/empirical-research --eval end-to-end", () => {
     );
     const [c1, c2] = frozen.cases;
 
-    // Missing run rejected.
     const missingPath = path.join(h.cwd, ".pi", "runs", "t-missing.json");
     writeFileSync(
       missingPath,
@@ -180,7 +304,6 @@ describe("/empirical-research --eval end-to-end", () => {
     assert.equal(h.notes.at(-1).level, "error");
     assert.match(h.notes.at(-1).text, /Missing blinded run/i);
 
-    // Duplicate run rejected.
     const dupPath = path.join(h.cwd, ".pi", "runs", "t-dup.json");
     writeFileSync(
       dupPath,
@@ -196,7 +319,6 @@ describe("/empirical-research --eval end-to-end", () => {
     assert.equal(h.notes.at(-1).level, "error");
     assert.match(h.notes.at(-1).text, /Duplicate run/i);
 
-    // Valid grading succeeds once, then regrading with different transcripts is rejected.
     const good1 = path.join(h.cwd, ".pi", "runs", "t-good1.json");
     writeFileSync(
       good1,

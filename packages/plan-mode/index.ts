@@ -433,12 +433,21 @@ export default function planMode(pi: ExtensionAPI) {
     let settings;
     try {
       settings = loadPackageSettings("planMode", { cwd, ctx });
-    } catch {
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      ctx?.ui?.notify?.(`plan-mode: invalid settings: ${msg}`, "error");
       return;
     }
     if (!settings.includePrinciplesAndGoals) return;
     const pRes = loadPrinciples(cwd, ctx);
     const gRes = loadGoals(cwd, ctx);
+    const fileErrors = [...(pRes.ok ? [] : pRes.errors), ...(gRes.ok ? [] : gRes.errors)];
+    if (fileErrors.length > 0) {
+      ctx?.ui?.notify?.(
+        `plan-mode: cannot load principles/goals (planMode.includePrinciplesAndGoals is enabled): ${fileErrors.join("; ")}`,
+        "warning",
+      );
+    }
     const lines: string[] = [];
     if (pRes.ok && pRes.principles.length > 0) {
       lines.push("Project design principles (.pi/principles.md):");

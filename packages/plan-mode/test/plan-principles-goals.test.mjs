@@ -56,6 +56,7 @@ function setupPlan(t, { trusted = true, includeSetting = null } = {}) {
   const commands = new Map();
   const handlers = new Map();
   const messages = [];
+  const notes = [];
   const pi = {
     registerCommand: (name, def) => commands.set(name, def),
     registerTool: () => {},
@@ -78,7 +79,7 @@ function setupPlan(t, { trusted = true, includeSetting = null } = {}) {
     cwd,
     isProjectTrusted: () => trusted,
     ui: {
-      notify: () => {},
+      notify: (text, level) => notes.push({ text, level }),
       setStatus: () => {},
       setWidget: () => {},
     },
@@ -92,7 +93,7 @@ function setupPlan(t, { trusted = true, includeSetting = null } = {}) {
     return event.systemPromptOptions.sections;
   };
 
-  return { cwd, commands, ctx, runBeforeStart };
+  return { cwd, commands, ctx, notes, runBeforeStart };
 }
 
 describe("plan-mode opt-in includePrinciplesAndGoals setting", () => {
@@ -127,5 +128,26 @@ describe("plan-mode opt-in includePrinciplesAndGoals setting", () => {
     const combined = Object.values(sections).join("\n");
     assert.equal(combined.includes("Zero runtime dependencies"), false);
     assert.equal(combined.includes("Keep check fast"), false);
+  });
+  it("surfaces invalid planMode settings and invalid principles/goals files to the user", async (t) => {
+    const badSettings = setupPlan(t, { trusted: true, includeSetting: null });
+    writeFileSync(path.join(badSettings.cwd, ".pi", "pi-extensions.json"), "{ invalid json");
+    await badSettings.commands.get("plan").handler("Plan with bad settings", badSettings.ctx);
+    await badSettings.runBeforeStart();
+    assert.ok(
+      badSettings.notes.some((n) => n.level === "error" && /invalid settings/i.test(n.text)),
+      "surfaces invalid settings error",
+    );
+
+    const badFiles = setupPlan(t, { trusted: true, includeSetting: true });
+    writeFileSync(path.join(badFiles.cwd, ".pi", "goals.json"), "{ invalid json");
+    await badFiles.commands.get("plan").handler("Plan with bad goals", badFiles.ctx);
+    await badFiles.runBeforeStart();
+    assert.ok(
+      badFiles.notes.some(
+        (n) => n.level === "warning" && /cannot load principles\/goals/i.test(n.text),
+      ),
+      "surfaces invalid principles/goals file error",
+    );
   });
 });
