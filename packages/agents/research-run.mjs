@@ -2,15 +2,13 @@
 //
 // Drives research-lifecycle.mjs step(state, event), activates/restores the
 // deferred empirical_research_record tool, creates and removes throwaway git
-// worktrees in code, measures relevant goals and runs verification gates itself,
-// tracks untouched background-job evidence launched during the run, and computes
-// the final verdict via computeVerdict().
+// worktrees in code (with dirty state copied and subdirectory cwd mapped),
+// runs optional worktreeSetup, measures relevant goals and runs verification
+// gates itself, tracks untouched background-job evidence in the worktree, and
+// computes the final verdict via computeVerdict().
 
 import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 
 import { Type } from "typebox";
 
@@ -22,13 +20,20 @@ import {
 } from "../../shared/research-context.mjs";
 import { LOCAL_DESTRUCTIVE } from "../../shared/tool-annotations.mjs";
 import { appendDecision, checkEvidence, describeResult } from "../../shared/trail.mjs";
+import { createWorktrees, runGit } from "../../shared/worktree.mjs";
+
 import { loadGoals, loadPrinciples } from "./core-files.mjs";
 import { evaluateJobEvidence, measureGoalOnce } from "./measure-goals.mjs";
+import { agentDirFor } from "./prose-audit.mjs";
 import { TERMINAL_PHASES, step } from "./research-lifecycle.mjs";
 import { buildEmpiricalResearchPrompt } from "./research-prompt.mjs";
 import { computeVerdict } from "./verdict.mjs";
 
 const RECORD_TOOL = "empirical_research_record";
+
+function sameRevision(a, b) {
+  return Boolean(a?.fingerprint && a.head === b?.head && a.fingerprint === b.fingerprint);
+}
 
 function execShell(command, { cwd, timeoutMs = 60_000 } = {}) {
   return new Promise((resolve) => {
@@ -52,45 +57,12 @@ function execShell(command, { cwd, timeoutMs = 60_000 } = {}) {
   });
 }
 
-function execGit(args, { cwd, timeoutMs = 60_000 } = {}) {
-  return new Promise((resolve) => {
-    execFile(
-      "git",
-      args,
-      { cwd, timeout: timeoutMs, maxBuffer: 1024 * 1024 },
-      (error, stdout, stderr) => {
-        if (!error) {
-          resolve({ exitCode: 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
-          return;
-        }
-        const exitCode = typeof error.code === "number" ? error.code : 1;
-        resolve({
-          exitCode,
-          stdout: String(stdout ?? ""),
-          stderr: String(stderr ?? error.message ?? ""),
-        });
-      },
-    );
-  });
-}
-
-async function defaultCreateWorktree(cwd) {
-  const inside = await execGit(["rev-parse", "--is-inside-work-tree"], { cwd });
-  if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") {
-    return null;
+function normalizeWorktree(raw, fallbackRoot) {
+  if (!raw) return null;
+  if (typeof raw === "string") {
+    return { root: fallbackRoot, path: raw, branch: null, base: null, cwd: raw, baseline: null };
   }
-  const dir = path.join(os.tmpdir(), `pi-empirical-research-${randomBytes(6).toString("hex")}`);
-  const added = await execGit(["worktree", "add", "--detach", dir, "HEAD"], { cwd });
-  if (added.exitCode !== 0) {
-    throw new Error(`git worktree add failed: ${added.stderr.trim() || added.exitCode}`);
-  }
-  return dir;
-}
-
-async function defaultRemoveWorktree(cwd, worktree) {
-  if (!worktree) return;
-  await execGit(["worktree", "remove", "--force", worktree], { cwd });
-  await rm(worktree, { recursive: true, force: true }).catch(() => {});
+  return raw;
 }
 
 function formatVerdictNotice(ask, result) {
@@ -114,8 +86,46 @@ function loadAgentsSettings(cwd, ctx) {
  * Optional overrides in `deps` allow deterministic unit and e2e testing.
  */
 export function installEmpiricalResearch(pi, deps = {}) {
-  const createWorktree = deps.createWorktree ?? defaultCreateWorktree;
-  const removeWorktree = deps.removeWorktree ?? defaultRemoveWorktree;
+  const worktrees =
+    deps.worktrees ??
+    createWorktrees({
+      agentDir: deps.agentDir ?? agentDirFor(),
+      worktreeDir: "empirical-research-worktrees",
+      branchPrefix: "pi-empirical-research/",
+    });
+
+  const createWorktree =
+    deps.createWorktree ??
+    (async (cwd) => {
+      const inside = await runGit(["rev-parse", "--is-inside-work-tree"], { cwd });
+      if (inside.code !== 0 || inside.stdout.trim() !== "true") {
+        return null;
+      }
+      return worktrees.create(cwd, "research");
+    });
+
+  const removeWorktree =
+    deps.removeWorktree ??
+    (async (cwd, wt) => {
+      if (!wt) return;
+      if (typeof wt === "object" && wt.root) {
+        await worktrees.remove(wt);
+        return;
+      }
+      const wtPath = typeof wt === "string" ? wt : wt.path;
+      if (!wtPath) return;
+      await runGit(["worktree", "remove", "--force", wtPath], { cwd });
+      await rm(wtPath, { recursive: true, force: true }).catch(() => {});
+    });
+
+  const isWorktreeChanged =
+    deps.isWorktreeChanged ??
+    (async (wt) => {
+      if (!wt || !wt.baseline) return true;
+      const left = await worktrees.describe(wt);
+      return left.known ? left.changed : true;
+    });
+
   const runCommand = deps.runCommand ?? execShell;
   const snapshot = deps.snapshot ?? revisionSnapshot;
 
@@ -167,10 +177,11 @@ export function installEmpiricalResearch(pi, deps = {}) {
     for (const eff of effects) {
       if (eff.type === "cleanup_worktree" && eff.worktree) {
         try {
-          await removeWorktree(run.cwd, eff.worktree);
+          await removeWorktree(run.cwd, run.worktreeInfo ?? eff.worktree);
         } catch {
           // Best-effort cleanup; state still moves to cleaned so no loop stalls.
         }
+        run.worktreeInfo = null;
         if (run.state?.phase === "cleaning") {
           const cleaned = step(run.state, { type: "worktree_cleaned" });
           run.state = cleaned.state;
@@ -199,7 +210,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
     activateRecordTool(active);
   });
 
-  pi.on("tool_result", async (event, ctx) => {
+  pi.on("tool_result", async (event) => {
     const run = active;
     if (!run) return;
     if (event?.toolName === "terminal_start") {
@@ -215,11 +226,13 @@ export function installEmpiricalResearch(pi, deps = {}) {
     const job = event.details?.job;
     // Reading an unfinished job must not poison the run.
     if (job?.status !== "exited") return;
-    const cwd = ctx?.cwd ?? run.cwd;
-    const currentRevision = await snapshot(cwd);
-    if (active !== run) return;
-    const ev = evaluateJobEvidence(event, cwd, currentRevision);
     run.launchedJobs.delete(jobId);
+    // Only accept jobs that ran inside the throwaway worktree at its current revision.
+    const wtCwd = run.worktreeInfo?.cwd;
+    if (!wtCwd) return;
+    const currentRevision = await snapshot(wtCwd);
+    if (active !== run) return;
+    const ev = evaluateJobEvidence(event, wtCwd, currentRevision);
     if (ev.accepted && ev.job?.input?.command) {
       run.acceptedJobs.set(ev.job.input.command, ev.job);
     }
@@ -228,14 +241,10 @@ export function installEmpiricalResearch(pi, deps = {}) {
   pi.on("agent_before_settle", async (event, ctx) => {
     const run = active;
     if (!run || !run.taskStarted) return;
+    // Only handle interruptions here; completed turns may be continued by other
+    // extensions in agent_before_settle and settle cleanly in agent_settled.
     if (event?.outcome && event.outcome !== "completed") {
       await finishRun(run, "interrupt", `run interrupted (${event.outcome})`, ctx, {
-        notifyCantTell: true,
-      });
-      return;
-    }
-    if (event?.outcome === "completed") {
-      await finishRun(run, "interrupt", "turn settled without recorded results", ctx, {
         notifyCantTell: true,
       });
     }
@@ -316,12 +325,14 @@ export function installEmpiricalResearch(pi, deps = {}) {
         .map((c) => goalById.get(c.id))
         .filter(Boolean);
 
-      const ran = Boolean(params.experiment?.ran) && run.settings.allowExperiments;
+      let ran = Boolean(params.experiment?.ran) && run.settings.allowExperiments;
+      let experimentReason = params.experiment?.reason;
       const measurements = [];
       let gatePassed = false;
+      const wtCwd = run.worktreeInfo?.cwd ?? run.state.worktree;
 
       if (ran) {
-        if (!run.state.worktree) {
+        if (!wtCwd) {
           for (const goal of relevantGoals) {
             measurements.push({
               goalId: goal.id,
@@ -333,90 +344,118 @@ export function installEmpiricalResearch(pi, deps = {}) {
           }
           gatePassed = false;
         } else {
-          const sampleCount = Math.max(2, run.settings.sampleRuns ?? 3);
-          for (const goal of relevantGoals) {
-            const baseline = [];
-            const candidate = [];
-            let failureReason = null;
-
-            for (let i = 0; i < sampleCount; i += 1) {
-              const bRes = await measureGoalOnce(goal, {
-                cwd: run.cwd,
-                timeoutMs: run.settings.commandTimeoutMs,
-                runCommand,
-              });
-              if (active !== run || active.id !== runId) {
-                return {
-                  content: [
-                    {
-                      type: "text",
-                      text: "empirical-research run was interrupted during measurement.",
-                    },
-                  ],
-                  isError: true,
-                };
-              }
-              if (bRes.status === "cant-tell") {
-                failureReason = `baseline sample ${i + 1}: ${bRes.reason}`;
-                break;
-              }
-              baseline.push(bRes.value);
-
-              const cRes = await measureGoalOnce(goal, {
-                cwd: run.state.worktree,
-                timeoutMs: run.settings.commandTimeoutMs,
-                runCommand,
-              });
-              if (active !== run || active.id !== runId) {
-                return {
-                  content: [
-                    {
-                      type: "text",
-                      text: "empirical-research run was interrupted during measurement.",
-                    },
-                  ],
-                  isError: true,
-                };
-              }
-              if (cRes.status === "cant-tell") {
-                failureReason = `candidate sample ${i + 1}: ${cRes.reason}`;
-                break;
-              }
-              candidate.push(cRes.value);
-            }
-
-            measurements.push(
-              failureReason
-                ? { goalId: goal.id, valid: false, baseline, candidate, reason: failureReason }
-                : { goalId: goal.id, valid: true, baseline, candidate },
-            );
+          const changed = await isWorktreeChanged(run.worktreeInfo);
+          if (active !== run || active.id !== runId) {
+            return {
+              content: [{ type: "text", text: "empirical-research run was interrupted." }],
+              isError: true,
+            };
           }
+          if (!changed) {
+            ran = false;
+            experimentReason =
+              "Throwaway worktree is unchanged from its starting tree; experiment did not run.";
+          }
+        }
+      }
 
-          const gateGoals =
-            relevantGoals.length > 0 ? relevantGoals : run.goalsResult.goals.slice(0, 1);
-          const uniqueGates = [...new Set(gateGoals.map((g) => g.verification))];
-          gatePassed = uniqueGates.length > 0;
-          for (const gateCmd of uniqueGates) {
-            if (run.acceptedJobs.has(gateCmd)) continue;
-            const gRes = await runCommand(gateCmd, {
-              cwd: run.state.worktree,
+      if (ran && wtCwd) {
+        const sampleCount = Math.max(2, run.settings.sampleRuns ?? 3);
+        for (const goal of relevantGoals) {
+          const baseline = [];
+          const candidate = [];
+          let failureReason = null;
+
+          for (let i = 0; i < sampleCount; i += 1) {
+            const bRes = await measureGoalOnce(goal, {
+              cwd: run.cwd,
               timeoutMs: run.settings.commandTimeoutMs,
+              runCommand,
             });
             if (active !== run || active.id !== runId) {
               return {
                 content: [
                   {
                     type: "text",
-                    text: "empirical-research run was interrupted during verification.",
+                    text: "empirical-research run was interrupted during measurement.",
                   },
                 ],
                 isError: true,
               };
             }
-            if (gRes.exitCode !== 0) {
-              gatePassed = false;
+            if (bRes.status === "cant-tell") {
+              failureReason = `baseline sample ${i + 1}: ${bRes.reason}`;
               break;
             }
+            baseline.push(bRes.value);
+
+            const cRes = await measureGoalOnce(goal, {
+              cwd: wtCwd,
+              timeoutMs: run.settings.commandTimeoutMs,
+              runCommand,
+            });
+            if (active !== run || active.id !== runId) {
+              return {
+                content: [
+                  {
+                    type: "text",
+                    text: "empirical-research run was interrupted during measurement.",
+                  },
+                ],
+                isError: true,
+              };
+            }
+            if (cRes.status === "cant-tell") {
+              failureReason = `candidate sample ${i + 1}: ${cRes.reason}`;
+              break;
+            }
+            candidate.push(cRes.value);
+          }
+
+          measurements.push(
+            failureReason
+              ? { goalId: goal.id, valid: false, baseline, candidate, reason: failureReason }
+              : { goalId: goal.id, valid: true, baseline, candidate },
+          );
+        }
+
+        const gateGoals =
+          relevantGoals.length > 0 ? relevantGoals : run.goalsResult.goals.slice(0, 1);
+        const uniqueGates = [...new Set(gateGoals.map((g) => g.verification))];
+        gatePassed = uniqueGates.length > 0;
+        const currentWtRevision = run.acceptedJobs.size > 0 ? await snapshot(wtCwd) : null;
+        if (active !== run || active.id !== runId) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: "empirical-research run was interrupted during verification.",
+              },
+            ],
+            isError: true,
+          };
+        }
+        for (const gateCmd of uniqueGates) {
+          const accepted = run.acceptedJobs.get(gateCmd);
+          if (accepted && sameRevision(accepted.after, currentWtRevision)) continue;
+          const gRes = await runCommand(gateCmd, {
+            cwd: wtCwd,
+            timeoutMs: run.settings.commandTimeoutMs,
+          });
+          if (active !== run || active.id !== runId) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "empirical-research run was interrupted during verification.",
+                },
+              ],
+              isError: true,
+            };
+          }
+          if (gRes.exitCode !== 0) {
+            gatePassed = false;
+            break;
           }
         }
       }
@@ -446,7 +485,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
         experiment: {
           ran,
           gatePassed,
-          reason: params.experiment?.reason,
+          reason: experimentReason,
         },
         measurements,
       });
@@ -491,6 +530,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
 
       return {
         content: [{ type: "text", text: notice }],
+        details: { verdict: computed.verdict, reasons: computed.reasons, measurements, gatePassed },
       };
     },
   });
@@ -498,25 +538,32 @@ export function installEmpiricalResearch(pi, deps = {}) {
   const handler = async (args, ctx) => {
     const cwd = ctx.cwd ?? process.cwd();
     const ask = String(args ?? "").trim();
-    if (!ask) {
-      ctx.ui?.notify?.("Usage: /empirical-research <ask> | stop", "error");
-      return;
-    }
+
     if (ask === "stop") {
       if (!active) {
-        ctx.ui?.notify?.("empirical-research: no active run to stop", "info");
+        ctx.ui?.notify?.("empirical-research: no active run to stop.", "info");
         return;
       }
       await finishRun(active, "interrupt", "stopped by user", ctx, { notifyCantTell: true });
       return;
     }
-    if (active) {
-      ctx.ui?.notify?.("empirical-research: a run is already active; stop it first", "error");
+
+    if (!ask) {
+      ctx.ui?.notify?.("Usage: /empirical-research <ask> | stop", "error");
       return;
     }
+
+    if (active) {
+      ctx.ui?.notify?.(
+        `empirical-research: a run is already active (${active.ask}). Use /empirical-research stop to cancel it.`,
+        "error",
+      );
+      return;
+    }
+
     if (!isProjectTrusted(ctx)) {
       ctx.ui?.notify?.(
-        "empirical-research: can't tell — project is not trusted; refusing to read .pi/principles.md or .pi/goals.json.",
+        "empirical-research: can't tell — project is not trusted. Trust the project before loading .pi/principles.md and .pi/goals.json.",
         "error",
       );
       return;
@@ -524,17 +571,16 @@ export function installEmpiricalResearch(pi, deps = {}) {
 
     const loadedSettings = loadAgentsSettings(cwd, ctx);
     if (!loadedSettings.ok) {
-      ctx.ui?.notify?.(`empirical-research: can't tell — ${loadedSettings.error}`, "error");
+      ctx.ui?.notify?.(`empirical-research: ${loadedSettings.error}`, "error");
       return;
     }
-    const settings = loadedSettings.settings;
+    const { settings } = loadedSettings;
 
-    const started = step(undefined, {
+    let state = step(null, {
       type: "start",
       ask,
       allowExperiments: settings.allowExperiments,
-    });
-    let state = started.state;
+    }).state;
 
     const principlesResult = loadPrinciples(cwd, ctx);
     const goalsResult = loadGoals(cwd, ctx);
@@ -559,10 +605,10 @@ export function installEmpiricalResearch(pi, deps = {}) {
       return;
     }
 
-    let worktree = null;
+    let worktreeInfo = null;
     if (state.phase === "experimenting") {
       try {
-        worktree = await createWorktree(cwd);
+        worktreeInfo = normalizeWorktree(await createWorktree(cwd), cwd);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         const failed = step(state, { type: "error", reason: msg });
@@ -570,9 +616,49 @@ export function installEmpiricalResearch(pi, deps = {}) {
         ctx.ui?.notify?.(`empirical-research: can't tell — ${msg}`, "error");
         return;
       }
-      if (worktree) {
-        const wtStep = step(state, { type: "worktree_created", worktree });
+      if (worktreeInfo) {
+        const wtStep = step(state, { type: "worktree_created", worktree: worktreeInfo.cwd });
         state = wtStep.state;
+
+        const setupCmd =
+          typeof settings.worktreeSetup === "string" ? settings.worktreeSetup.trim() : "";
+        if (setupCmd) {
+          const setupRes = await runCommand(setupCmd, {
+            cwd: worktreeInfo.cwd,
+            timeoutMs: settings.commandTimeoutMs,
+          });
+          if (setupRes.exitCode !== 0) {
+            const detail = (
+              setupRes.stderr ||
+              setupRes.stdout ||
+              `exit ${setupRes.exitCode}`
+            ).trim();
+            const reason = `worktreeSetup failed: ${detail}`;
+            const failed = step(state, { type: "error", reason });
+            state = failed.state;
+            try {
+              await removeWorktree(cwd, worktreeInfo);
+            } catch {
+              // Best-effort cleanup.
+            }
+            ctx.ui?.notify?.(`empirical-research: can't tell — ${reason}`, "error");
+            return;
+          }
+          if (worktreeInfo.baseline) {
+            try {
+              await worktrees.refreshBaseline(worktreeInfo);
+            } catch (error) {
+              const msg = error instanceof Error ? error.message : String(error);
+              try {
+                await removeWorktree(cwd, worktreeInfo);
+              } catch {
+                // Best-effort cleanup.
+              }
+              ctx.ui?.notify?.(`empirical-research: can't tell — ${msg}`, "error");
+              return;
+            }
+          }
+        }
       }
     }
 
@@ -584,6 +670,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
       settings,
       principlesResult,
       goalsResult,
+      worktreeInfo,
       taskStarted: false,
       previousTools: null,
       launchedJobs: new Set(),
@@ -604,7 +691,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
           principlesResult,
           goalsResult,
           settings,
-          worktree,
+          worktree: worktreeInfo?.cwd ?? null,
         }),
         { deliverAs: "followUp" },
       );

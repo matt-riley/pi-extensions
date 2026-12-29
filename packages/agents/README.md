@@ -162,7 +162,7 @@ Configure options under the `agents` key in user or trusted project `pi-extensio
 - `agents.allowExperiments` (boolean, default `true`): allow `/empirical-research` to run throwaway experiments.
 - `agents.sampleRuns` (integer `2..20`, default `3`): uncached measurement samples per goal comparison.
 - `agents.commandTimeoutMs` (integer `1000..600000`, default `60000`): timeout for measurement and gate commands.
-- `agents.maxWorktrees` (integer `1..5`, default `1`): maximum concurrent throwaway worktrees.
+- `agents.worktreeSetup` (string or `null`, default `null`): optional shell command run inside a newly created throwaway worktree before an experiment (for example, linking or installing dependencies); fails closed if it exits non-zero.
 
 ### Drafting proposals, subagent context, trail recording, and principles audit
 
@@ -179,3 +179,4 @@ Configure options under the `agents` key in user or trusted project `pi-extensio
 - `/prose-audit principles`: runs the read-only `/prose-audit` classifier over
   `.pi/principles.md` (trusted projects only) to flag principles a lint, test, or CI
   check could enforce instead of prose.
+
