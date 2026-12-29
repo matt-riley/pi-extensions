@@ -2,6 +2,7 @@
 // remembered across restarts (preference.mjs).
 // When off, the tool is inactive and zero orchestrator text reaches the model.
 
+import { getActiveResearchContext, injectResearchContext } from "../../shared/research-context.mjs";
 import { type ExtensionAPI, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { readdirSync, unlinkSync } from "node:fs";
@@ -383,11 +384,15 @@ export default function piSubagentsExtension(pi: ExtensionAPI) {
       const before = writeCapable && !wt ? await snapshotChanges(cwd) : undefined;
 
       try {
+        const researchContext = getActiveResearchContext();
+        const effectiveTask = researchContext
+          ? injectResearchContext(childTask, researchContext)
+          : childTask;
         const result = await runChild({
           cwd: childCwd,
           agent,
           task:
-            childTask +
+            effectiveTask +
             (params.acceptance?.length
               ? `\nAcceptance commands supplied by the parent:\n${JSON.stringify(params.acceptance)}`
               : ""),

@@ -11,13 +11,11 @@ const GOALS_DRAFT_REL = ".pi/runs/goals-draft.json";
 const CANDIDATE_SOURCES = [
   "AGENTS.md",
   path.join(".pi", "runs", "decisions.tsv"),
-  path.join(".pi", "runs", "corrections.md"),
-  path.join(".pi", "runs", "corrections.jsonl"),
   path.join(".pi", "principles.md"),
   path.join(".pi", "goals.json"),
 ];
 
-/** Return relative paths of existing project sources to inspect when drafting proposals. */
+/** Return relative paths of existing real project sources to inspect when drafting proposals. */
 export function collectDraftSources(cwd) {
   return CANDIDATE_SOURCES.filter((rel) => existsSync(path.join(cwd, rel)));
 }
@@ -27,15 +25,17 @@ export function buildDraftPrinciplesPrompt({ cwd, sources = [] }) {
   const sourceList =
     sources.length > 0
       ? sources.map((s) => `- ${s}`).join("\n")
-      : "- (none found; inspect git log and repository conventions)";
+      : "- (none found in workspace; inspect git log and repository conventions)";
   return [
     "Draft a proposal for project design principles.",
     `Working directory: ${cwd}`,
     `Write the proposal ONLY to ${PRINCIPLES_DRAFT_REL}.`,
     "Do not create or edit .pi/principles.md.",
     "",
-    "Sources to mine (recorded corrections, decision_log rows, AGENTS.md):",
+    "Workspace sources to mine (decision_log rows, AGENTS.md):",
     sourceList,
+    "Also mine real user corrections via /mine (scripts/mine-transcripts.mjs) and",
+    "quality-feedback custom entries in past session transcripts.",
     "",
     "Format each proposed principle as a markdown list item with a stable id (P1, P2, ...),",
     "tag hard invariants with [hard invariant], and include optional 'instead of ...' and",
@@ -49,15 +49,17 @@ export function buildDraftGoalsPrompt({ cwd, sources = [] }) {
   const sourceList =
     sources.length > 0
       ? sources.map((s) => `- ${s}`).join("\n")
-      : "- (none found; inspect package.json scripts and CI checks)";
+      : "- (none found in workspace; inspect package.json scripts and CI checks)";
   return [
     "Draft a proposal for measurable project goals.",
     `Working directory: ${cwd}`,
     `Write the proposal ONLY to ${GOALS_DRAFT_REL}.`,
     "Do not create or edit .pi/goals.json.",
     "",
-    "Sources to mine (recorded corrections, decision_log rows, AGENTS.md):",
+    "Workspace sources to mine (decision_log rows, AGENTS.md):",
     sourceList,
+    "Also mine real user corrections via /mine (scripts/mine-transcripts.mjs) and",
+    "quality-feedback custom entries in past session transcripts.",
     "",
     "Follow https://pi-extensions.mattriley.tools/schemas/goals.schema.json (version 1,",
     "goals array with id G1/G2..., subsystem, goal, priority, measure {command, direction,",

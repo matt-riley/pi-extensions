@@ -13,7 +13,7 @@ CONSTANTS
     SeededBug       \* TRUE injects a bug where Interrupt skips worktree cleanup.
 
 VARIABLES
-    phase,          \* "idle" | "loading" | "checking" | "experimenting" | "judging" | "cleaning" | "done" | "interrupted" | "failed"
+    phase,          \* "idle" | "loading" | "experimenting" | "checking" | "judging" | "cleaning" | "done" | "interrupted" | "failed"
     allowExperiments,
     hasWorktree,    \* BOOLEAN: whether a throwaway worktree exists on disk
     pendingOutcome, \* "none" | "done" | "interrupted" | "failed"
@@ -22,7 +22,7 @@ VARIABLES
 
 vars == <<phase, allowExperiments, hasWorktree, pendingOutcome, verdict, resurrected>>
 
-Phases == {"idle", "loading", "checking", "experimenting", "judging", "cleaning", "done", "interrupted", "failed"}
+Phases == {"idle", "loading", "experimenting", "checking", "judging", "cleaning", "done", "interrupted", "failed"}
 TerminalPhases == {"done", "interrupted", "failed"}
 Outcomes == {"none", "done", "interrupted", "failed"}
 Verdicts == {"none", "proceed", "dont-proceed", "cant-tell"}
@@ -42,22 +42,17 @@ Start ==
 
 FilesLoadedOk ==
     /\ phase = "loading"
-    /\ phase' = "checking"
-    /\ UNCHANGED <<allowExperiments, hasWorktree, pendingOutcome, verdict, resurrected>>
+    /\ IF allowExperiments
+       THEN /\ phase' = "experimenting"
+            /\ UNCHANGED <<allowExperiments, hasWorktree, pendingOutcome, verdict, resurrected>>
+       ELSE /\ phase' = "checking"
+            /\ UNCHANGED <<allowExperiments, hasWorktree, pendingOutcome, verdict, resurrected>>
 
 FilesLoadedFail ==
     /\ phase = "loading"
     /\ phase' = "done"
     /\ verdict' = "cant-tell"
-    /\ UNCHANGED <<allowExperiments, hasWorktree, pendingOutcome, resurrected>>
-
-ChecksRecorded ==
-    /\ phase = "checking"
-    /\ IF allowExperiments
-       THEN /\ phase' = "experimenting"
-            /\ UNCHANGED <<allowExperiments, hasWorktree, pendingOutcome, verdict, resurrected>>
-       ELSE /\ phase' = "judging"
-            /\ UNCHANGED <<allowExperiments, hasWorktree, pendingOutcome, verdict, resurrected>>
+    /\ UNCHANGED <<allowExperiments, hasWorktree, pendingOutcome, verdict, resurrected>>
 
 CreateWorktree ==
     /\ phase = "experimenting"
@@ -66,8 +61,13 @@ CreateWorktree ==
     /\ hasWorktree' = TRUE
     /\ UNCHANGED <<phase, allowExperiments, pendingOutcome, verdict, resurrected>>
 
-FinishExperiment ==
+ChecksRecordedFromExperiment ==
     /\ phase = "experimenting"
+    /\ phase' = "checking"
+    /\ UNCHANGED <<allowExperiments, hasWorktree, pendingOutcome, verdict, resurrected>>
+
+FinishExperiment ==
+    /\ phase = "checking"
     /\ phase' = "judging"
     /\ UNCHANGED <<allowExperiments, hasWorktree, pendingOutcome, verdict, resurrected>>
 
@@ -83,7 +83,7 @@ ComputeVerdict ==
     /\ UNCHANGED <<allowExperiments, hasWorktree, resurrected>>
 
 InterruptOrError ==
-    /\ phase \in {"loading", "checking", "experimenting", "judging"}
+    /\ phase \in {"loading", "experimenting", "checking", "judging"}
     /\ \E outcome \in {"interrupted", "failed"}:
         IF hasWorktree /\ ~SeededBug
         THEN /\ phase' = "cleaning"
@@ -108,8 +108,8 @@ Next ==
     \/ Start
     \/ FilesLoadedOk
     \/ FilesLoadedFail
-    \/ ChecksRecorded
     \/ CreateWorktree
+    \/ ChecksRecordedFromExperiment
     \/ FinishExperiment
     \/ ComputeVerdict
     \/ InterruptOrError
