@@ -61,6 +61,7 @@ export const OWNED_TOOL_NAMES = new Set([
   "docs_drift",
   "quality_scan",
   "change_health",
+  "empirical_research_record",
 ]);
 
 /**

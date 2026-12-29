@@ -15,6 +15,8 @@ function setup(t, { trusted = true } = {}) {
   const messages = [];
   const pi = {
     registerCommand: (name, def) => commands.set(name, def),
+    registerTool: () => {},
+    on: () => {},
     sendUserMessage: (text, options) => messages.push({ text, options }),
   };
   agents(pi);
@@ -110,6 +112,6 @@ describe("core commands in packages/agents", () => {
     assert.match(h.messages[0].text, /Should we add a cache?/);
     assert.match(h.messages[0].text, /P1 \[hard invariant\]/);
     assert.match(h.messages[0].text, /G1/);
-    assert.match(h.messages[0].text, /computeVerdict/);
+    assert.match(h.messages[0].text, /empirical_research_record/);
   });
 });

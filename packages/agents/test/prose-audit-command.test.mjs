@@ -24,6 +24,8 @@ function setup(t) {
   const messages = [];
   agents({
     registerCommand: (name, definition) => commands.set(name, definition),
+    registerTool: () => {},
+    on: () => {},
     sendUserMessage: (text) => messages.push(text),
   });
   const ctxWith = (extra) => ({

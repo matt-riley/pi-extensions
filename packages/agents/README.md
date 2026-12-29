@@ -146,7 +146,7 @@ Structured measurable goals validated against
 - `/project-goals measure`: runs each goal's `measure.command` once using the shared
   counter contract (`{ completed > 0, cached: 0, value }` from `shared/measure.mjs`) and
   reports each goal against its bar, or `can't tell`.
-- `/empirical-research <ask>`: validates both files, checks the ask against every
+- `/empirical-research <ask> | stop`: validates both files, creates a throwaway git worktree in code (when `agents.allowExperiments` is enabled), checks the ask against every
   principle and goal by id, runs the cheapest falsifying experiment (respecting
   `agents` settings in `pi-extensions.json`), and computes the verdict in code
   (`proceed`, `dont-proceed`, or `cant-tell`, failing closed). Background-job evidence

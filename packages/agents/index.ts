@@ -8,7 +8,7 @@ import { join, relative, resolve } from "node:path";
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { isProjectTrusted, loadPackageSettings } from "../../shared/package-settings.mjs";
+import { loadPackageSettings } from "../../shared/package-settings.mjs";
 import {
   formatGoalsReport,
   formatPrinciplesReport,
@@ -17,7 +17,7 @@ import {
 } from "./core-files.mjs";
 import { formatMeasureReport, measureGoals } from "./measure-goals.mjs";
 import { agentDirFor, auditPromptFiles, formatReport } from "./prose-audit.mjs";
-import { buildEmpiricalResearchPrompt } from "./research-prompt.mjs";
+import { installEmpiricalResearch } from "./research-run.mjs";
 import { AGENTS_FILE, agentsPrompt } from "./scaffold.mjs";
 
 /** Match case-insensitively so AGENTS.MD is improved rather than duplicated. */
@@ -40,7 +40,10 @@ function loadAgentsSettings(cwd: string, ctx: ExtensionContext) {
   }
 }
 
-export default function piAgentsExtension(pi: ExtensionAPI) {
+export default function piAgentsExtension(
+  pi: ExtensionAPI,
+  options?: { research?: Record<string, unknown> },
+) {
   const run = async (args: string, ctx: ExtensionContext) => {
     const cwd = ctx.cwd ?? process.cwd();
     const dir = resolve(cwd, String(args ?? "").trim() || ".");
@@ -94,15 +97,15 @@ export default function piAgentsExtension(pi: ExtensionAPI) {
     } else {
       const messageOf = (error: unknown) =>
         error instanceof Error ? error.message : String(error);
-      let options;
+      let promptOptions;
       try {
-        options = ctx.getSystemPromptOptions();
+        promptOptions = ctx.getSystemPromptOptions();
       } catch (error) {
         result = { error: `getSystemPromptOptions failed: ${messageOf(error)}` };
       }
       if (!result) {
         try {
-          result = await auditPromptFiles(options, {
+          result = await auditPromptFiles(promptOptions, {
             agentDir: agentDirFor(),
             cwd,
           });
@@ -158,49 +161,6 @@ export default function piAgentsExtension(pi: ExtensionAPI) {
     ctx.ui?.notify?.(formatMeasureReport(measured), hasProblem ? "warning" : "info");
   };
 
-  const empiricalResearch = async (args: string, ctx: ExtensionContext) => {
-    const cwd = ctx.cwd ?? process.cwd();
-    const ask = String(args ?? "").trim();
-    if (!ask) {
-      ctx.ui?.notify?.("Usage: /empirical-research <ask>", "error");
-      return;
-    }
-    if (!isProjectTrusted(ctx)) {
-      ctx.ui?.notify?.(
-        "empirical-research: can't tell — project is not trusted; refusing to read .pi/principles.md or .pi/goals.json.",
-        "error",
-      );
-      return;
-    }
-    const principlesResult = loadPrinciples(cwd, ctx);
-    const goalsResult = loadGoals(cwd, ctx);
-    if (!principlesResult.ok || !goalsResult.ok) {
-      const reasons = [
-        ...(principlesResult.ok ? [] : principlesResult.errors),
-        ...(goalsResult.ok ? [] : goalsResult.errors),
-      ];
-      ctx.ui?.notify?.(
-        `empirical-research: can't tell\n${reasons.map((r) => `- ${r}`).join("\n")}`,
-        "error",
-      );
-      return;
-    }
-    const loadedSettings = loadAgentsSettings(cwd, ctx);
-    if (!loadedSettings.ok) {
-      ctx.ui?.notify?.(`empirical-research: can't tell — ${loadedSettings.error}`, "error");
-      return;
-    }
-    pi.sendUserMessage(
-      buildEmpiricalResearchPrompt({
-        ask,
-        principlesResult,
-        goalsResult,
-        settings: loadedSettings.settings,
-      }),
-      { deliverAs: "followUp" },
-    );
-  };
-
   pi.registerCommand("agents", {
     description: "Create or improve AGENTS.md in a directory: /agents [dir]",
     handler: run,
@@ -224,9 +184,5 @@ export default function piAgentsExtension(pi: ExtensionAPI) {
     handler: projectGoals,
   });
 
-  pi.registerCommand("empirical-research", {
-    description:
-      "Test an ask against .pi/principles.md and .pi/goals.json with a falsifying experiment: /empirical-research <ask>",
-    handler: empiricalResearch,
-  });
+  installEmpiricalResearch(pi, options?.research);
 }

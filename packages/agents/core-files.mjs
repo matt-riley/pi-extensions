@@ -206,7 +206,7 @@ export function formatGoalsReport(result) {
   for (const g of result.goals) {
     const op = g.measure.direction === "lower" ? "<=" : ">=";
     lines.push(
-      `- ${g.id} [P${g.priority} · ${g.subsystem}]: ${g.goal} (bar ${op} ${g.measure.bar} ${g.measure.unit}; measure: ${g.measure.command}; verify: ${g.verification})`,
+      `- ${g.id} [priority ${g.priority} · ${g.subsystem}]: ${g.goal} (bar ${op} ${g.measure.bar} ${g.measure.unit}; measure: ${g.measure.command}; verify: ${g.verification})`,
     );
   }
   if (result.ok) {
