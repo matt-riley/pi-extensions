@@ -262,7 +262,9 @@ function substitutionSpans(segment) {
   let i = 0;
   while (i < n) {
     const ch = segment[i];
-    if (ch === "\\") {
+    // A backslash is literal inside single quotes, so it must not swallow the
+    // closing quote: in 'a\\' the quote ends the string.
+    if (ch === "\\" && quote !== "'") {
       i += 2;
       continue;
     }
