@@ -25,25 +25,39 @@ export function getActiveResearchContext() {
   return current;
 }
 
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+}
+
+function hasWord(text, token, flags = "") {
+  const trimmed = String(token ?? "").trim();
+  if (!trimmed) return false;
+  return new RegExp(`\\b${escapeRegExp(trimmed)}\\b`, flags).test(text);
+}
+
 function selectRelevant(haystack, principles, goals) {
   const text = String(haystack ?? "");
-  const lower = text.toLowerCase();
 
-  const matchedPrinciples = principles.filter(
-    (p) =>
-      new RegExp(`\\b${p.id}\\b`).test(text) ||
-      (p.text &&
-        p.text
-          .toLowerCase()
-          .split(/[^a-z0-9]+/)
-          .filter((w) => w.length >= 5)
-          .some((w) => lower.includes(w))),
-  );
+  const matchedSubsystems = new Set();
+  for (const g of goals) {
+    if (g.subsystem && hasWord(text, g.subsystem, "i")) {
+      matchedSubsystems.add(g.subsystem.toLowerCase());
+    }
+  }
+
   const matchedGoals = goals.filter(
-    (g) =>
-      new RegExp(`\\b${g.id}\\b`).test(text) ||
-      (g.subsystem && lower.includes(g.subsystem.toLowerCase())),
+    (g) => hasWord(text, g.id) || (g.subsystem && matchedSubsystems.has(g.subsystem.toLowerCase())),
   );
+
+  const matchedPrinciples = principles.filter((p) => {
+    if (hasWord(text, p.id)) return true;
+    if (p.text && matchedSubsystems.size > 0) {
+      for (const sub of matchedSubsystems) {
+        if (hasWord(p.text, sub, "i")) return true;
+      }
+    }
+    return false;
+  });
 
   // Always include hard invariants alongside matched principles; fall back to all when none match.
   const selectedPrinciples =
@@ -95,13 +109,13 @@ export function injectResearchContext(taskText, context) {
   const block = formatBlock(selectedPrinciples, selectedGoals);
   if (!block) return text;
 
-  const boldContextRe = /(\*\*Context\*\*\s*:?[^\n]*\n?)/i;
+  const boldContextRe = /(\*{2}Context\*{2}\s*:?[^\n]*\n?)/i;
   if (boldContextRe.test(text)) {
-    return text.replace(boldContextRe, `$1${block}\n`);
+    return text.replace(boldContextRe, (match) => `${match}${block}\n`);
   }
   const headingContextRe = /(^##\s+Context\s*\n)/im;
   if (headingContextRe.test(text)) {
-    return text.replace(headingContextRe, `$1${block}\n`);
+    return text.replace(headingContextRe, (match) => `${match}${block}\n`);
   }
   return `${text}\n\n**Context**\n${block}`;
 }
