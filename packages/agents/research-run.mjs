@@ -15,6 +15,8 @@ import { Type } from "typebox";
 
 import { isProjectTrusted, loadPackageSettings } from "../../shared/package-settings.mjs";
 import { LOCAL_DESTRUCTIVE } from "../../shared/tool-annotations.mjs";
+import { appendDecision, checkEvidence, describeResult } from "../../shared/trail.mjs";
+import { injectSubagentContext } from "./child-brief.mjs";
 import { loadGoals, loadPrinciples } from "./core-files.mjs";
 import { evaluateJobEvidence, measureGoalOnce } from "./measure-goals.mjs";
 import { TERMINAL_PHASES, step } from "./research-lifecycle.mjs";
@@ -110,6 +112,17 @@ export function installEmpiricalResearch(pi, deps = {}) {
   const runCommand = deps.runCommand ?? execShell;
 
   let active = null;
+  let trailStarted = false;
+
+  function isTrailLoaded() {
+    if (typeof deps.isTrailLoaded === "function") return Boolean(deps.isTrailLoaded());
+    let list = [];
+    if (typeof pi.getActiveTools === "function") list = pi.getActiveTools();
+    else if (typeof pi.getAllTools === "function") list = pi.getAllTools();
+    return Array.isArray(list)
+      ? list.some((t) => (typeof t === "string" ? t : t?.name) === "decision_log")
+      : false;
+  }
 
   async function applyEffects(effects, cwd) {
     for (const eff of effects) {
@@ -139,6 +152,16 @@ export function installEmpiricalResearch(pi, deps = {}) {
     }
   }
 
+  pi.on("tool_call", (event) => {
+    if (!active) return;
+    if (event?.toolName !== "subagent") return;
+    if (!event.input || typeof event.input.task !== "string") return;
+    event.input.task = injectSubagentContext(event.input.task, {
+      principles: active.principlesResult.principles,
+      goals: active.goalsResult.goals,
+    });
+  });
+
   pi.on("tool_result", (event, ctx) => {
     if (!active) return;
     if (event?.toolName !== "terminal_read") return;
@@ -165,6 +188,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
   });
 
   pi.on("session_start", async (_event, ctx) => {
+    trailStarted = false;
     await interruptActive("new session started", ctx);
   });
 
@@ -205,6 +229,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
         gatePassed: Type.Optional(Type.Boolean()),
         reason: Type.Optional(Type.String()),
         measureGoals: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+        evidence: Type.Optional(Type.String()),
       }),
       measurements: Type.Optional(
         Type.Array(
@@ -348,7 +373,30 @@ export function installEmpiricalResearch(pi, deps = {}) {
         active = null;
       }
 
-      const notice = formatVerdictNotice(run.ask, computed);
+      let trailNote = "";
+      if (isTrailLoaded()) {
+        const evidence = String(params.experiment?.evidence ?? "").trim() || ".pi/goals.json";
+        const check = await checkEvidence(evidence, run.cwd, (gitArgs) =>
+          typeof pi.exec === "function"
+            ? pi.exec("git", ["-C", run.cwd, ...gitArgs], { timeout: 10_000 })
+            : execGit(["-C", run.cwd, ...gitArgs], { cwd: run.cwd, timeoutMs: 10_000 }),
+        );
+        const file = appendDecision(
+          run.cwd,
+          {
+            phase: "empirical-research",
+            decision: `${computed.verdict}: ${run.ask}`,
+            why: (computed.reasons ?? []).join("; "),
+            evidence,
+            result: computed.verdict,
+          },
+          { started: trailStarted, session: ctx?.sessionManager?.getSessionId?.() },
+        );
+        trailStarted = true;
+        trailNote = `\nTrail: ${describeResult(file, check)}`;
+      }
+
+      const notice = `${formatVerdictNotice(run.ask, computed)}${trailNote}`;
       const level = computed.verdict === "proceed" ? "info" : "warning";
       ctx?.ui?.notify?.(notice, level);
 

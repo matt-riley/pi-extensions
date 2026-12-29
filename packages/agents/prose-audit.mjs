@@ -10,6 +10,8 @@ import { readFile as fsReadFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 
+import { isProjectTrusted } from "../../shared/package-settings.mjs";
+
 const MIN_WORDS = 3;
 const DUPLICATE_MIN_WORDS = 4;
 const OUTPUT_DIRS = new Set(["coverage", "dist", "build", "out", "target", "node_modules", "tmp"]);
@@ -359,4 +361,38 @@ export function formatReport(result, { cwd } = {}) {
     }
   }
   return lines.join("\n");
+}
+
+/**
+ * Run the prose-audit classifier over .pi/principles.md to flag principles that
+ * a lint, test, or CI check could enforce instead of prose. Fails closed when
+ * the project is untrusted or the file is missing/unreadable.
+ */
+export async function auditPrinciplesFile(cwd, ctx, deps = {}) {
+  if (!isProjectTrusted(ctx)) {
+    return failure("project is not trusted; refusing to read .pi/principles.md");
+  }
+  const readFile = deps.readFile ?? fsReadFile;
+  const file = path.join(cwd, ".pi", "principles.md");
+  let text;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    const code = error?.code ?? (error instanceof Error ? error.message : String(error));
+    return failure(`could not read .pi/principles.md (${code})`);
+  }
+  const scripts = await scriptsOf(cwd, readFile);
+  const units = splitInstructions(text);
+  const seen = new Map();
+  const findings = await classifyInstructions(
+    units,
+    { file, scope: "project", cwd, dir: path.dirname(file), exists: pathExists, scripts },
+    seen,
+  );
+  return {
+    files: [{ path: file, kind: "principles", scope: "project", instructions: units.length }],
+    findings,
+    unreadable: [],
+    refused: [],
+  };
 }
