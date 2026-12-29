@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pi-extensions.mattriley.tools/schemas/goals.schema.json",
+  "title": "pi-extensions project goals",
+  "description": "Per-project measurable goals for /project-goals and /empirical-research in packages/agents. Read only in trusted projects.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "goals"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema URI for editor validation and autocomplete."
+    },
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version (currently 1)."
+    },
+    "goals": {
+      "type": "array",
+      "description": "Measurable project goals ordered by priority.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "subsystem",
+          "goal",
+          "priority",
+          "measure",
+          "verification"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^G[1-9][0-9]*$",
+            "description": "Stable goal identifier (e.g. G1, G2)."
+          },
+          "subsystem": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Subsystem or area this goal covers."
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Human-readable statement of the measurable goal."
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Priority order (1 is highest priority)."
+          },
+          "measure": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "command",
+              "direction",
+              "bar",
+              "unit"
+            ],
+            "properties": {
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Command emitting one JSON counter line ({ completed, cached, value })."
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "lower",
+                  "higher"
+                ],
+                "description": "Whether lower or higher values are better."
+              },
+              "bar": {
+                "type": "number",
+                "description": "Target verification bar for the measurement."
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Unit of measurement (e.g. s, ms, kb, %)."
+              },
+              "expectedWork": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Optional exact completed work count required from the counter line."
+              }
+            }
+          },
+          "verification": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Gate command that must pass alongside the measurement."
+          }
+        }
+      }
+    }
+  }
+}

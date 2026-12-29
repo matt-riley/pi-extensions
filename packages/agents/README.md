@@ -96,3 +96,70 @@ another package can show up as dead, so read the reason before acting.
 It fails closed. If `getSystemPromptOptions` is missing or throws, or pi reports no
 `contextFiles` or `skills` list, it prints the error and scans nothing. A file it cannot
 read, or refuses to read, is listed in the report rather than skipped silently.
+
+## `/design-principles`, `/project-goals`, and `/empirical-research`
+
+Three project-owned commands for durable judgement and measurable goals. They load
+`.pi/principles.md` and `.pi/goals.json` **only when a command runs** and **only in
+trusted projects** (`ctx.isProjectTrusted()`). Nothing is injected into ordinary
+sessions, and the commands never create or edit either file.
+
+### `.pi/principles.md`
+
+Prose list items, one principle per bullet, each starting with a stable id (`P1`, `P2`, …):
+
+```markdown
+- **P1** [hard invariant]: Zero runtime dependencies (instead of npm runtime packages; enforced by scripts/check-conventions.mjs)
+- P2: Keep nontrivial logic in plain .mjs modules instead of index.ts
+```
+
+Tag a principle with `[hard invariant]` (case-insensitive) to mark it as a hard
+invariant. Any conflict with a hard invariant forces `/empirical-research` to return
+`dont-proceed`. Optional `instead of ...` and `enforced by ...` / `check: ...` clauses
+are parsed for reporting. Unknown format, missing ids, duplicate ids, empty statements,
+or unreadable files are reported as validation errors.
+
+### `.pi/goals.json`
+
+Structured measurable goals validated against
+`https://pi-extensions.mattriley.tools/schemas/goals.schema.json`:
+
+```json
+{
+  "$schema": "https://pi-extensions.mattriley.tools/schemas/goals.schema.json",
+  "version": 1,
+  "goals": [
+    {
+      "id": "G1",
+      "subsystem": "check",
+      "goal": "npm run check stays fast",
+      "priority": 1,
+      "measure": { "command": "node bench/check.mjs", "direction": "lower", "bar": 60, "unit": "s" },
+      "verification": "npm run check"
+    }
+  ]
+}
+```
+
+- `/design-principles`: shows `.pi/principles.md` with its validation result.
+- `/project-goals`: shows `.pi/goals.json` (sorted by priority) with its validation result.
+- `/project-goals measure`: runs each goal's `measure.command` once using the shared
+  counter contract (`{ completed > 0, cached: 0, value }` from `shared/measure.mjs`) and
+  reports each goal against its bar, or `can't tell`.
+- `/empirical-research <ask>`: validates both files, checks the ask against every
+  principle and goal by id, runs the cheapest falsifying experiment (respecting
+  `agents` settings in `pi-extensions.json`), and computes the verdict in code
+  (`proceed`, `dont-proceed`, or `cant-tell`, failing closed). Background-job evidence
+  counts only when the job completed untouched on the current revision. The run
+  lifecycle is modelled as a pure state machine (`research-lifecycle.mjs`) and checked
+  in `specs/empirical-research-lifecycle/` so interrupted experiments clean up their
+  throwaway worktree.
+
+### Settings (`pi-extensions.json`)
+
+Configure options under the `agents` key in user or trusted project `pi-extensions.json`:
+
+- `agents.allowExperiments` (boolean, default `true`): allow `/empirical-research` to run throwaway experiments.
+- `agents.sampleRuns` (integer `2..20`, default `3`): uncached measurement samples per goal comparison.
+- `agents.commandTimeoutMs` (integer `1000..600000`, default `60000`): timeout for measurement and gate commands.
+- `agents.maxWorktrees` (integer `1..5`, default `1`): maximum concurrent throwaway worktrees.

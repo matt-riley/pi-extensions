@@ -8,6 +8,39 @@ export const SCHEMA_URL = "https://pi-extensions.mattriley.tools/schemas/setting
 export const SETTINGS_FILENAME = "pi-extensions.json";
 
 export const SETTINGS_SCHEMA = {
+  agents: {
+    description: "Options for /design-principles, /project-goals, and /empirical-research.",
+    properties: {
+      allowExperiments: {
+        type: "boolean",
+        booleanStyle: "opt-out",
+        default: true,
+        description: "Allow /empirical-research to run throwaway experiments and measurements.",
+      },
+      sampleRuns: {
+        type: "integer",
+        min: 2,
+        max: 20,
+        default: 3,
+        description:
+          "Number of uncached measurement samples per goal comparison in /empirical-research.",
+      },
+      commandTimeoutMs: {
+        type: "integer",
+        min: 1000,
+        max: 600000,
+        default: 60000,
+        description: "Timeout in milliseconds for goal measurement and gate commands.",
+      },
+      maxWorktrees: {
+        type: "integer",
+        min: 1,
+        max: 5,
+        default: 1,
+        description: "Maximum concurrent throwaway worktrees for /empirical-research.",
+      },
+    },
+  },
   budget: {
     description: "Proactive turn, token, and USD cost guardrails.",
     properties: {
