@@ -226,6 +226,18 @@ export const SETTINGS_SCHEMA = {
       },
     },
   },
+  planMode: {
+    description: "Optional project context for /plan mode.",
+    properties: {
+      includePrinciplesAndGoals: {
+        type: "boolean",
+        booleanStyle: "opt-in",
+        default: false,
+        description:
+          "Include trusted project .pi/principles.md and .pi/goals.json in /plan prompts (off by default).",
+      },
+    },
+  },
   promptCoach: {
     description: "Prompt rewriting and intent checks.",
     properties: {

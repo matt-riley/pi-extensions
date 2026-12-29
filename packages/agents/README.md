@@ -179,3 +179,19 @@ Configure options under the `agents` key in user or trusted project `pi-extensio
 - `/prose-audit principles`: runs the read-only `/prose-audit` classifier over
   `.pi/principles.md` (trusted projects only) to flag principles a lint, test, or CI
   check could enforce instead of prose.
+
+### Blinded eval (`/empirical-research eval`) and opt-in `/plan` setting
+
+- `/empirical-research eval build`: mines past decisions from `.pi/runs/decisions.tsv`
+  (and optional `.pi/runs/corrections.jsonl`) and freezes them to
+  `.pi/runs/eval-cases.json` with a SHA-256 hash. Refuses to overwrite already-frozen
+  cases (no reruns to improve the result).
+- `/empirical-research eval grade <transcripts.json>`: grades blinded replay transcripts
+  (without vs with principles and goals), reports agreement per case against past
+  decisions, and flags principles that were never used or never changed an answer so
+  zero-lift rules can be removed. There is no automatic autonomy switch.
+- `/empirical-research eval --live`: opt-in only, requires explicit `--confirm` each
+  time, and enforces strict caps (at most 8 runs, 90 seconds, 6 turns, and $2 ceiling).
+- **Opt-in `/plan` integration:** set `"planMode": { "includePrinciplesAndGoals": true }`
+  in trusted project `.pi/pi-extensions.json` (default `false`) to include validated
+  `.pi/principles.md` and `.pi/goals.json` in `/plan` prompts.

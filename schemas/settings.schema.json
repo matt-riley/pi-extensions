@@ -221,6 +221,18 @@
         }
       }
     },
+    "planMode": {
+      "type": "object",
+      "description": "Optional project context for /plan mode.",
+      "additionalProperties": false,
+      "properties": {
+        "includePrinciplesAndGoals": {
+          "description": "Include trusted project .pi/principles.md and .pi/goals.json in /plan prompts (off by default).",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
     "promptCoach": {
       "type": "object",
       "description": "Prompt rewriting and intent checks.",

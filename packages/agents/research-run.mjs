@@ -17,6 +17,7 @@ import { isProjectTrusted, loadPackageSettings } from "../../shared/package-sett
 import { LOCAL_DESTRUCTIVE } from "../../shared/tool-annotations.mjs";
 import { appendDecision, checkEvidence, describeResult } from "../../shared/trail.mjs";
 import { injectSubagentContext } from "./child-brief.mjs";
+import { handleEvalCommand } from "./research-eval.mjs";
 import { loadGoals, loadPrinciples } from "./core-files.mjs";
 import { evaluateJobEvidence, measureGoalOnce } from "./measure-goals.mjs";
 import { TERMINAL_PHASES, step } from "./research-lifecycle.mjs";
@@ -410,7 +411,14 @@ export function installEmpiricalResearch(pi, deps = {}) {
     const cwd = ctx.cwd ?? process.cwd();
     const ask = String(args ?? "").trim();
     if (!ask) {
-      ctx.ui?.notify?.("Usage: /empirical-research <ask> | stop", "error");
+      ctx.ui?.notify?.(
+        "Usage: /empirical-research <ask> | stop | eval [build|grade <file>]",
+        "error",
+      );
+      return;
+    }
+    if (ask === "eval" || ask.startsWith("eval ")) {
+      handleEvalCommand(ask.slice(4).trim(), cwd, ctx);
       return;
     }
     if (ask === "stop") {
@@ -514,7 +522,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
 
   pi.registerCommand("empirical-research", {
     description:
-      "Test an ask against .pi/principles.md and .pi/goals.json with a falsifying experiment: /empirical-research <ask> | stop",
+      "Test an ask against .pi/principles.md and .pi/goals.json, or run eval: /empirical-research <ask> | stop | eval [build|grade <file>]",
     handler,
   });
 }
