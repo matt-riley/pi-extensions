@@ -96,18 +96,10 @@ export function step(state, event) {
           effects: [{ type: "finish", phase: "done", verdict: "cant-tell" }],
         };
       }
-      return {
-        state: { ...state, phase: "checking" },
-        effects: [{ type: "check_principles_and_goals" }],
-      };
-    }
-
-    case "checking": {
-      if (event.type !== "checks_recorded") return noChange(state);
       if (!state.allowExperiments) {
         return {
-          state: { ...state, phase: "judging", worktree: null },
-          effects: [{ type: "compute_verdict", ran: false }],
+          state: { ...state, phase: "checking", worktree: null },
+          effects: [{ type: "await_checks" }],
         };
       }
       return {
@@ -124,6 +116,22 @@ export function step(state, event) {
         return {
           state: { ...state, worktree: String(event.worktree) },
           effects: [],
+        };
+      }
+      if (event.type === "checks_recorded") {
+        return {
+          state: { ...state, phase: "checking" },
+          effects: [{ type: "measure_and_verify" }],
+        };
+      }
+      return noChange(state);
+    }
+
+    case "checking": {
+      if (event.type === "checks_recorded") {
+        return {
+          state: { ...state, phase: "judging" },
+          effects: [{ type: "compute_verdict", ran: false }],
         };
       }
       if (event.type === "experiment_finished") {

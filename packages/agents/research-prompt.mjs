@@ -25,9 +25,9 @@ export function buildEmpiricalResearchPrompt({
     ? [
         worktree
           ? `A throwaway worktree has been created for you at: ${worktree}. Keep any prototype edits strictly inside that worktree; do not modify the main working tree.`
-          : "No git worktree was created for this directory; keep the working tree clean and run read-only measurements or tests.",
-        `Run the cheapest experiment that could falsify the ask. Pass affected goal ids in experiment.measureGoals so the extension runs ${settings.sampleRuns} uncached samples (completed > 0, cached: 0) and their verification gates (timeout ${settings.commandTimeoutMs}ms).`,
-        "Background-job evidence counts only when the job completed untouched on the current revision.",
+          : "No git worktree was created for this directory; goal comparisons require a throwaway worktree and will fail closed to can't tell.",
+        `Build the cheapest falsifying prototype in the throwaway worktree. When you call empirical_research_record, the extension itself runs ${settings.sampleRuns} uncached samples (completed > 0, cached: 0) and the verification gates (timeout ${settings.commandTimeoutMs}ms) for every relevant goal.`,
+        "Background-job evidence counts only when the job was launched during this run and completed untouched on the current revision.",
       ].join("\n")
     : "Experiments are disabled by settings (agents.allowExperiments = false). Do not create worktrees or run experiments.";
 
@@ -46,6 +46,6 @@ export function buildEmpiricalResearchPrompt({
     "1. Restate the ask in one sentence and name what would count as falsifying evidence.",
     "2. Check the ask against every principle and goal by id: mark each as supports, conflicts, or not-relevant with a brief reason.",
     `3. Experiment: ${experimentPolicy}`,
-    "4. Call the empirical_research_record tool with principleChecks, goalChecks, and experiment results. The extension computes the final verdict (proceed, dont-proceed, or cant-tell) in code and cleans up the throwaway worktree.",
+    "4. Call the empirical_research_record tool with principleChecks, goalChecks, and experiment.ran. The extension runs goal measurements and verification gates itself, computes the verdict in code, and cleans up the throwaway worktree.",
   ].join("\n");
 }

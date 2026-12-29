@@ -1,9 +1,10 @@
 // research-run.mjs — extension-owned lifecycle driver for /empirical-research.
 //
-// Drives research-lifecycle.mjs step(state, event), creates and removes throwaway
-// git worktrees in code, runs goal measurements and verification gates, tracks
-// untouched background-job evidence, and computes the final verdict via
-// computeVerdict() through the empirical_research_record tool.
+// Drives research-lifecycle.mjs step(state, event), activates/restores the
+// deferred empirical_research_record tool, creates and removes throwaway git
+// worktrees in code, measures relevant goals and runs verification gates itself,
+// tracks untouched background-job evidence launched during the run, and computes
+// the final verdict via computeVerdict().
 
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -14,14 +15,20 @@ import path from "node:path";
 import { Type } from "typebox";
 
 import { isProjectTrusted, loadPackageSettings } from "../../shared/package-settings.mjs";
+import { revisionSnapshot } from "../../shared/revision.mjs";
+import {
+  clearActiveResearchContext,
+  setActiveResearchContext,
+} from "../../shared/research-context.mjs";
 import { LOCAL_DESTRUCTIVE } from "../../shared/tool-annotations.mjs";
 import { appendDecision, checkEvidence, describeResult } from "../../shared/trail.mjs";
-import { injectSubagentContext } from "./child-brief.mjs";
 import { loadGoals, loadPrinciples } from "./core-files.mjs";
 import { evaluateJobEvidence, measureGoalOnce } from "./measure-goals.mjs";
 import { TERMINAL_PHASES, step } from "./research-lifecycle.mjs";
 import { buildEmpiricalResearchPrompt } from "./research-prompt.mjs";
 import { computeVerdict } from "./verdict.mjs";
+
+const RECORD_TOOL = "empirical_research_record";
 
 function execShell(command, { cwd, timeoutMs = 60_000 } = {}) {
   return new Promise((resolve) => {
@@ -103,104 +110,163 @@ function loadAgentsSettings(cwd, ctx) {
 }
 
 /**
- * Install /empirical-research, empirical_research_record tool, and cleanup hooks.
- * Optional hooks/overrides in `deps` allow deterministic unit and e2e testing.
+ * Install /empirical-research, empirical_research_record tool, and lifecycle hooks.
+ * Optional overrides in `deps` allow deterministic unit and e2e testing.
  */
 export function installEmpiricalResearch(pi, deps = {}) {
   const createWorktree = deps.createWorktree ?? defaultCreateWorktree;
   const removeWorktree = deps.removeWorktree ?? defaultRemoveWorktree;
   const runCommand = deps.runCommand ?? execShell;
+  const snapshot = deps.snapshot ?? revisionSnapshot;
 
+  let nextRunId = 1;
   let active = null;
   let trailStarted = false;
 
   function isTrailLoaded() {
     if (typeof deps.isTrailLoaded === "function") return Boolean(deps.isTrailLoaded());
     let list = [];
-    if (typeof pi.getActiveTools === "function") list = pi.getActiveTools();
-    else if (typeof pi.getAllTools === "function") list = pi.getAllTools();
+    if (typeof pi.getAllTools === "function") list = pi.getAllTools();
+    else if (typeof pi.getActiveTools === "function") list = pi.getActiveTools();
     return Array.isArray(list)
       ? list.some((t) => (typeof t === "string" ? t : t?.name) === "decision_log")
       : false;
   }
 
-  async function applyEffects(effects, cwd) {
+  function activateRecordTool(run) {
+    if (typeof pi.setActiveTools !== "function") return;
+    let current = [];
+    if (typeof pi.getActiveTools === "function") {
+      try {
+        current = pi.getActiveTools() ?? [];
+      } catch {
+        current = [];
+      }
+    }
+    if (run.previousTools === null) {
+      run.previousTools = [...current];
+    }
+    if (!current.includes(RECORD_TOOL)) {
+      pi.setActiveTools([...current, RECORD_TOOL]);
+    }
+  }
+
+  function restoreTools(run) {
+    if (!run || run.previousTools === null) return;
+    if (typeof pi.setActiveTools === "function") {
+      try {
+        pi.setActiveTools(run.previousTools);
+      } catch {
+        // Ignore host tool-list errors on teardown.
+      }
+    }
+    run.previousTools = null;
+  }
+
+  async function applyEffects(run, effects) {
     for (const eff of effects) {
       if (eff.type === "cleanup_worktree" && eff.worktree) {
         try {
-          await removeWorktree(cwd, eff.worktree);
+          await removeWorktree(run.cwd, eff.worktree);
         } catch {
           // Best-effort cleanup; state still moves to cleaned so no loop stalls.
         }
-        if (active?.state?.phase === "cleaning") {
-          const cleaned = step(active.state, { type: "worktree_cleaned" });
-          active.state = cleaned.state;
+        if (run.state?.phase === "cleaning") {
+          const cleaned = step(run.state, { type: "worktree_cleaned" });
+          run.state = cleaned.state;
         }
       }
     }
   }
 
-  async function interruptActive(reason, ctx, { notifyCantTell = false } = {}) {
-    if (!active) return;
-    const run = active;
-    const next = step(run.state, { type: "interrupt", reason });
-    run.state = next.state;
-    await applyEffects(next.effects, run.cwd);
+  async function finishRun(run, eventType, reason, ctx, { notifyCantTell = false } = {}) {
+    if (!run || active !== run) return;
+    // Clear active before async cleanup so a concurrent or newer run is never clobbered.
     active = null;
+    clearActiveResearchContext();
+    restoreTools(run);
+    const next = step(run.state, { type: eventType, reason });
+    run.state = next.state;
+    await applyEffects(run, next.effects);
     if (notifyCantTell) {
       ctx?.ui?.notify?.(`empirical-research: can't tell — ${reason}`, "warning");
     }
   }
 
-  pi.on("tool_call", (event) => {
+  pi.on("before_agent_start", () => {
     if (!active) return;
-    if (event?.toolName !== "subagent") return;
-    if (!event.input || typeof event.input.task !== "string") return;
-    event.input.task = injectSubagentContext(event.input.task, {
-      principles: active.principlesResult.principles,
-      goals: active.goalsResult.goals,
-    });
+    active.taskStarted = true;
+    activateRecordTool(active);
   });
 
-  pi.on("tool_result", (event, ctx) => {
-    if (!active) return;
+  pi.on("tool_result", async (event, ctx) => {
+    const run = active;
+    if (!run) return;
+    if (event?.toolName === "terminal_start") {
+      const job = event.details?.job;
+      if (job?.version === 1 && typeof job.id === "string") {
+        run.launchedJobs.add(job.id);
+      }
+      return;
+    }
     if (event?.toolName !== "terminal_read") return;
-    const cwd = ctx?.cwd ?? active.cwd;
-    const currentRevision = event?.details?.job?.after;
+    const jobId = event.input?.id;
+    if (!jobId || !run.launchedJobs.has(jobId)) return;
+    const job = event.details?.job;
+    // Reading an unfinished job must not poison the run.
+    if (job?.status !== "exited") return;
+    const cwd = ctx?.cwd ?? run.cwd;
+    const currentRevision = await snapshot(cwd);
+    if (active !== run) return;
     const ev = evaluateJobEvidence(event, cwd, currentRevision);
-    active.jobEvidence = ev;
-  });
-
-  pi.on("agent_before_settle", async (event, ctx) => {
-    if (!active) return;
-    if (event?.outcome && event.outcome !== "completed") {
-      await interruptActive(`run interrupted (${event.outcome})`, ctx, { notifyCantTell: true });
+    run.launchedJobs.delete(jobId);
+    if (ev.accepted && ev.job?.input?.command) {
+      run.acceptedJobs.set(ev.job.input.command, ev.job);
     }
   });
 
-  pi.on("agent_end", async (_event, ctx) => {
-    if (!active) return;
-    await interruptActive("turn ended without recorded results", ctx, { notifyCantTell: true });
+  pi.on("agent_before_settle", async (event, ctx) => {
+    const run = active;
+    if (!run || !run.taskStarted) return;
+    if (event?.outcome && event.outcome !== "completed") {
+      await finishRun(run, "interrupt", `run interrupted (${event.outcome})`, ctx, {
+        notifyCantTell: true,
+      });
+      return;
+    }
+    if (event?.outcome === "completed") {
+      await finishRun(run, "interrupt", "turn settled without recorded results", ctx, {
+        notifyCantTell: true,
+      });
+    }
+  });
+
+  pi.on("agent_settled", async (_event, ctx) => {
+    const run = active;
+    if (!run || !run.taskStarted) return;
+    await finishRun(run, "interrupt", "turn settled without recorded results", ctx, {
+      notifyCantTell: true,
+    });
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {
-    await interruptActive("session shutdown", ctx);
+    if (active) await finishRun(active, "interrupt", "session shutdown", ctx);
   });
 
   pi.on("session_start", async (_event, ctx) => {
     trailStarted = false;
-    await interruptActive("new session started", ctx);
+    if (active) await finishRun(active, "interrupt", "new session started", ctx);
   });
 
   pi.registerTool({
-    name: "empirical_research_record",
+    name: RECORD_TOOL,
     label: "Empirical research record",
     exposure: "deferred",
     annotations: LOCAL_DESTRUCTIVE,
     description:
-      "Record per-id principle/goal checks and experiment results for the active /empirical-research run. " +
-      "The extension runs requested goal measurements and verification gates, computes the fail-closed verdict " +
-      "in code, and cleans up the throwaway worktree.",
+      "Record per-id principle/goal checks and whether the falsifying experiment ran for the active " +
+      "/empirical-research run. The extension itself runs goal measurements and verification gates, " +
+      "computes the fail-closed verdict in code, and cleans up the throwaway worktree.",
     parameters: Type.Object({
       principleChecks: Type.Array(
         Type.Object({
@@ -226,123 +292,147 @@ export function installEmpiricalResearch(pi, deps = {}) {
       ),
       experiment: Type.Object({
         ran: Type.Boolean(),
-        gatePassed: Type.Optional(Type.Boolean()),
         reason: Type.Optional(Type.String()),
-        measureGoals: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
         evidence: Type.Optional(Type.String()),
       }),
-      measurements: Type.Optional(
-        Type.Array(
-          Type.Object({
-            goalId: Type.String({ minLength: 1 }),
-            valid: Type.Boolean(),
-            baseline: Type.Optional(Type.Array(Type.Number())),
-            candidate: Type.Optional(Type.Array(Type.Number())),
-            reason: Type.Optional(Type.String()),
-          }),
-        ),
-      ),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx) {
-      if (!active) {
+      const run = active;
+      if (!run) {
         return {
           content: [{ type: "text", text: "No active /empirical-research run." }],
           isError: true,
         };
       }
+      const runId = run.id;
 
-      const run = active;
+      // Record checks into the lifecycle only now that actual checks exist.
+      const afterChecks = step(run.state, { type: "checks_recorded" });
+      run.state = afterChecks.state;
+
       const goalById = new Map(run.goalsResult.goals.map((g) => [g.id, g]));
-      const measurements = [...(params.measurements ?? [])];
-      const measuredIds = new Set(measurements.map((m) => m.goalId));
+      const relevantGoals = (params.goalChecks ?? [])
+        .filter((c) => c?.status === "supports" || c?.status === "conflicts")
+        .map((c) => goalById.get(c.id))
+        .filter(Boolean);
 
-      let ran = Boolean(params.experiment?.ran) && run.settings.allowExperiments;
-      let gatePassed = params.experiment?.gatePassed;
-      const targetCwd = run.state.worktree ?? run.cwd;
+      const ran = Boolean(params.experiment?.ran) && run.settings.allowExperiments;
+      const measurements = [];
+      let gatePassed = false;
 
       if (ran) {
-        const toMeasure = (params.experiment?.measureGoals ?? []).filter(
-          (id) => !measuredIds.has(id),
-        );
-        const sampleCount = Math.max(2, run.settings.sampleRuns ?? 3);
-
-        for (const goalId of toMeasure) {
-          const goal = goalById.get(goalId);
-          if (!goal) {
+        if (!run.state.worktree) {
+          for (const goal of relevantGoals) {
             measurements.push({
-              goalId,
+              goalId: goal.id,
               valid: false,
               baseline: [],
               candidate: [],
-              reason: `Unknown goal id "${goalId}"`,
+              reason: "No throwaway worktree available to compare candidate against baseline.",
             });
-            continue;
           }
-          const baseline = [];
-          const candidate = [];
-          let failureReason = null;
+          gatePassed = false;
+        } else {
+          const sampleCount = Math.max(2, run.settings.sampleRuns ?? 3);
+          for (const goal of relevantGoals) {
+            const baseline = [];
+            const candidate = [];
+            let failureReason = null;
 
-          for (let i = 0; i < sampleCount; i += 1) {
-            const bRes = await measureGoalOnce(goal, {
-              cwd: run.cwd,
-              timeoutMs: run.settings.commandTimeoutMs,
-              runCommand,
-            });
-            if (bRes.status === "cant-tell") {
-              failureReason = `baseline sample ${i + 1}: ${bRes.reason}`;
-              break;
-            }
-            baseline.push(bRes.value);
-
-            const cRes = await measureGoalOnce(goal, {
-              cwd: targetCwd,
-              timeoutMs: run.settings.commandTimeoutMs,
-              runCommand,
-            });
-            if (cRes.status === "cant-tell") {
-              failureReason = `candidate sample ${i + 1}: ${cRes.reason}`;
-              break;
-            }
-            candidate.push(cRes.value);
-          }
-
-          measurements.push(
-            failureReason
-              ? { goalId, valid: false, baseline, candidate, reason: failureReason }
-              : { goalId, valid: true, baseline, candidate },
-          );
-        }
-
-        if (gatePassed === undefined) {
-          const gateGoals = (params.experiment?.measureGoals ?? [])
-            .map((id) => goalById.get(id))
-            .filter(Boolean);
-          const uniqueGates = [...new Set(gateGoals.map((g) => g.verification))];
-          if (uniqueGates.length === 0) {
-            gatePassed = false;
-          } else {
-            gatePassed = true;
-            for (const gateCmd of uniqueGates) {
-              const gRes = await runCommand(gateCmd, {
-                cwd: targetCwd,
+            for (let i = 0; i < sampleCount; i += 1) {
+              const bRes = await measureGoalOnce(goal, {
+                cwd: run.cwd,
                 timeoutMs: run.settings.commandTimeoutMs,
+                runCommand,
               });
-              if (gRes.exitCode !== 0) {
-                gatePassed = false;
+              if (active !== run || active.id !== runId) {
+                return {
+                  content: [
+                    {
+                      type: "text",
+                      text: "empirical-research run was interrupted during measurement.",
+                    },
+                  ],
+                  isError: true,
+                };
+              }
+              if (bRes.status === "cant-tell") {
+                failureReason = `baseline sample ${i + 1}: ${bRes.reason}`;
                 break;
               }
+              baseline.push(bRes.value);
+
+              const cRes = await measureGoalOnce(goal, {
+                cwd: run.state.worktree,
+                timeoutMs: run.settings.commandTimeoutMs,
+                runCommand,
+              });
+              if (active !== run || active.id !== runId) {
+                return {
+                  content: [
+                    {
+                      type: "text",
+                      text: "empirical-research run was interrupted during measurement.",
+                    },
+                  ],
+                  isError: true,
+                };
+              }
+              if (cRes.status === "cant-tell") {
+                failureReason = `candidate sample ${i + 1}: ${cRes.reason}`;
+                break;
+              }
+              candidate.push(cRes.value);
+            }
+
+            measurements.push(
+              failureReason
+                ? { goalId: goal.id, valid: false, baseline, candidate, reason: failureReason }
+                : { goalId: goal.id, valid: true, baseline, candidate },
+            );
+          }
+
+          const gateGoals =
+            relevantGoals.length > 0 ? relevantGoals : run.goalsResult.goals.slice(0, 1);
+          const uniqueGates = [...new Set(gateGoals.map((g) => g.verification))];
+          gatePassed = uniqueGates.length > 0;
+          for (const gateCmd of uniqueGates) {
+            if (run.acceptedJobs.has(gateCmd)) continue;
+            const gRes = await runCommand(gateCmd, {
+              cwd: run.state.worktree,
+              timeoutMs: run.settings.commandTimeoutMs,
+            });
+            if (active !== run || active.id !== runId) {
+              return {
+                content: [
+                  {
+                    type: "text",
+                    text: "empirical-research run was interrupted during verification.",
+                  },
+                ],
+                isError: true,
+              };
+            }
+            if (gRes.exitCode !== 0) {
+              gatePassed = false;
+              break;
             }
           }
         }
-      } else {
-        gatePassed = false;
       }
 
-      if (run.state.phase === "experimenting") {
+      if (active !== run || active.id !== runId) {
+        return {
+          content: [{ type: "text", text: "empirical-research run was interrupted." }],
+          isError: true,
+        };
+      }
+
+      if (run.state.phase === "checking") {
         const expNext = step(run.state, {
           type: "experiment_finished",
           ran,
-          gatePassed: Boolean(gatePassed),
+          gatePassed,
         });
         run.state = expNext.state;
       }
@@ -355,9 +445,8 @@ export function installEmpiricalResearch(pi, deps = {}) {
         goalChecks: params.goalChecks,
         experiment: {
           ran,
-          gatePassed: Boolean(gatePassed),
+          gatePassed,
           reason: params.experiment?.reason,
-          ...(run.jobEvidence ? { jobEvidence: run.jobEvidence } : {}),
         },
         measurements,
       });
@@ -367,11 +456,11 @@ export function installEmpiricalResearch(pi, deps = {}) {
         verdict: computed.verdict,
       });
       run.state = verdictNext.state;
-      await applyEffects(verdictNext.effects, run.cwd);
 
-      if (TERMINAL_PHASES.has(run.state.phase)) {
-        active = null;
-      }
+      active = null;
+      clearActiveResearchContext();
+      restoreTools(run);
+      await applyEffects(run, verdictNext.effects);
 
       let trailNote = "";
       if (isTrailLoaded()) {
@@ -418,7 +507,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
         ctx.ui?.notify?.("empirical-research: no active run to stop", "info");
         return;
       }
-      await interruptActive("stopped by user", ctx, { notifyCantTell: true });
+      await finishRun(active, "interrupt", "stopped by user", ctx, { notifyCantTell: true });
       return;
     }
     if (active) {
@@ -462,16 +551,13 @@ export function installEmpiricalResearch(pi, deps = {}) {
     });
     state = loaded.state;
 
-    if (!filesOk) {
+    if (!filesOk || TERMINAL_PHASES.has(state.phase)) {
       ctx.ui?.notify?.(
         `empirical-research: can't tell\n${fileReasons.map((r) => `- ${r}`).join("\n")}`,
         "error",
       );
       return;
     }
-
-    const checked = step(state, { type: "checks_recorded" });
-    state = checked.state;
 
     let worktree = null;
     if (state.phase === "experimenting") {
@@ -490,26 +576,44 @@ export function installEmpiricalResearch(pi, deps = {}) {
       }
     }
 
-    active = {
+    const run = {
+      id: nextRunId++,
       cwd,
       ask,
       state,
       settings,
       principlesResult,
       goalsResult,
-      jobEvidence: null,
+      taskStarted: false,
+      previousTools: null,
+      launchedJobs: new Set(),
+      acceptedJobs: new Map(),
     };
+    active = run;
+    setActiveResearchContext({
+      ask,
+      principles: principlesResult.principles,
+      goals: goalsResult.goals,
+    });
+    activateRecordTool(run);
 
-    pi.sendUserMessage(
-      buildEmpiricalResearchPrompt({
-        ask,
-        principlesResult,
-        goalsResult,
-        settings,
-        worktree,
-      }),
-      { deliverAs: "followUp" },
-    );
+    try {
+      await pi.sendUserMessage(
+        buildEmpiricalResearchPrompt({
+          ask,
+          principlesResult,
+          goalsResult,
+          settings,
+          worktree,
+        }),
+        { deliverAs: "followUp" },
+      );
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      await finishRun(run, "error", `failed to dispatch task: ${msg}`, ctx, {
+        notifyCantTell: true,
+      });
+    }
   };
 
   pi.registerCommand("empirical-research", {
