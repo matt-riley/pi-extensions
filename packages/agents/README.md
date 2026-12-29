@@ -163,3 +163,20 @@ Configure options under the `agents` key in user or trusted project `pi-extensio
 - `agents.sampleRuns` (integer `2..20`, default `3`): uncached measurement samples per goal comparison.
 - `agents.commandTimeoutMs` (integer `1000..600000`, default `60000`): timeout for measurement and gate commands.
 - `agents.worktreeSetup` (string or `null`, default `null`): optional shell command run inside a newly created throwaway worktree before an experiment (for example, linking or installing dependencies); fails closed if it exits non-zero.
+
+### Drafting proposals, subagent context, trail recording, and principles audit
+
+- `/design-principles draft` and `/project-goals draft`: mine available sources
+  (recorded corrections, `.pi/runs/decisions.tsv`, `AGENTS.md`) in trusted projects and
+  write a proposal only to `.pi/runs/principles-draft.md` or `.pi/runs/goals-draft.json`.
+  The commands never create or edit `.pi/principles.md` or `.pi/goals.json`.
+- **Subagent child briefs:** while `/empirical-research` is active, a `tool_call` hook
+  appends only the relevant principle and goal ids and text in a `## Context` block on
+  `subagent` briefs (`child-brief.mjs`). Children receive nothing otherwise.
+- **Decision trail:** when `trail` (`decision_log`) is loaded, `empirical_research_record`
+  checks evidence and appends the verdict row to `.pi/runs/decisions.tsv` via
+  `shared/trail.mjs`.
+- `/prose-audit principles`: runs the read-only `/prose-audit` classifier over
+  `.pi/principles.md` (trusted projects only) to flag principles a lint, test, or CI
+  check could enforce instead of prose.
+

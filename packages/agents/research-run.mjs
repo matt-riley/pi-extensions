@@ -14,8 +14,14 @@ import { Type } from "typebox";
 
 import { isProjectTrusted, loadPackageSettings } from "../../shared/package-settings.mjs";
 import { revisionSnapshot } from "../../shared/revision.mjs";
+import {
+  clearActiveResearchContext,
+  setActiveResearchContext,
+} from "../../shared/research-context.mjs";
 import { LOCAL_DESTRUCTIVE } from "../../shared/tool-annotations.mjs";
+import { appendDecision, checkEvidence, describeResult } from "../../shared/trail.mjs";
 import { createWorktrees, runGit } from "../../shared/worktree.mjs";
+
 import { loadGoals, loadPrinciples } from "./core-files.mjs";
 import { evaluateJobEvidence, measureGoalOnce } from "./measure-goals.mjs";
 import { agentDirFor } from "./prose-audit.mjs";
@@ -125,6 +131,17 @@ export function installEmpiricalResearch(pi, deps = {}) {
 
   let nextRunId = 1;
   let active = null;
+  let trailStarted = false;
+
+  function isTrailLoaded() {
+    if (typeof deps.isTrailLoaded === "function") return Boolean(deps.isTrailLoaded());
+    let list = [];
+    if (typeof pi.getAllTools === "function") list = pi.getAllTools();
+    else if (typeof pi.getActiveTools === "function") list = pi.getActiveTools();
+    return Array.isArray(list)
+      ? list.some((t) => (typeof t === "string" ? t : t?.name) === "decision_log")
+      : false;
+  }
 
   function activateRecordTool(run) {
     if (typeof pi.setActiveTools !== "function") return;
@@ -177,6 +194,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
     if (!run || active !== run) return;
     // Clear active before async cleanup so a concurrent or newer run is never clobbered.
     active = null;
+    clearActiveResearchContext();
     restoreTools(run);
     const next = step(run.state, { type: eventType, reason });
     run.state = next.state;
@@ -245,6 +263,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
   });
 
   pi.on("session_start", async (_event, ctx) => {
+    trailStarted = false;
     if (active) await finishRun(active, "interrupt", "new session started", ctx);
   });
 
@@ -283,6 +302,7 @@ export function installEmpiricalResearch(pi, deps = {}) {
       experiment: Type.Object({
         ran: Type.Boolean(),
         reason: Type.Optional(Type.String()),
+        evidence: Type.Optional(Type.String()),
       }),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx) {
@@ -477,10 +497,34 @@ export function installEmpiricalResearch(pi, deps = {}) {
       run.state = verdictNext.state;
 
       active = null;
+      clearActiveResearchContext();
       restoreTools(run);
       await applyEffects(run, verdictNext.effects);
 
-      const notice = formatVerdictNotice(run.ask, computed);
+      let trailNote = "";
+      if (isTrailLoaded()) {
+        const evidence = String(params.experiment?.evidence ?? "").trim() || ".pi/goals.json";
+        const check = await checkEvidence(evidence, run.cwd, (gitArgs) =>
+          typeof pi.exec === "function"
+            ? pi.exec("git", ["-C", run.cwd, ...gitArgs], { timeout: 10_000 })
+            : runGit(["-C", run.cwd, ...gitArgs], { cwd: run.cwd }),
+        );
+        const file = appendDecision(
+          run.cwd,
+          {
+            phase: "empirical-research",
+            decision: `${computed.verdict}: ${run.ask}`,
+            why: (computed.reasons ?? []).join("; "),
+            evidence,
+            result: computed.verdict,
+          },
+          { started: trailStarted, session: ctx?.sessionManager?.getSessionId?.() },
+        );
+        trailStarted = true;
+        trailNote = `\nTrail: ${describeResult(file, check)}`;
+      }
+
+      const notice = `${formatVerdictNotice(run.ask, computed)}${trailNote}`;
       const level = computed.verdict === "proceed" ? "info" : "warning";
       ctx?.ui?.notify?.(notice, level);
 
@@ -633,6 +677,11 @@ export function installEmpiricalResearch(pi, deps = {}) {
       acceptedJobs: new Map(),
     };
     active = run;
+    setActiveResearchContext({
+      ask,
+      principles: principlesResult.principles,
+      goals: goalsResult.goals,
+    });
     activateRecordTool(run);
 
     try {

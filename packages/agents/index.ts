@@ -8,7 +8,7 @@ import { join, relative, resolve } from "node:path";
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { loadPackageSettings } from "../../shared/package-settings.mjs";
+import { isProjectTrusted, loadPackageSettings } from "../../shared/package-settings.mjs";
 import {
   formatGoalsReport,
   formatPrinciplesReport,
@@ -16,7 +16,17 @@ import {
   loadPrinciples,
 } from "./core-files.mjs";
 import { formatMeasureReport, measureGoals } from "./measure-goals.mjs";
-import { agentDirFor, auditPromptFiles, formatReport } from "./prose-audit.mjs";
+import {
+  buildDraftGoalsPrompt,
+  buildDraftPrinciplesPrompt,
+  collectDraftSources,
+} from "./draft-proposals.mjs";
+import {
+  agentDirFor,
+  auditPrinciplesFile,
+  auditPromptFiles,
+  formatReport,
+} from "./prose-audit.mjs";
 import { installEmpiricalResearch } from "./research-run.mjs";
 import { AGENTS_FILE, agentsPrompt } from "./scaffold.mjs";
 
@@ -85,8 +95,21 @@ export default function piAgentsExtension(
 
   const audit = async (args: string, ctx: ExtensionContext) => {
     const cwd = ctx.cwd ?? process.cwd();
-    if (String(args ?? "").trim()) {
-      ctx.ui?.notify?.("Usage: /prose-audit (takes no arguments)", "error");
+    const sub = String(args ?? "").trim();
+    if (sub === "principles") {
+      const principlesAudit = await auditPrinciplesFile(cwd, ctx);
+      const actionable = principlesAudit.findings?.some(
+        (f: { group: string }) => f.group !== "keep",
+      );
+      let level = "info";
+      if (principlesAudit.error) level = "error";
+      else if (actionable || principlesAudit.unreadable.length || principlesAudit.refused.length)
+        level = "warning";
+      ctx.ui?.notify?.(formatReport(principlesAudit, { cwd }), level);
+      return;
+    }
+    if (sub) {
+      ctx.ui?.notify?.("Usage: /prose-audit [principles]", "error");
       return;
     }
     let result;
@@ -124,8 +147,20 @@ export default function piAgentsExtension(
   const designPrinciples = async (args: string, ctx: ExtensionContext) => {
     const cwd = ctx.cwd ?? process.cwd();
     const sub = String(args ?? "").trim();
+    if (sub === "draft") {
+      if (!isProjectTrusted(ctx)) {
+        ctx.ui?.notify?.(
+          "design-principles draft: project is not trusted; refusing to read project files.",
+          "error",
+        );
+        return;
+      }
+      const sources = collectDraftSources(cwd);
+      pi.sendUserMessage(buildDraftPrinciplesPrompt({ cwd, sources }), { deliverAs: "followUp" });
+      return;
+    }
     if (sub) {
-      ctx.ui?.notify?.("Usage: /design-principles (takes no arguments)", "error");
+      ctx.ui?.notify?.("Usage: /design-principles [draft]", "error");
       return;
     }
     const result = loadPrinciples(cwd, ctx);
@@ -135,8 +170,20 @@ export default function piAgentsExtension(
   const projectGoals = async (args: string, ctx: ExtensionContext) => {
     const cwd = ctx.cwd ?? process.cwd();
     const sub = String(args ?? "").trim();
+    if (sub === "draft") {
+      if (!isProjectTrusted(ctx)) {
+        ctx.ui?.notify?.(
+          "project-goals draft: project is not trusted; refusing to read project files.",
+          "error",
+        );
+        return;
+      }
+      const sources = collectDraftSources(cwd);
+      pi.sendUserMessage(buildDraftGoalsPrompt({ cwd, sources }), { deliverAs: "followUp" });
+      return;
+    }
     if (sub && sub !== "measure") {
-      ctx.ui?.notify?.("Usage: /project-goals [measure]", "error");
+      ctx.ui?.notify?.("Usage: /project-goals [draft|measure]", "error");
       return;
     }
     const result = loadGoals(cwd, ctx);
@@ -180,7 +227,7 @@ export default function piAgentsExtension(
 
   pi.registerCommand("project-goals", {
     description:
-      "Show, validate, or measure per-project .pi/goals.json: /project-goals [measure] (trusted projects only)",
+      "Show, validate, draft a proposal, or measure .pi/goals.json: /project-goals [draft|measure]",
     handler: projectGoals,
   });
 
