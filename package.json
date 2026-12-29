@@ -21,8 +21,8 @@
     "verify": "node scripts/verify-tools.mjs",
     "collisions": "node packages/skill-select/collisions.mjs",
     "conventions": "node scripts/check-conventions.mjs",
-    "schema:generate": "node scripts/generate-settings-schema.mjs",
-    "schema:check": "node scripts/generate-settings-schema.mjs --check",
+    "schema:generate": "node scripts/generate-settings-schema.mjs && node scripts/generate-goals-schema.mjs",
+    "schema:check": "node scripts/generate-settings-schema.mjs --check && node scripts/generate-goals-schema.mjs --check",
     "smoke": "node scripts/smoke-pi.mjs"
   },
   "devDependencies": {

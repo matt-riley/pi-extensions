@@ -11,6 +11,40 @@
       "description": "JSON Schema URL for editor validation and autocomplete.",
       "default": "https://pi-extensions.mattriley.tools/schemas/settings.schema.json"
     },
+    "agents": {
+      "type": "object",
+      "description": "Options for /design-principles, /project-goals, and /empirical-research.",
+      "additionalProperties": false,
+      "properties": {
+        "allowExperiments": {
+          "description": "Allow /empirical-research to run throwaway experiments and measurements.",
+          "type": "boolean",
+          "default": true
+        },
+        "sampleRuns": {
+          "description": "Number of uncached measurement samples per goal comparison in /empirical-research.",
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 20,
+          "default": 3
+        },
+        "commandTimeoutMs": {
+          "description": "Timeout in milliseconds for goal measurement and gate commands.",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 600000,
+          "default": 60000
+        },
+        "worktreeSetup": {
+          "description": "Optional shell command run in a new throwaway worktree before /empirical-research experiments (for example, to link or install dependencies).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
     "budget": {
       "type": "object",
       "description": "Proactive turn, token, and USD cost guardrails.",

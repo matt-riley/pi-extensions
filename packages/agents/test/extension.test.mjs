@@ -26,6 +26,8 @@ function setup(t) {
   const messages = [];
   const pi = {
     registerCommand: (name, definition) => commands.set(name, definition),
+    registerTool: () => {},
+    on: () => {},
     sendUserMessage: (text, options) => messages.push({ text, options }),
   };
   agents(pi);
@@ -156,6 +158,8 @@ test("dispatch failure is reported without changing instructions", async (t) => 
   writeFileSync(join(h.cwd, "AGENTS.md"), "# Rules\n");
   agents({
     registerCommand: (name, definition) => h.commands.set(name, definition),
+    registerTool: () => {},
+    on: () => {},
     sendUserMessage: () => {
       throw new Error("session unavailable");
     },
