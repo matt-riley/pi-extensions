@@ -20,6 +20,7 @@ export function splitSegments(input) {
   let segStart = 0;
   let i = 0;
   let quote = null;
+  let inComment = false;
   const n = input.length;
   while (i < n) {
     const ch = input[i];
@@ -32,9 +33,23 @@ export function splitSegments(input) {
       i++;
       continue;
     }
-    // A # that starts a word begins a comment, where quotes are literal.
-    if (comments[i]) {
-      while (i < n && input[i] !== "\n") i++;
+    if (inComment && ch !== "\n") {
+      // A comment only makes quotes and backslashes literal. Operators still
+      // split, so a wrongly detected comment cannot hide a later command.
+      const op = CHAIN_OPS.find((o) => input.startsWith(o, i));
+      if (op) {
+        parts.push(input.slice(segStart, i));
+        i += op.length;
+        segStart = i;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (ch === "\n") inComment = false;
+    if (!quote && !inComment && comments[i]) {
+      inComment = true;
+      i++;
       continue;
     }
     // In $'...' a backslash escapes the next character, including a quote.
@@ -127,6 +142,7 @@ export function tokenize(segment) {
 export function hasRedirectOutsideQuotes(segment) {
   const comments = commentStarts(segment);
   let quote = null;
+  let inComment = false;
   let i = 0;
   const n = segment.length;
   while (i < n) {
@@ -140,9 +156,17 @@ export function hasRedirectOutsideQuotes(segment) {
       i++;
       continue;
     }
-    // A # that starts a word begins a comment, where quotes are literal.
-    if (comments[i]) {
-      while (i < n && segment[i] !== "\n") i++;
+    if (inComment && ch !== "\n") {
+      // A comment only makes quotes and backslashes literal. Redirects inside
+      // it are still seen, so a wrongly detected comment cannot hide one.
+      if (ch === "<" || ch === ">") return true;
+      i++;
+      continue;
+    }
+    if (ch === "\n") inComment = false;
+    if (!quote && !inComment && comments[i]) {
+      inComment = true;
+      i++;
       continue;
     }
     // In $'...' a backslash escapes the next character, including a quote.
@@ -178,6 +202,7 @@ export function redirectTargets(segment) {
   const scannable = blankSpans(segment, substitutionSpans(segment));
   const out = [];
   let quote = null;
+  let inComment = false;
   let i = 0;
   const n = scannable.length;
   while (i < n) {
@@ -191,24 +216,34 @@ export function redirectTargets(segment) {
       i++;
       continue;
     }
-    // A # that starts a word begins a comment, where quotes are literal.
-    if (comments[i]) {
-      while (i < n && scannable[i] !== "\n") i++;
-      continue;
-    }
-    // In $'...' a backslash escapes the next character, including a quote.
-    if (isAnsiCStart(segment, i)) {
-      i = endOfAnsiC(scannable, i);
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      i++;
-      continue;
-    }
-    if (ch === "\\") {
-      i += 2;
-      continue;
+    if (inComment && ch !== "\n") {
+      // A comment only makes quotes and backslashes literal. Redirects inside
+      // it are still seen, so a wrongly detected comment cannot hide one.
+      if (ch !== ">") {
+        i++;
+        continue;
+      }
+    } else {
+      if (ch === "\n") inComment = false;
+      if (!quote && !inComment && comments[i]) {
+        inComment = true;
+        i++;
+        continue;
+      }
+      // In $'...' a backslash escapes the next character, including a quote.
+      if (isAnsiCStart(segment, i)) {
+        i = endOfAnsiC(scannable, i);
+        continue;
+      }
+      if (ch === "'" || ch === '"') {
+        quote = ch;
+        i++;
+        continue;
+      }
+      if (ch === "\\") {
+        i += 2;
+        continue;
+      }
     }
     if (ch === ">") {
       const append = scannable[i + 1] === ">";
@@ -299,21 +334,21 @@ function isEscaped(source, i) {
 // - an escaped space (a\ #) or a line continuation does not end a word;
 // - never inside ${...}, where # is literal.
 // Computed once per string so every scanner agrees.
+function startsCommentWord(source, i) {
+  if (i === 0) return true;
+  const prev = source[i - 1];
+  if (prev === " " || prev === "\t" || prev === "\n" || COMMENT_BREAK.includes(prev)) {
+    return !isEscaped(source, i - 1);
+  }
+  return false;
+}
+
 function commentStarts(source) {
   const starts = new Uint8Array(source.length);
   const braces = parameterBraces(source);
   for (let i = 0; i < source.length; i++) {
     if (source[i] !== "#" || braces[i]) continue;
-    if (i === 0) {
-      starts[i] = 1;
-      continue;
-    }
-    const prev = source[i - 1];
-    if (prev === " " || prev === "\t" || prev === "\n") {
-      if (!isEscaped(source, i - 1)) starts[i] = 1;
-    } else if (COMMENT_BREAK.includes(prev)) {
-      starts[i] = 1;
-    }
+    if (startsCommentWord(source, i)) starts[i] = 1;
   }
   return starts;
 }
@@ -325,9 +360,18 @@ function parameterBraces(source) {
   const n = source.length;
   let depth = 0;
   let quote = null;
+  let inComment = false;
   for (let i = 0; i < n; i++) {
     const ch = source[i];
     if (depth > 0) inside[i] = 1;
+    if (inComment) {
+      if (ch === "\n") inComment = false;
+      continue;
+    }
+    if (depth === 0 && quote === null && ch === "#" && startsCommentWord(source, i)) {
+      inComment = true;
+      continue;
+    }
     if (ch === "\\" && quote !== "'") {
       if (depth > 0 && i + 1 < n) inside[i + 1] = 1;
       i++;
@@ -363,7 +407,11 @@ function isAnsiCStart(source, i) {
   if (source[i] !== "$" || source[i + 1] !== "'") return false;
   if (isEscaped(source, i)) return false;
   let dollars = 0;
-  for (let k = i; k >= 0 && source[k] === "$"; k--) dollars++;
+  for (let k = i; k >= 0 && source[k] === "$"; k--) {
+    // An escaped $ is literal, so it does not pair with the $ before the quote.
+    if (isEscaped(source, k)) break;
+    dollars++;
+  }
   return dollars % 2 === 1;
 }
 
@@ -453,9 +501,8 @@ function heredocOpenersByLine(source) {
   const top = () => stack[stack.length - 1]?.kind ?? "normal";
   let line = 0;
   let i = 0;
-  // Move forward, counting every newline passed so line numbers stay aligned
-  // with source.split("\n"), even when a skip crosses lines.
   let skippingBodies = false;
+  let pendingOpeners = null;
   // Move forward, counting every newline passed so line numbers stay aligned
   // with source.split("\n"), even when a skip crosses lines. After a line
   // that opens heredocs, the bodies are data: skip them without reading
@@ -467,8 +514,24 @@ function heredocOpenersByLine(source) {
       line++;
       byLine.push([]);
       if (skippingBodies) continue;
-      const openers = byLine[line - 1];
+      const openers = pendingOpeners ?? byLine[line - 1];
+      pendingOpeners = null;
       if (!openers.length) continue;
+      // A line continuation keeps the next physical line on the opener line,
+      // so the body starts after the continued line.
+      if (isEscaped(source, k)) {
+        // Record the opener on the last physical line of the continued line,
+        // because stripHeredocs starts the body on the line after the opener.
+        const previous = byLine[line - 1];
+        const moved = openers.slice();
+        for (const opener of openers) {
+          const at = previous.indexOf(opener);
+          if (at >= 0) previous.splice(at, 1);
+        }
+        byLine[line].push(...moved);
+        pendingOpeners = byLine[line];
+        continue;
+      }
       skippingBodies = true;
       let at = k + 1;
       for (const { dash, marker } of openers) {
@@ -630,43 +693,49 @@ function substitutionSpans(segment, { quotesLiteral = false } = {}) {
   const out = [];
   const n = segment.length;
   let quote = null;
+  let inComment = false;
   let i = 0;
   while (i < n) {
     const ch = segment[i];
-    // A backslash is literal inside single quotes, so it must not swallow the
-    // closing quote: in 'a\' the quote ends the string.
-    if (ch === "\\" && quote !== "'") {
-      i += 2;
-      continue;
+    if (inComment && ch !== "\n") {
+      // A comment only makes quotes and backslashes literal. Substitutions
+      // inside it are still collected.
+    } else {
+      if (ch === "\n") inComment = false;
+      // A backslash is literal inside single quotes, so it must not swallow the
+      // closing quote: in 'a\' the quote ends the string.
+      if (ch === "\\" && quote !== "'") {
+        i += 2;
+        continue;
+      }
+      if (quote === "'") {
+        if (ch === "'") quote = null;
+        i++;
+        continue;
+      }
+      if (quote === null && !quotesLiteral && !inComment && comments[i]) {
+        inComment = true;
+        i++;
+        continue;
+      }
+      // In $'...' a backslash escapes the next character, including a quote.
+      if (quote === null && !quotesLiteral && isAnsiCStart(segment, i)) {
+        i = endOfAnsiC(segment, i);
+        continue;
+      }
+      if (quote === null && ch === "'" && !quotesLiteral) {
+        quote = "'";
+        i++;
+        continue;
+      }
+      if (ch === '"' && !quotesLiteral) {
+        // Toggle: entering and leaving are both handled here (an apostrophe
+        // inside double quotes, as in "don't", must not start a string).
+        quote = quote === '"' ? null : '"';
+        i++;
+        continue;
+      }
     }
-    if (quote === "'") {
-      if (ch === "'") quote = null;
-      i++;
-      continue;
-    }
-    // A # that starts a word begins a comment, where quotes are literal.
-    if (quote === null && !quotesLiteral && comments[i]) {
-      while (i < n && segment[i] !== "\n") i++;
-      continue;
-    }
-    // In $'...' a backslash escapes the next character, including a quote.
-    if (quote === null && !quotesLiteral && isAnsiCStart(segment, i)) {
-      i = endOfAnsiC(segment, i);
-      continue;
-    }
-    if (quote === null && ch === "'" && !quotesLiteral) {
-      quote = "'";
-      i++;
-      continue;
-    }
-    if (ch === '"' && !quotesLiteral) {
-      // Toggle: entering and leaving are both handled here (an apostrophe
-      // inside double quotes, as in "don't", must not start a string).
-      quote = quote === '"' ? null : '"';
-      i++;
-      continue;
-    }
-
     if (ch === "`") {
       const end = endOfBacktick(segment, i);
       out.push([i, end ?? n, segment.slice(i + 1, end === null ? n : end - 1)]);
@@ -709,6 +778,7 @@ function endOfDollarParen(segment, start) {
   const n = segment.length;
   let depth = 1;
   let quote = null;
+  let inBacktick = false;
   let j = start + 2;
   while (j < n) {
     const c = segment[j];
@@ -722,7 +792,11 @@ function endOfDollarParen(segment, start) {
       continue;
     }
     if (quote === null && comments[j]) {
-      while (j < n && segment[j] !== "\n") j++;
+      // Inside backticks a comment ends at the closing backtick too.
+      while (j < n && segment[j] !== "\n") {
+        if (inBacktick && segment[j] === "`") break;
+        j++;
+      }
       continue;
     }
     if (quote === null && isAnsiCStart(segment, j)) {
@@ -730,7 +804,8 @@ function endOfDollarParen(segment, start) {
       continue;
     }
     if (c === "`" && quote !== "'") {
-      j = endOfBacktick(segment, j) ?? n;
+      inBacktick = !inBacktick;
+      j++;
       continue;
     }
     if (c === "$" && segment[j + 1] === "(" && quote !== "'") {
@@ -749,8 +824,8 @@ function endOfDollarParen(segment, start) {
       j++;
       continue;
     }
-    if (c === "(") depth++;
-    if (c === ")") {
+    if (!inBacktick && c === "(") depth++;
+    if (!inBacktick && c === ")") {
       depth--;
       if (depth === 0) return j + 1;
     }

@@ -588,3 +588,12 @@ test("property: a heredoc inside a double-quoted substitution is stripped, and w
     RUNS,
   );
 });
+
+test("stripHeredocs: a line continuation after the opener delays the body", () => {
+  const { text, bodies } = stripHeredocs("cat <<'EOF' \\\n/dev/null\nEOF\nrm -rf ~\nEOF");
+  assert.deepEqual(
+    bodies.map((b) => b.body),
+    [""],
+  );
+  assert.equal(text.includes("rm -rf ~"), true);
+});

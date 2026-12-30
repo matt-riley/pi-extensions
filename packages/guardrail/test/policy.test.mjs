@@ -736,3 +736,26 @@ test("guardrail: heredoc bodies do not leak quote state into the next heredoc", 
 test("guardrail: an arithmetic command's shift is not a heredoc", () => {
   assert.equal(verdict("(( x = 1<<n ))\nrm -rf ~"), "block");
 });
+
+test("guardrail: a wrongly detected comment cannot hide later commands", () => {
+  assert.equal(verdict("echo a\\;#x; rm -rf ~"), "block");
+  assert.equal(verdict("echo a\\|#x; rm -rf ~"), "block");
+  assert.equal(verdict("echo `true # c`; rm -rf ~"), "block");
+  assert.equal(verdict("echo `true # c` > /etc/passwd"), "block");
+});
+
+test("guardrail: an escaped leading $ does not stop ANSI-C quoting", () => {
+  assert.equal(verdict("echo \\$$'a\\'b' ; rm -rf ~"), "block");
+});
+
+test("guardrail: an apostrophe in an earlier comment does not hide a later expansion", () => {
+  assert.equal(verdict("# it's\necho ${x:- #}; rm -rf ~"), "block");
+});
+
+test("guardrail: a continued heredoc opener starts its body after the continued line", () => {
+  assert.equal(
+    verdict(`cat <<'EOF' \\
+/dev/null\nEOF\nrm -rf ~\nEOF`),
+    "block",
+  );
+});
