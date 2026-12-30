@@ -714,3 +714,25 @@ test("guardrail: ANSI-C quoting and comments do not hide later commands", () => 
   assert.equal(verdict("echo $'a\\'b' > /etc/passwd"), "block");
   assert.equal(verdict("echo hi # it's\nrm -rf ~"), "block");
 });
+
+test("guardrail: a # that continues a word is not a comment", () => {
+  assert.equal(verdict("echo $(true)#x; rm -rf ~"), "block");
+  assert.equal(verdict("echo $(true)#x > /etc/passwd"), "block");
+  assert.equal(verdict("echo $(true)#x $(rm -rf ~)"), "block");
+  assert.equal(verdict("echo a\\ #x; rm -rf ~"), "block");
+  assert.equal(verdict("echo a\\\n#x; rm -rf ~"), "block");
+  assert.equal(verdict("echo ${x:- #}; rm -rf ~"), "block");
+});
+
+test("guardrail: $$ followed by a quote is the PID and an ordinary quote", () => {
+  assert.equal(verdict("echo $$'\\'; rm -rf ~"), "block");
+});
+
+test("guardrail: heredoc bodies do not leak quote state into the next heredoc", () => {
+  assert.equal(verdict("cat <<'A'\ndon't\nA\ncat <<'B'\nrm -rf ~\nB"), "allow");
+  assert.equal(verdict("echo `true # c` ; cat <<'B'\nrm -rf ~\nB"), "allow");
+});
+
+test("guardrail: an arithmetic command's shift is not a heredoc", () => {
+  assert.equal(verdict("(( x = 1<<n ))\nrm -rf ~"), "block");
+});
