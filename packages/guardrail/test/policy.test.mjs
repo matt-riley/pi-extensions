@@ -679,3 +679,96 @@ test("a script run by path is inspected like one run by an interpreter", () => {
   assert.equal(verdict("./cleanup.sh", { scriptTexts: { "./cleanup.sh": "rm -rf ~" } }), "block");
   assert.equal(verdict("bash -e cleanup.sh", { scriptTexts: { "cleanup.sh": "ls" } }), "allow");
 });
+
+test("guardrail: lines hidden by a here-string or a quoted << are still judged", () => {
+  assert.equal(verdict("cat <<< foo\nrm -rf ~"), "block");
+  assert.equal(verdict("echo \"<<'EOF'\"\nrm -rf ~\nEOF"), "block");
+});
+
+test("guardrail: quotes in an unquoted heredoc body are literal, so substitutions inside them count", () => {
+  assert.equal(verdict("cat <<EOF\n$(rm -rf ~)\nEOF"), "block");
+  assert.equal(verdict("cat <<EOF\n'$(rm -rf ~)'\nEOF"), "block");
+  // A quoted heredoc expands nothing, quotes or not.
+  assert.equal(verdict("cat <<'EOF'\n'$(rm -rf ~)'\nEOF"), "allow");
+});
+
+test("guardrail: a heredoc inside a double-quoted substitution is still stripped", () => {
+  // Regression from the quote-aware scanners: the opener inside "$(...)" was
+  // treated as quoted, so the body stayed and its apostrophe hid the redirect.
+  assert.equal(
+    verdict("git commit -m \"$(cat <<'EOF'\nit's a > b\nEOF\n)\" > /etc/passwd"),
+    "block",
+  );
+});
+
+test("guardrail: a comment inside $( ) does not hide a later substitution", () => {
+  assert.equal(verdict("echo $(echo a # it's\n) 'y' $(rm -rf ~)"), "block");
+});
+
+test("guardrail: ANSI-C quoting inside $( ) does not hide a later substitution", () => {
+  assert.equal(verdict("echo $(echo $'a\\'b') $(rm -rf ~)"), "block");
+});
+
+test("guardrail: ANSI-C quoting and comments do not hide later commands", () => {
+  assert.equal(verdict("echo $'a\\'b' ; rm -rf ~"), "block");
+  assert.equal(verdict("echo $'a\\'b' > /etc/passwd"), "block");
+  assert.equal(verdict("echo hi # it's\nrm -rf ~"), "block");
+});
+
+test("guardrail: a # that continues a word is not a comment", () => {
+  assert.equal(verdict("echo $(true)#x; rm -rf ~"), "block");
+  assert.equal(verdict("echo $(true)#x > /etc/passwd"), "block");
+  assert.equal(verdict("echo $(true)#x $(rm -rf ~)"), "block");
+  assert.equal(verdict("echo a\\ #x; rm -rf ~"), "block");
+  assert.equal(verdict("echo a\\\n#x; rm -rf ~"), "block");
+  assert.equal(verdict("echo ${x:- #}; rm -rf ~"), "block");
+});
+
+test("guardrail: $$ followed by a quote is the PID and an ordinary quote", () => {
+  assert.equal(verdict("echo $$'\\'; rm -rf ~"), "block");
+});
+
+test("guardrail: heredoc bodies do not leak quote state into the next heredoc", () => {
+  assert.equal(verdict("cat <<'A'\ndon't\nA\ncat <<'B'\nrm -rf ~\nB"), "allow");
+  assert.equal(verdict("echo `true # c` ; cat <<'B'\nrm -rf ~\nB"), "allow");
+});
+
+test("guardrail: an arithmetic command's shift is not a heredoc", () => {
+  assert.equal(verdict("(( x = 1<<n ))\nrm -rf ~"), "block");
+});
+
+test("guardrail: a wrongly detected comment cannot hide later commands", () => {
+  assert.equal(verdict("echo a\\;#x; rm -rf ~"), "block");
+  assert.equal(verdict("echo a\\|#x; rm -rf ~"), "block");
+  assert.equal(verdict("echo `true # c`; rm -rf ~"), "block");
+  assert.equal(verdict("echo `true # c` > /etc/passwd"), "block");
+});
+
+test("guardrail: an escaped leading $ does not stop ANSI-C quoting", () => {
+  assert.equal(verdict("echo \\$$'a\\'b' ; rm -rf ~"), "block");
+});
+
+test("guardrail: an apostrophe in an earlier comment does not hide a later expansion", () => {
+  assert.equal(verdict("# it's\necho ${x:- #}; rm -rf ~"), "block");
+});
+
+test("guardrail: a continued heredoc opener starts its body after the continued line", () => {
+  assert.equal(
+    verdict(`cat <<'EOF' \\
+/dev/null\nEOF\nrm -rf ~\nEOF`),
+    "block",
+  );
+});
+
+test("guardrail: an unmatched quote inside backticks does not hide a redirect", () => {
+  assert.equal(verdict('echo "$(echo `echo "`)" > /etc/passwd'), "block");
+  assert.equal(verdict("echo $(echo `echo $'`) > /etc/passwd"), "block");
+});
+
+test("guardrail: a newline inside quotes does not start a heredoc body", () => {
+  assert.equal(verdict("cat <<'EOF' 'x\\\nEOF\n' ; rm -rf ~\nEOF"), "block");
+});
+
+test("guardrail: a backslash at the end of a comment is not a line continuation", () => {
+  assert.equal(verdict("cat <<'EOF' # x\\\nEOF\nrm -rf ~\nEOF"), "block");
+});
