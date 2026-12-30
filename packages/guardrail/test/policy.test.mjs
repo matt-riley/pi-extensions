@@ -691,3 +691,26 @@ test("guardrail: quotes in an unquoted heredoc body are literal, so substitution
   // A quoted heredoc expands nothing, quotes or not.
   assert.equal(verdict("cat <<'EOF'\n'$(rm -rf ~)'\nEOF"), "allow");
 });
+
+test("guardrail: a heredoc inside a double-quoted substitution is still stripped", () => {
+  // Regression from the quote-aware scanners: the opener inside "$(...)" was
+  // treated as quoted, so the body stayed and its apostrophe hid the redirect.
+  assert.equal(
+    verdict("git commit -m \"$(cat <<'EOF'\nit's a > b\nEOF\n)\" > /etc/passwd"),
+    "block",
+  );
+});
+
+test("guardrail: a comment inside $( ) does not hide a later substitution", () => {
+  assert.equal(verdict("echo $(echo a # it's\n) 'y' $(rm -rf ~)"), "block");
+});
+
+test("guardrail: ANSI-C quoting inside $( ) does not hide a later substitution", () => {
+  assert.equal(verdict("echo $(echo $'a\\'b') $(rm -rf ~)"), "block");
+});
+
+test("guardrail: ANSI-C quoting and comments do not hide later commands", () => {
+  assert.equal(verdict("echo $'a\\'b' ; rm -rf ~"), "block");
+  assert.equal(verdict("echo $'a\\'b' > /etc/passwd"), "block");
+  assert.equal(verdict("echo hi # it's\nrm -rf ~"), "block");
+});

@@ -198,6 +198,62 @@ test("stripHeredocs: two heredocs on one line, and a backslash-quoted delimiter"
     bodies: [{ marker: "EOF", quoted: true, body: "'x'" }],
   });
 });
+test("stripHeredocs: openers inside a double-quoted substitution still count", () => {
+  const script = "git commit -m \"$(cat <<'EOF'\nit's a > b\nEOF\n)\" > /etc/passwd";
+  const { text, bodies } = stripHeredocs(script);
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0].body, "it's a > b");
+  assert.equal(text, "git commit -m \"$(cat <<'EOF'\n)\" > /etc/passwd");
+  assert.deepEqual(redirectTargets(text), [{ op: ">", target: "/etc/passwd" }]);
+});
+
+test("collectSubstitutions: a comment inside $( ) does not hide a later substitution", () => {
+  assert.deepEqual(collectSubstitutions("echo $(echo a # it's\n) 'y' $(rm -rf ~)"), [
+    "echo a # it's\n",
+    "rm -rf ~",
+  ]);
+});
+
+test("collectSubstitutions: ANSI-C quoting inside $( ) does not hide a later substitution", () => {
+  assert.deepEqual(collectSubstitutions("echo $(echo $'a\\'b') $(rm -rf ~)"), [
+    "echo $'a\\'b'",
+    "rm -rf ~",
+  ]);
+});
+test("splitSegments and redirects: ANSI-C quoting does not hide later operators", () => {
+  // Pre-existing gap: in $'...' a backslash escapes the quote, so $'a\'b'
+  // ends at the last quote. Treating \' as the end left the rest quoted.
+  assert.deepEqual(splitSegments("echo $'a\\'b' ; rm -rf ~"), ["echo $'a\\'b' ", " rm -rf ~"]);
+  assert.equal(hasRedirectOutsideQuotes("echo $'a\\'b' > /etc/passwd"), true);
+  assert.deepEqual(redirectTargets("echo $'a\\'b' > /etc/passwd"), [
+    { op: ">", target: "/etc/passwd" },
+  ]);
+});
+
+test("splitSegments: a comment's apostrophe does not hide the next line", () => {
+  // Pre-existing gap: quotes are literal in a # comment.
+  assert.deepEqual(splitSegments("echo hi # it's\nrm -rf ~"), ["echo hi # it's", "rm -rf ~"]);
+  assert.equal(hasRedirectOutsideQuotes("echo hi # it's\n> /etc/passwd"), true);
+});
+test("stripHeredocs: a backslash-newline or a multi-line arithmetic shift keeps line numbers aligned", () => {
+  // Regression: skipping an escaped newline or $((...)) that spans lines did
+  // not advance the line counter, so later lines had no opener list and the
+  // scan threw.
+  assert.deepEqual(stripHeredocs("rm -rf ~\\\nrm -rf ~"), {
+    text: "rm -rf ~\\\nrm -rf ~",
+    bodies: [],
+  });
+  assert.deepEqual(stripHeredocs("echo $((1 +\n1 << 2))\nrm -rf ~"), {
+    text: "echo $((1 +\n1 << 2))\nrm -rf ~",
+    bodies: [],
+  });
+  const script = "echo \\\ncat <<EOF\nbody\nEOF\necho done";
+  assert.deepEqual(stripHeredocs(script), {
+    text: "echo \\\ncat <<EOF\necho done",
+    bodies: [{ marker: "EOF", quoted: false, body: "body" }],
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Properties (fast-check). Every run uses a fixed seed, so CI is deterministic;
 // a failure prints the seed and path, and replaying them reproduces it:
@@ -498,6 +554,37 @@ test("property: in an unquoted heredoc body, quotes are literal and substitution
       // Without the option, the same quotes suppress it, as in shell text.
       assert.deepEqual(collectSubstitutions(text), q === "'" ? [] : [body]);
     }),
+    RUNS,
+  );
+});
+
+test("property: a heredoc inside a double-quoted substitution is stripped, and what follows is still seen", async () => {
+  const marker = fc.constantFrom("EOF", "END", "MSG");
+  // Body text with an apostrophe, which would desync quotes if left in place.
+  const body = fc.constantFrom("it's a > b", "don't > stop", "it's fine");
+  await fc.assert(
+    fc.property(
+      word,
+      marker,
+      body,
+      word.filter((t) => t !== "-"),
+      fc.boolean(),
+      (cmd, m, b, tail, redirect) => {
+        const after = redirect ? ')" > ' + tail : ')" $(rm -rf ' + tail + ")";
+        const script = cmd + " \"$(cat <<'" + m + "'\n" + b + "\n" + m + "\n" + after;
+        const { text, bodies } = stripHeredocs(script);
+        assert.equal(bodies.length, 1);
+        assert.equal(bodies[0].marker, m);
+        assert.equal(bodies[0].quoted, true);
+        assert.equal(bodies[0].body, b);
+        assert.equal(text.includes(b), false);
+        if (redirect) {
+          assert.deepEqual(redirectTargets(text), [{ op: ">", target: tail }]);
+        } else {
+          assert.deepEqual(collectSubstitutions(text), ["cat <<'" + m + "'\n", "rm -rf " + tail]);
+        }
+      },
+    ),
     RUNS,
   );
 });
