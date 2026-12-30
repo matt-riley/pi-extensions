@@ -759,3 +759,16 @@ test("guardrail: a continued heredoc opener starts its body after the continued 
     "block",
   );
 });
+
+test("guardrail: an unmatched quote inside backticks does not hide a redirect", () => {
+  assert.equal(verdict('echo "$(echo `echo "`)" > /etc/passwd'), "block");
+  assert.equal(verdict("echo $(echo `echo $'`) > /etc/passwd"), "block");
+});
+
+test("guardrail: a newline inside quotes does not start a heredoc body", () => {
+  assert.equal(verdict("cat <<'EOF' 'x\\\nEOF\n' ; rm -rf ~\nEOF"), "block");
+});
+
+test("guardrail: a backslash at the end of a comment is not a line continuation", () => {
+  assert.equal(verdict("cat <<'EOF' # x\\\nEOF\nrm -rf ~\nEOF"), "block");
+});

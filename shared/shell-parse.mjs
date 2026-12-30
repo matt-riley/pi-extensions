@@ -231,7 +231,7 @@ export function redirectTargets(segment) {
         continue;
       }
       // In $'...' a backslash escapes the next character, including a quote.
-      if (isAnsiCStart(segment, i)) {
+      if (ch === "$" && isAnsiCStart(segment, i)) {
         i = endOfAnsiC(scannable, i);
         continue;
       }
@@ -503,6 +503,7 @@ function heredocOpenersByLine(source) {
   let i = 0;
   let skippingBodies = false;
   let pendingOpeners = null;
+  let commentBackslashNewline = -1;
   // Move forward, counting every newline passed so line numbers stay aligned
   // with source.split("\n"), even when a skip crosses lines. After a line
   // that opens heredocs, the bodies are data: skip them without reading
@@ -519,7 +520,9 @@ function heredocOpenersByLine(source) {
       if (!openers.length) continue;
       // A line continuation keeps the next physical line on the opener line,
       // so the body starts after the continued line.
-      if (isEscaped(source, k)) {
+      const quotedNewline = top() === "sq" || top() === "dq" || top() === "ansi";
+      const continued = quotedNewline || (isEscaped(source, k) && k !== commentBackslashNewline);
+      if (continued) {
         // Record the opener on the last physical line of the continued line,
         // because stripHeredocs starts the body on the line after the opener.
         const previous = byLine[line - 1];
@@ -606,6 +609,8 @@ function heredocOpenersByLine(source) {
     if (comments[i]) {
       // Inside backticks a comment ends at the closing backtick too.
       while (i < n && source[i] !== "\n" && !(top() === "bt" && source[i] === "`")) i++;
+      // A backslash at the end of a comment is not a line continuation.
+      if (source[i] === "\n" && source[i - 1] === "\\") commentBackslashNewline = i;
       continue;
     }
     if (isAnsiCStart(source, i)) {
@@ -778,7 +783,6 @@ function endOfDollarParen(segment, start) {
   const n = segment.length;
   let depth = 1;
   let quote = null;
-  let inBacktick = false;
   let j = start + 2;
   while (j < n) {
     const c = segment[j];
@@ -792,11 +796,7 @@ function endOfDollarParen(segment, start) {
       continue;
     }
     if (quote === null && comments[j]) {
-      // Inside backticks a comment ends at the closing backtick too.
-      while (j < n && segment[j] !== "\n") {
-        if (inBacktick && segment[j] === "`") break;
-        j++;
-      }
+      while (j < n && segment[j] !== "\n") j++;
       continue;
     }
     if (quote === null && isAnsiCStart(segment, j)) {
@@ -804,8 +804,7 @@ function endOfDollarParen(segment, start) {
       continue;
     }
     if (c === "`" && quote !== "'") {
-      inBacktick = !inBacktick;
-      j++;
+      j = endOfBacktick(segment, j) ?? n;
       continue;
     }
     if (c === "$" && segment[j + 1] === "(" && quote !== "'") {
@@ -824,8 +823,8 @@ function endOfDollarParen(segment, start) {
       j++;
       continue;
     }
-    if (!inBacktick && c === "(") depth++;
-    if (!inBacktick && c === ")") {
+    if (c === "(") depth++;
+    if (c === ")") {
       depth--;
       if (depth === 0) return j + 1;
     }
