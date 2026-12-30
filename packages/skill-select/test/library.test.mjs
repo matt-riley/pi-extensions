@@ -84,6 +84,7 @@ test("foreign harness skills require explicit opt-in, while owned workflows work
     "lint-rules",
     "swarm",
     "test-driven-development",
+    "ui-review",
   ]);
   const optedIn = await discoverSkills({
     roots: resolveRoots({ cwd: "", home: dir, env: { PI_SKILL_LIBRARY: foreignRoots.join(",") } }),

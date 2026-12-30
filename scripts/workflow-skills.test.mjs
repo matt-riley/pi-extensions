@@ -19,6 +19,7 @@ test("owned workflow skills have portable metadata and package registration", as
     "lint-rules",
     "swarm",
     "test-driven-development",
+    "ui-review",
   ]);
   for (const skill of skills) {
     assert.match(skill.name, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -32,7 +33,7 @@ test("owned workflow skills have portable metadata and package registration", as
 
 test("realistic tasks route to owned workflows offline", async () => {
   const skills = await discoverSkills({ roots: [skillRoot] });
-  assert.equal(skills.length, 7, "do not pass by testing an empty catalogue");
+  assert.equal(skills.length, 8, "do not pass by testing an empty catalogue");
   const cases = [
     ["Review this PR for correctness and security regressions", "implementation-review"],
     ["Check the staged diff for actionable bugs", "implementation-review"],
@@ -46,6 +47,8 @@ test("realistic tasks route to owned workflows offline", async () => {
     ["Swarm this check across every package", "swarm"],
     ["Turn this recurring smell into a native lint rule with fixtures", "lint-rules"],
     ["Add an Oxlint JS plugin with RuleTester fixtures", "lint-rules"],
+    ["Review this web page because the UI looks AI-generated and cluttered", "ui-review"],
+    ["The settings screen looks generic and inconsistent with the other screens", "ui-review"],
   ];
   for (const [query, expected] of cases)
     assert.equal(rankSkills(skills, query, { limit: 1 })[0]?.name, expected, query);
